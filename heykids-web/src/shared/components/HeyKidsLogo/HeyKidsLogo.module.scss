@@ -1,0 +1,6 @@
+@use '../../../styles/variables' as *;
+
+.logo {
+  color: $color-primary;
+  flex-shrink: 0;
+}

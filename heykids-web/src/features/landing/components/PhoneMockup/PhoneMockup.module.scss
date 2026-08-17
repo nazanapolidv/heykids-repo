@@ -1,0 +1,145 @@
+@use '../../../../styles/variables' as *;
+
+.wrap {
+  position: relative;
+  margin: 0 auto;
+  width: 280px;
+
+  @media (min-width: $bp-tablet) {
+    width: 320px;
+  }
+}
+
+.frame {
+  border-radius: 40px;
+  background: $color-text;
+  padding: $spacing-sm;
+  box-shadow: 0 30px 80px -20px rgba(14, 26, 43, 0.35);
+}
+
+.screen {
+  border-radius: 32px;
+  background: white;
+  overflow: hidden;
+  aspect-ratio: 9 / 19;
+  display: flex;
+  flex-direction: column;
+}
+
+.statusBar {
+  height: 32px;
+  background: rgba($color-primary, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 $spacing-lg;
+  font-size: 10px;
+  font-weight: 800;
+  color: $color-text;
+}
+
+.chatHeader {
+  background: $color-primary;
+  color: white;
+  padding: $spacing-md;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.chatBody {
+  flex: 1;
+  padding: $spacing-sm;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+  background: $color-bg;
+}
+
+.bubbleIn,
+.bubbleOut {
+  max-width: 75%;
+  border-radius: 16px;
+  padding: $spacing-xs $spacing-sm;
+  font-size: 11px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.bubbleIn {
+  background: white;
+  border-top-left-radius: 4px;
+}
+
+.bubbleOut {
+  margin-left: auto;
+  background: $color-primary;
+  color: white;
+  border-top-right-radius: 4px;
+}
+
+.inputBar {
+  padding: $spacing-xs;
+  background: white;
+  border-top: 1px solid $color-border;
+  display: flex;
+  align-items: center;
+  gap: $spacing-xs;
+}
+
+.inputField {
+  flex: 1;
+  height: 28px;
+  border-radius: $radius-full;
+  background: $color-bg;
+  padding: 0 $spacing-sm;
+  display: flex;
+  align-items: center;
+  font-size: 10px;
+  color: $color-text-muted;
+}
+
+.sendButton {
+  height: 28px;
+  width: 28px;
+  border-radius: 50%;
+  background: $color-primary;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+}
+
+.badgeShield,
+.badgeAd {
+  display: none;
+  position: absolute;
+  align-items: center;
+  gap: $spacing-xs;
+  border-radius: 16px;
+  padding: $spacing-xs $spacing-sm;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: 0 8px 20px rgba(14, 26, 43, 0.15);
+
+  @media (min-width: $bp-tablet) {
+    display: flex;
+  }
+}
+
+.badgeShield {
+  top: 64px;
+  right: -24px;
+  background: white;
+  color: $color-text;
+
+  svg {
+    color: $color-brand-teal;
+  }
+}
+
+.badgeAd {
+  bottom: 96px;
+  left: -32px;
+  background: $color-brand-orange;
+  color: white;
+}

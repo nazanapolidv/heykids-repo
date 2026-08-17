@@ -1,0 +1,28 @@
+@use '../../../../styles/variables' as *;
+
+.header {
+  margin: 0 auto;
+  max-width: 1180px;
+  padding: $spacing-lg $spacing-md;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.logoLink {
+  display: inline-flex;
+}
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-xs;
+  font-size: 14px;
+  font-weight: 700;
+  color: rgba($color-text, 0.7);
+  transition: color 0.2s;
+
+  &:hover {
+    color: $color-text;
+  }
+}

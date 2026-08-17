@@ -1,0 +1,214 @@
+@use '../../../../styles/variables' as *;
+
+.wrap {
+  position: relative;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 860px;
+}
+
+.panel {
+  border-radius: 28px;
+  padding: $spacing-xl;
+  border: 1px solid rgba($color-primary, 0.2);
+  background: linear-gradient(135deg, rgba($color-primary, 0.1), rgba($color-brand-teal, 0.1));
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: $spacing-lg;
+  align-items: center;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.caption {
+  margin-top: $spacing-sm;
+  display: flex;
+  align-items: center;
+  gap: $spacing-xs;
+  font-size: 14px;
+  font-weight: 800;
+  color: $color-text;
+
+  svg {
+    color: $color-primary;
+  }
+}
+
+.webFrame {
+  width: 100%;
+  border-radius: 16px;
+  background: $color-text;
+  padding: $spacing-xs;
+  box-shadow: 0 12px 30px rgba(14, 26, 43, 0.25);
+}
+
+.webScreen {
+  border-radius: 10px;
+  background: white;
+  overflow: hidden;
+}
+
+.webChrome {
+  height: 24px;
+  background: $color-bg;
+  display: flex;
+  align-items: center;
+  gap: $spacing-xs;
+  padding: 0 $spacing-sm;
+}
+
+.dotRed,
+.dotOrange,
+.dotTeal {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.dotRed {
+  background: rgba(#e74c3c, 0.6);
+}
+
+.dotOrange {
+  background: rgba($color-brand-orange, 0.7);
+}
+
+.dotTeal {
+  background: rgba($color-brand-teal, 0.7);
+}
+
+.webBody {
+  padding: $spacing-sm;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+}
+
+.webBrand {
+  display: flex;
+  align-items: center;
+  gap: $spacing-xs;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.webStats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: $spacing-xs;
+}
+
+.stat {
+  border-radius: 4px;
+  background: $color-bg;
+  padding: $spacing-xs;
+}
+
+.statLabel {
+  font-size: 8px;
+  color: $color-text-muted;
+}
+
+.statValue {
+  font-size: 12px;
+  font-weight: 800;
+  color: $color-primary;
+}
+
+.statOrange {
+  color: $color-brand-orange;
+}
+
+.statTeal {
+  color: $color-brand-teal;
+}
+
+.webBars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.barCyan,
+.barMuted {
+  height: 6px;
+  border-radius: 999px;
+}
+
+.barCyan {
+  background: rgba($color-primary, 0.7);
+  width: 75%;
+}
+
+.barMuted {
+  background: $color-border;
+  width: 100%;
+}
+
+.phoneFrame {
+  width: 130px;
+  border-radius: 24px;
+  background: $color-text;
+  padding: 6px;
+  box-shadow: 0 12px 30px rgba(14, 26, 43, 0.25);
+
+  @media (min-width: $bp-tablet) {
+    width: 170px;
+  }
+}
+
+.phoneScreen {
+  border-radius: 18px;
+  background: white;
+  overflow: hidden;
+  aspect-ratio: 9 / 19;
+  display: flex;
+  flex-direction: column;
+}
+
+.phoneHeader {
+  height: 32px;
+  background: $color-primary;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.phoneBody {
+  flex: 1;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: $color-bg;
+}
+
+.msgWhite,
+.msgCyan,
+.msgOrange {
+  height: 12px;
+  border-radius: 4px;
+}
+
+.msgWhite {
+  background: white;
+}
+
+.msgCyan {
+  background: rgba($color-primary, 0.8);
+}
+
+.msgOrange {
+  background: rgba($color-brand-orange, 0.8);
+}
+
+.msgRight {
+  margin-left: auto;
+}

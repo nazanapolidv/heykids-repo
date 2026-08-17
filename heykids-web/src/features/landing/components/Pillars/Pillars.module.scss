@@ -1,0 +1,86 @@
+@use '../../../../styles/variables' as *;
+
+.section {
+  padding: ($spacing-xl * 2) 0;
+  background: white;
+}
+
+.container {
+  margin: 0 auto;
+  max-width: 1180px;
+  padding: 0 $spacing-md;
+}
+
+.heading {
+  max-width: 640px;
+  margin: 0 auto;
+  text-align: center;
+
+  h2 {
+    font-size: 30px;
+    font-weight: 800;
+
+    @media (min-width: $bp-tablet) {
+      font-size: 36px;
+    }
+  }
+
+  p {
+    margin-top: $spacing-sm;
+    color: $color-text-muted;
+  }
+}
+
+.highlight {
+  color: $color-primary;
+}
+
+.grid {
+  margin-top: $spacing-xl;
+  display: grid;
+  gap: $spacing-lg;
+
+  @media (min-width: $bp-tablet) {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.card {
+  border-radius: $radius-lg;
+  background: $color-bg;
+  padding: $spacing-lg;
+  border: 1px solid rgba($color-primary, 0.1);
+  transition:
+    border-color 0.2s,
+    transform 0.2s;
+
+  &:hover {
+    border-color: rgba($color-primary, 0.3);
+    transform: translateY(-4px);
+  }
+
+  h3 {
+    margin-top: $spacing-md;
+    font-size: 18px;
+    font-weight: 800;
+  }
+
+  p {
+    margin-top: $spacing-xs;
+    font-size: 14px;
+    line-height: 1.6;
+    color: $color-text-muted;
+  }
+}
+
+.iconWrap {
+  height: 44px;
+  width: 44px;
+  border-radius: $radius-md;
+  background: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  color: $color-primary;
+}

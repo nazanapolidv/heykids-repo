@@ -1,0 +1,26 @@
+import type { ReactNode } from 'react';
+import { NavLink } from 'react-router-dom';
+import styles from './DashboardLayout.module.scss';
+
+const NAV_ITEMS = [
+  { to: '/dashboard', label: 'Resumen', end: true },
+  { to: '/dashboard/supervision', label: 'Supervisión' },
+  { to: '/dashboard/alerts', label: 'Alertas' },
+  { to: '/dashboard/family', label: 'Familia' },
+  { to: '/dashboard/devices', label: 'Dispositivos' },
+];
+
+export function DashboardLayout({ children }: { children: ReactNode }) {
+  return (
+    <div className={styles.wrapper}>
+      <nav className={styles.nav}>
+        {NAV_ITEMS.map((item) => (
+          <NavLink key={item.to} to={item.to} end={item.end} className={styles.navLink}>
+            {item.label}
+          </NavLink>
+        ))}
+      </nav>
+      <div className={styles.content}>{children}</div>
+    </div>
+  );
+}

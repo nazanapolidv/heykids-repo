@@ -1,0 +1,90 @@
+@use '../../../../styles/variables' as *;
+
+.section {
+  padding: ($spacing-xl * 2) 0;
+}
+
+.container {
+  margin: 0 auto;
+  max-width: 1180px;
+  padding: 0 $spacing-md;
+}
+
+.heading {
+  max-width: 640px;
+  margin: 0 auto;
+  text-align: center;
+
+  h2 {
+    font-size: 30px;
+    font-weight: 800;
+
+    @media (min-width: $bp-tablet) {
+      font-size: 36px;
+    }
+  }
+
+  p {
+    margin-top: $spacing-sm;
+    color: $color-text-muted;
+  }
+}
+
+.highlight {
+  color: $color-primary;
+  font-weight: 700;
+}
+
+.grid {
+  margin-top: $spacing-xl;
+  display: grid;
+  gap: $spacing-lg;
+
+  @media (min-width: $bp-tablet) {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.card {
+  border-radius: $radius-lg;
+  background: white;
+  padding: $spacing-lg;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  border: 1px solid $color-border;
+}
+
+.author {
+  display: flex;
+  align-items: center;
+  gap: $spacing-sm;
+}
+
+.avatar {
+  height: 40px;
+  width: 40px;
+  border-radius: 50%;
+  background: rgba($color-primary, 0.15);
+  color: $color-primary;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.name {
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.role {
+  font-size: 12px;
+  font-weight: 700;
+  color: $color-brand-orange;
+}
+
+.quote {
+  margin-top: $spacing-md;
+  font-size: 14px;
+  line-height: 1.6;
+  font-style: italic;
+  color: rgba($color-text, 0.75);
+}

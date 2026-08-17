@@ -1,0 +1,55 @@
+@use '../../../../styles/variables' as *;
+
+.footer {
+  padding: ($spacing-xl * 2) 0 $spacing-xl;
+  background: $color-bg;
+}
+
+.container {
+  margin: 0 auto;
+  max-width: 1180px;
+  padding: 0 $spacing-md;
+  display: grid;
+  gap: $spacing-xl;
+
+  @media (min-width: $bp-tablet) {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  h4 {
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  ul {
+    margin-top: $spacing-md;
+    list-style: none;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-sm;
+    font-size: 14px;
+    color: $color-text-muted;
+
+    a:hover {
+      color: $color-primary;
+    }
+  }
+}
+
+.tagline {
+  margin-top: $spacing-md;
+  max-width: 320px;
+  font-size: 14px;
+  color: $color-text-muted;
+}
+
+.bottom {
+  margin: $spacing-xl auto 0;
+  max-width: 1180px;
+  padding: $spacing-md $spacing-md 0;
+  border-top: 1px solid rgba($color-primary, 0.2);
+  text-align: center;
+  font-size: 12px;
+  color: $color-text-muted;
+}

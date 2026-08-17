@@ -1,0 +1,40 @@
+@use '../../../../styles/variables' as *;
+
+.section {
+  padding: ($spacing-xl * 2) 0;
+  background: white;
+}
+
+.container {
+  margin: 0 auto;
+  max-width: 1180px;
+  padding: 0 $spacing-md;
+}
+
+.heading {
+  max-width: 640px;
+  margin: 0 auto;
+  text-align: center;
+
+  h2 {
+    font-size: 30px;
+    font-weight: 800;
+
+    @media (min-width: $bp-tablet) {
+      font-size: 36px;
+    }
+  }
+
+  p {
+    margin-top: $spacing-sm;
+    color: $color-text-muted;
+  }
+}
+
+.highlight {
+  color: $color-brand-orange;
+}
+
+.showcase {
+  margin-top: $spacing-xl;
+}

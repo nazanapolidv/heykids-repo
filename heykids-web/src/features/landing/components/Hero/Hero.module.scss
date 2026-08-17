@@ -1,0 +1,88 @@
+@use '../../../../styles/variables' as *;
+
+.hero {
+  position: relative;
+  overflow: hidden;
+}
+
+.grid {
+  margin: 0 auto;
+  max-width: 1180px;
+  padding: $spacing-xl $spacing-md ($spacing-xl * 2);
+  display: grid;
+  gap: $spacing-xl;
+  align-items: center;
+
+  @media (min-width: $bp-tablet) {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.title {
+  font-size: 40px;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  font-weight: 800;
+  color: $color-text;
+
+  @media (min-width: $bp-tablet) {
+    font-size: 56px;
+  }
+}
+
+.highlight {
+  color: $color-primary;
+}
+
+.subtitle {
+  margin-top: $spacing-lg;
+  font-size: 18px;
+  color: $color-text-muted;
+  max-width: 480px;
+}
+
+.actions {
+  margin-top: $spacing-xl;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-sm;
+}
+
+.primaryButton {
+  border: none;
+  border-radius: $radius-full;
+  background: $color-brand-orange;
+  color: white;
+  font-size: 14px;
+  font-weight: 800;
+  padding: $spacing-md $spacing-xl;
+  box-shadow: 0 4px 14px rgba(245, 166, 35, 0.35);
+  transition: filter 0.2s;
+
+  &:hover {
+    filter: brightness(1.05);
+  }
+}
+
+.secondaryButton {
+  border: 2px solid $color-primary;
+  border-radius: $radius-full;
+  background: transparent;
+  color: $color-primary;
+  font-size: 14px;
+  font-weight: 800;
+  padding: $spacing-md $spacing-xl;
+  transition:
+    background 0.2s,
+    color 0.2s;
+
+  &:hover {
+    background: $color-primary;
+    color: white;
+  }
+}
+
+.mockup {
+  display: flex;
+  justify-content: center;
+}

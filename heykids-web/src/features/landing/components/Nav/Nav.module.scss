@@ -1,0 +1,81 @@
+@use '../../../../styles/variables' as *;
+
+.nav {
+  position: sticky;
+  top: $spacing-md;
+  z-index: 50;
+  width: 100%;
+  padding: 0 $spacing-md;
+}
+
+.bar {
+  margin: 0 auto;
+  max-width: 1180px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-md;
+  padding: $spacing-sm $spacing-lg;
+  border-radius: $radius-full;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 12px 40px rgba(14, 26, 43, 0.12);
+  backdrop-filter: blur(20px);
+}
+
+.links {
+  display: none;
+  align-items: center;
+  gap: $spacing-lg;
+  font-size: 14px;
+  font-weight: 700;
+
+  a {
+    color: rgba($color-text, 0.8);
+    transition: color 0.2s;
+
+    &:hover {
+      color: $color-primary;
+    }
+  }
+
+  @media (min-width: $bp-tablet) {
+    display: flex;
+  }
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: $spacing-sm;
+}
+
+.loginLink {
+  display: none;
+  font-size: 14px;
+  font-weight: 700;
+  color: rgba($color-text, 0.8);
+
+  &:hover {
+    color: $color-primary;
+  }
+
+  @media (min-width: $bp-mobile) {
+    display: inline;
+  }
+}
+
+.ctaButton {
+  border-radius: $radius-full;
+  background: $color-brand-orange;
+  color: white;
+  font-size: 14px;
+  font-weight: 800;
+  padding: $spacing-sm $spacing-lg;
+  box-shadow: 0 2px 8px rgba(245, 166, 35, 0.35);
+  transition: filter 0.2s;
+
+  &:hover {
+    filter: brightness(1.05);
+  }
+}

@@ -1,0 +1,90 @@
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { AppLayout } from '../shared/components/AppLayout';
+import { DashboardLayout } from '../features/dashboard/components/DashboardLayout';
+import { ProtectedRoute } from './ProtectedRoute';
+
+import { LandingPage } from '../features/landing/LandingPage';
+import { LoginPage } from '../features/auth/LoginPage';
+import { RegisterPage } from '../features/auth/RegisterPage';
+import { DashboardOverviewPage } from '../features/dashboard/DashboardOverviewPage';
+import { SupervisionPage } from '../features/supervision/SupervisionPage';
+import { AlertsPage } from '../features/alerts/AlertsPage';
+import { FamilyPage } from '../features/family/FamilyPage';
+import { DevicesPage } from '../features/devices/DevicesPage';
+
+// Alcance de Web = Centro de Control Parental. Solo 4 áreas:
+// landing pública, auth de tutor, dashboard de supervisión, gestión
+// administrativa de familia/dispositivos. No hay rutas de hijo ni de chat.
+//
+// La landing y las páginas de auth traen su propio header/layout (ver
+// features/landing y features/auth), por eso quedan fuera del AppLayout
+// genérico — ese solo envuelve el Centro de Control Parental (dashboard).
+
+function AppShell() {
+  return (
+    <AppLayout>
+      <Outlet />
+    </AppLayout>
+  );
+}
+
+export function AppRouter() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        {/* Público */}
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+
+        {/* Centro de Control Parental (requiere sesión de tutor) */}
+        <Route element={<AppShell />}>
+          <Route element={<ProtectedRoute />}>
+            <Route
+              path="/dashboard"
+              element={
+                <DashboardLayout>
+                  <DashboardOverviewPage />
+                </DashboardLayout>
+              }
+            />
+            <Route
+              path="/dashboard/supervision"
+              element={
+                <DashboardLayout>
+                  <SupervisionPage />
+                </DashboardLayout>
+              }
+            />
+            <Route
+              path="/dashboard/alerts"
+              element={
+                <DashboardLayout>
+                  <AlertsPage />
+                </DashboardLayout>
+              }
+            />
+            <Route
+              path="/dashboard/family"
+              element={
+                <DashboardLayout>
+                  <FamilyPage />
+                </DashboardLayout>
+              }
+            />
+            <Route
+              path="/dashboard/devices"
+              element={
+                <DashboardLayout>
+                  <DevicesPage />
+                </DashboardLayout>
+              }
+            />
+          </Route>
+        </Route>
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}

@@ -1,0 +1,44 @@
+// HeyKids! — Design Tokens
+// Basado en el Brandbook oficial (paleta celeste/turquesa, tipografía Nunito)
+
+// Colores de marca
+$color-primary: #29c6e8; // celeste/turquesa principal (logo, títulos)
+$color-primary-dark: #1a8fb0;
+$color-secondary: #4aa8f0; // azul del gradiente del brandbook
+$color-accent-yellow: #f5b942; // variación de logo (amarillo)
+$color-accent-gray: #6b7280; // variación de logo (gris)
+$color-brand-orange: #f5a623; // acento CTA de la landing
+$color-brand-teal: #3cbfa8; // acento secundario de la landing
+
+// Semáforo de riesgo (Risk Engine)
+$color-risk-green: #2ecc71;
+$color-risk-yellow: #f5b942;
+$color-risk-red: #e74c3c;
+
+// Neutros
+$color-bg: #f8f9fb;
+$color-bg-alt: #ffffff;
+$color-text: #1f2933;
+$color-text-muted: #6b7280;
+$color-border: #e5e7eb;
+
+// Tipografía
+$font-primary: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+
+// Espaciado
+$spacing-xs: 4px;
+$spacing-sm: 8px;
+$spacing-md: 16px;
+$spacing-lg: 24px;
+$spacing-xl: 32px;
+
+// Radios (el logo es circular/orgánico, seguimos esa lógica en la UI)
+$radius-sm: 8px;
+$radius-md: 16px;
+$radius-lg: 24px;
+$radius-full: 999px;
+
+// Breakpoints
+$bp-mobile: 480px;
+$bp-tablet: 768px;
+$bp-desktop: 1024px;

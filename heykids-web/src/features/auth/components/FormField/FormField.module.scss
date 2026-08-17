@@ -1,0 +1,54 @@
+@use '../../../../styles/variables' as *;
+
+.field {
+  display: flex;
+  flex-direction: column;
+}
+
+.label {
+  font-size: 14px;
+  font-weight: 700;
+  color: $color-text;
+}
+
+.inputWrap {
+  position: relative;
+  margin-top: $spacing-xs;
+}
+
+.icon {
+  position: absolute;
+  left: $spacing-sm;
+  top: 50%;
+  transform: translateY(-50%);
+  color: rgba($color-text, 0.4);
+  display: flex;
+}
+
+.input {
+  width: 100%;
+  border-radius: $radius-md;
+  border: 2px solid $color-bg;
+  background: white;
+  padding: $spacing-sm $spacing-sm $spacing-sm $spacing-xl;
+  font-size: 14px;
+  font-weight: 600;
+  color: $color-text;
+  transition: border-color 0.2s;
+
+  &::placeholder {
+    color: rgba($color-text, 0.3);
+  }
+
+  &:focus {
+    outline: none;
+    border-color: $color-primary;
+  }
+}
+
+.error {
+  margin-top: $spacing-xs;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e74c3c;
+}

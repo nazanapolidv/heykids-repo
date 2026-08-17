@@ -1,0 +1,26 @@
+import { Nav } from './components/Nav';
+import { Hero } from './components/Hero';
+import { Pillars } from './components/Pillars';
+import { Testimonials } from './components/Testimonials';
+import { PlatformSection } from './components/PlatformSection';
+import { Pricing } from './components/Pricing';
+import { FAQ } from './components/FAQ';
+import { Footer } from './components/Footer';
+
+// Landing pública — explica el producto y la visión de seguridad.
+// Es la única página accesible sin sesión además de login/registro.
+
+export function LandingPage() {
+  return (
+    <div>
+      <Nav />
+      <Hero />
+      <Pillars />
+      <Testimonials />
+      <PlatformSection />
+      <Pricing />
+      <FAQ />
+      <Footer />
+    </div>
+  );
+}

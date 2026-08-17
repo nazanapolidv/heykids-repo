@@ -1,0 +1,19 @@
+@use '../../../../styles/variables' as *;
+
+.page {
+  min-height: 100vh;
+  background: $color-bg;
+}
+
+.grid {
+  margin: 0 auto;
+  max-width: 1180px;
+  padding: 0 $spacing-md ($spacing-xl * 2);
+  display: grid;
+  gap: $spacing-xl;
+  align-items: center;
+
+  @media (min-width: $bp-desktop) {
+    grid-template-columns: 1fr 1fr;
+  }
+}

@@ -1,0 +1,35 @@
+@use '../../../../styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  gap: $spacing-xl;
+  align-items: flex-start;
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+  min-width: 200px;
+  background: $color-bg-alt;
+  border: 1px solid $color-border;
+  border-radius: $radius-md;
+  padding: $spacing-sm;
+}
+
+.navLink {
+  padding: $spacing-sm $spacing-md;
+  border-radius: $radius-sm;
+  color: $color-text;
+  font-weight: 600;
+  font-size: 14px;
+
+  &:hover {
+    background: $color-bg;
+  }
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+}

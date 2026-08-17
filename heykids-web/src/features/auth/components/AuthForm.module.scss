@@ -1,0 +1,95 @@
+@use '../../../styles/variables' as *;
+
+.card {
+  border-radius: 32px;
+  background: white;
+  padding: $spacing-xl;
+  box-shadow: 0 20px 60px -25px rgba(14, 26, 43, 0.25);
+}
+
+.title {
+  font-size: 28px;
+  font-weight: 800;
+  color: $color-text;
+}
+
+.subtitle {
+  margin-top: $spacing-xs;
+  font-size: 14px;
+  color: $color-text-muted;
+}
+
+.form {
+  margin-top: $spacing-lg;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-md;
+}
+
+.terms {
+  display: flex;
+  align-items: flex-start;
+  gap: $spacing-sm;
+  padding-top: $spacing-xs;
+  font-size: 12px;
+  line-height: 1.6;
+  color: rgba($color-text, 0.7);
+
+  input {
+    margin-top: 3px;
+    accent-color: $color-primary;
+  }
+
+  a {
+    font-weight: 700;
+    color: $color-primary;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+.formError {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e74c3c;
+}
+
+.submitButton {
+  border: none;
+  border-radius: $radius-full;
+  background: $color-brand-orange;
+  color: white;
+  font-weight: 800;
+  font-size: 15px;
+  padding: $spacing-md 0;
+  box-shadow: 0 10px 25px -8px rgba(245, 166, 35, 0.6);
+  transition:
+    filter 0.2s,
+    opacity 0.2s;
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.05);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
+
+.switch {
+  text-align: center;
+  font-size: 14px;
+  color: rgba($color-text, 0.7);
+}
+
+.switchLink {
+  font-weight: 800;
+  color: $color-primary;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}

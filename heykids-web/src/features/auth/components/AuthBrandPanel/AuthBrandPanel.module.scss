@@ -1,0 +1,58 @@
+@use '../../../../styles/variables' as *;
+
+.panel {
+  display: none;
+  position: relative;
+  overflow: hidden;
+  border-radius: 32px;
+  padding: $spacing-xl;
+  color: white;
+  background: linear-gradient(135deg, $color-primary, $color-brand-teal);
+  box-shadow: 0 30px 80px -30px rgba(23, 184, 217, 0.5);
+
+  @media (min-width: $bp-desktop) {
+    display: block;
+  }
+}
+
+.title {
+  margin-top: $spacing-lg;
+  font-size: 34px;
+  line-height: 1.15;
+  font-weight: 800;
+}
+
+.description {
+  margin-top: $spacing-md;
+  font-size: 16px;
+  color: rgba(255, 255, 255, 0.9);
+  max-width: 380px;
+}
+
+.features {
+  margin-top: $spacing-xl;
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-md;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: $spacing-sm;
+    font-weight: 700;
+    font-size: 14px;
+  }
+}
+
+.checkIcon {
+  flex-shrink: 0;
+  height: 24px;
+  width: 24px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

@@ -1,0 +1,62 @@
+@use 'sass:color';
+@use './variables' as *;
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  font-family: $font-primary;
+  background-color: $color-bg;
+  color: $color-text;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+// Utilidad para el semáforo de riesgo (Risk Engine)
+.risk-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-xs;
+  padding: 2px $spacing-sm;
+  border-radius: $radius-full;
+  font-size: 12px;
+  font-weight: 700;
+
+  &--green {
+    background: color.adjust($color-risk-green, $alpha: -0.88);
+    color: color.adjust($color-risk-green, $lightness: -10%);
+  }
+
+  &--yellow {
+    background: color.adjust($color-risk-yellow, $alpha: -0.85);
+    color: color.adjust($color-risk-yellow, $lightness: -15%);
+  }
+
+  &--red {
+    background: color.adjust($color-risk-red, $alpha: -0.88);
+    color: color.adjust($color-risk-red, $lightness: -5%);
+  }
+}
