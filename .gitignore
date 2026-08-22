@@ -1,0 +1,16 @@
+# Environment files
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Keep environment templates
+!.env.example
+!**/.env.example
+
+# OS / editors
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
