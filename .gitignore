@@ -1,16 +1,36 @@
-# Environment files
+# Environment / secrets
 .env
 .env.*
 **/.env
 **/.env.*
 
-# Keep environment templates
 !.env.example
 !**/.env.example
 
-# OS / editors
-.DS_Store
-Thumbs.db
+# Python / Django
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.pyo
+*.sqlite3
+
+.venv/
+venv/
+
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+staticfiles/
+
+# Node / React / React Native
+node_modules/
+**/node_modules/
+dist/
+**/dist/
 
 # Logs
 *.log
+
+# OS
+.DS_Store
+Thumbs.db

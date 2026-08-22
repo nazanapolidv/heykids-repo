@@ -1,0 +1,72 @@
+services:
+  backend:
+    build:
+      context: ./heykids-backend
+      dockerfile: Dockerfile
+
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+
+    command: python manage.py runserver 0.0.0.0:8000
+
+    volumes:
+      - ./heykids-backend:/app
+
+    env_file:
+      - .env
+
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    networks:
+      - heykids_internal
+
+  postgres:
+    image: postgres:18-alpine
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+    networks:
+      - heykids_internal
+
+  redis:
+    image: redis:8-alpine
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+    networks:
+      - heykids_internal
+
+volumes:
+  postgres_data:
+
+networks:
+  heykids_internal:
+    driver: bridge
