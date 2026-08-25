@@ -1,0 +1,71 @@
+name: heykids-staging
+
+services:
+  backend:
+    build:
+      context: ./heykids-backend
+      dockerfile: Dockerfile
+
+    env_file:
+      - ../env/staging.env
+
+    ports:
+      - "${TAILSCALE_IPV4}:8000:8000"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    restart: unless-stopped
+
+    networks:
+      - heykids_internal
+
+  postgres:
+    image: postgres:18-alpine
+
+    env_file:
+      - ../env/staging.env
+
+    volumes:
+      - postgres_staging_data:/var/lib/postgresql
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+    restart: unless-stopped
+
+    networks:
+      - heykids_internal
+
+  redis:
+    image: redis:8-alpine
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+    restart: unless-stopped
+
+    networks:
+      - heykids_internal
+
+volumes:
+  postgres_staging_data:
+
+networks:
+  heykids_internal:
+    driver: bridge

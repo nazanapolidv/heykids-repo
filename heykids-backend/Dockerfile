@@ -9,8 +9,19 @@ COPY requirements.txt .
 
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+# Usuario sin privilegios para ejecutar la aplicación.
+RUN groupadd --system --gid 10001 heykids \
+    && useradd --system \
+        --uid 10001 \
+        --gid heykids \
+        --create-home \
+        --home-dir /home/heykids \
+        heykids
+
+COPY --chown=heykids:heykids . .
+
+USER heykids
 
 EXPOSE 8000
 
-CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+CMD ["uvicorn", "config.asgi:application", "--host", "0.0.0.0", "--port", "8000"]
