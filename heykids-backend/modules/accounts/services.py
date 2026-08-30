@@ -2,14 +2,75 @@ from datetime import date, timedelta
 
 from django.db import transaction
 from django.utils import timezone
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth import authenticate
 
 from .exceptions import (
     ChildCredentialLockedError,
     ChildPinUnchangedError,
+    InvalidAdultCredentialsError,
     InvalidChildCredentialsError,
 )
 from .models import ChildCredential, ChildProfile, User, UserType
 from .validators import normalize_alias, validate_child_pin
+
+def register_adult(
+    *,
+    email: str,
+    alias: str,
+    password: str,
+) -> User:
+    """
+    Registra una cuenta adulta.
+
+    La creación y validación de la política de contraseña se realizan
+    dentro de una única transacción para evitar cuentas parciales.
+    """
+
+    with transaction.atomic():
+        adult = User.objects.create_adult(
+            email=email,
+            alias=alias,
+            password=password,
+        )
+
+        validate_password(
+            password,
+            user=adult,
+        )
+
+    return adult
+
+def authenticate_adult(
+    *,
+    email: str,
+    password: str,
+) -> User:
+    """
+    Autentica una cuenta adulta mediante email + password.
+
+    Utiliza el backend de autenticación de Django para centralizar
+    la verificación segura de contraseñas y el estado de la cuenta.
+    """
+
+    normalized_email = email.strip().lower() if email else ""
+
+    if not normalized_email or not password:
+        raise InvalidAdultCredentialsError()
+
+    user = authenticate(
+        email=normalized_email,
+        password=password,
+    )
+
+    if (
+        user is None
+        or user.user_type != UserType.ADULT
+        or not user.is_active
+    ):
+        raise InvalidAdultCredentialsError()
+
+    return user
 
 def register_child(
     *,

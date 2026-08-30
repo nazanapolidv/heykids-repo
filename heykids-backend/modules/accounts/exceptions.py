@@ -29,3 +29,8 @@ class ChildPinUnchangedError(Exception):
 
     def __init__(self):
         super().__init__("El nuevo PIN debe ser diferente del PIN actual.")
+
+class InvalidAdultCredentialsError(Exception):
+    """
+    El email o la contraseña no permiten autenticar al adulto.
+    """

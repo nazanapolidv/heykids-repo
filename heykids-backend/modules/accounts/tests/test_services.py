@@ -7,12 +7,15 @@ from django.core.exceptions import ValidationError
 from modules.accounts.exceptions import (
     ChildCredentialLockedError,
     ChildPinUnchangedError,
+    InvalidAdultCredentialsError,
     InvalidChildCredentialsError,
 )
 
 from modules.accounts.services import (
+    authenticate_adult,
     authenticate_child,
     change_child_pin,
+    register_adult,
     register_child,
 )
 
@@ -193,6 +196,184 @@ class ChangeChildPinTests(TestCase):
             self.credential.locked_until,
             locked_until_before,
         )
+
+class RegisterAdultTests(TestCase):
+    PASSWORD = "StrongPass-8472!x"
+
+    def test_register_adult_creates_valid_adult(self):
+        adult = register_adult(
+            email="  NICO.ADULT@EXAMPLE.COM  ",
+            alias="  Nico.Adult  ",
+            password=self.PASSWORD,
+        )
+
+        self.assertEqual(adult.user_type, UserType.ADULT)
+        self.assertEqual(
+            adult.email,
+            "nico.adult@example.com",
+        )
+        self.assertEqual(
+            adult.alias,
+            "nico.adult",
+        )
+
+        self.assertTrue(
+            adult.has_usable_password()
+        )
+        self.assertTrue(
+            adult.check_password(self.PASSWORD)
+        )
+        self.assertNotEqual(
+            adult.password,
+            self.PASSWORD,
+        )
+
+    def test_weak_password_is_rejected_and_registration_rolls_back(self):
+        with self.assertRaises(ValidationError):
+            register_adult(
+                email="weak@example.com",
+                alias="weak.adult",
+                password="123456",
+            )
+
+        self.assertFalse(
+            User.objects.filter(
+                email="weak@example.com"
+            ).exists()
+        )
+
+        self.assertFalse(
+            User.objects.filter(
+                alias="weak.adult"
+            ).exists()
+        )
+
+    def test_duplicate_email_is_rejected(self):
+        register_adult(
+            email="duplicate@example.com",
+            alias="adult.one",
+            password=self.PASSWORD,
+        )
+
+        with self.assertRaises(ValidationError):
+            register_adult(
+                email="DUPLICATE@EXAMPLE.COM",
+                alias="adult.two",
+                password=self.PASSWORD,
+            )
+
+        self.assertEqual(
+            User.objects.filter(
+                email="duplicate@example.com"
+            ).count(),
+            1,
+        )
+
+    def test_duplicate_alias_is_rejected(self):
+        register_adult(
+            email="adult.one@example.com",
+            alias="duplicate.adult",
+            password=self.PASSWORD,
+        )
+
+        with self.assertRaises(ValidationError):
+            register_adult(
+                email="adult.two@example.com",
+                alias="DUPLICATE.ADULT",
+                password=self.PASSWORD,
+            )
+
+        self.assertEqual(
+            User.objects.filter(
+                alias="duplicate.adult"
+            ).count(),
+            1,
+        )
+
+    def test_registered_adult_is_active_by_default(self):
+        adult = register_adult(
+            email="active@example.com",
+            alias="active.adult",
+            password=self.PASSWORD,
+        )
+
+        self.assertTrue(adult.is_active)
+        self.assertFalse(adult.is_staff)
+        self.assertFalse(adult.is_superuser)
+
+class AuthenticateAdultTests(TestCase):
+    EMAIL = "adult.auth@example.com"
+    PASSWORD = "StrongPass-8472!x"
+
+    def setUp(self):
+        self.adult = register_adult(
+            email=self.EMAIL,
+            alias="adult.auth",
+            password=self.PASSWORD,
+        )
+
+    def test_correct_credentials_authenticate_adult(self):
+        user = authenticate_adult(
+            email=self.EMAIL,
+            password=self.PASSWORD,
+        )
+
+        self.assertEqual(user.pk, self.adult.pk)
+        self.assertEqual(user.user_type, UserType.ADULT)
+
+    def test_email_is_case_insensitive_and_trimmed(self):
+        user = authenticate_adult(
+            email="  ADULT.AUTH@EXAMPLE.COM  ",
+            password=self.PASSWORD,
+        )
+
+        self.assertEqual(user.pk, self.adult.pk)
+
+    def test_wrong_password_is_rejected(self):
+        with self.assertRaises(InvalidAdultCredentialsError):
+            authenticate_adult(
+                email=self.EMAIL,
+                password="WrongPassword-9281!",
+            )
+
+    def test_unknown_email_is_rejected(self):
+        with self.assertRaises(InvalidAdultCredentialsError):
+            authenticate_adult(
+                email="unknown@example.com",
+                password=self.PASSWORD,
+            )
+
+    def test_inactive_adult_is_rejected(self):
+        self.adult.is_active = False
+        self.adult.save(
+            update_fields=[
+                "is_active",
+                "updated_at",
+            ]
+        )
+
+        with self.assertRaises(InvalidAdultCredentialsError):
+            authenticate_adult(
+                email=self.EMAIL,
+                password=self.PASSWORD,
+            )
+
+    def test_missing_credentials_are_rejected(self):
+        invalid_credentials = [
+            ("", self.PASSWORD),
+            (self.EMAIL, ""),
+            ("", ""),
+        ]
+
+        for email, password in invalid_credentials:
+            with self.subTest(email=email, password=bool(password)):
+                with self.assertRaises(
+                    InvalidAdultCredentialsError
+                ):
+                    authenticate_adult(
+                        email=email,
+                        password=password,
+                    )
 
 class RegisterChildTests(TestCase):
     PIN = "482731"
