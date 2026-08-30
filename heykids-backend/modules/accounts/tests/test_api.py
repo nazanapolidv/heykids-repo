@@ -1959,6 +1959,11 @@ class ChildMobileLoginAPITests(APITestCase):
             response.data,
         )
 
+        self.assertEqual(
+            str(response.data["non_field_errors"][0]),
+            "Credenciales inválidas.",
+        )
+
 class ChildChangePinAPITests(APITestCase):
     CURRENT_PIN = "482731"
     NEW_PIN = "739284"

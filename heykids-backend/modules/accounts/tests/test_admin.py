@@ -1,5 +1,6 @@
 from django.contrib import admin
 from django.test import RequestFactory, TestCase
+from django.urls import reverse
 
 from modules.accounts.admin_forms import AdminAdultCreationForm
 from modules.accounts.models import (
@@ -132,4 +133,76 @@ class AccountsAdminConfigurationTests(TestCase):
         self.assertNotIn(
             "pin_hash",
             self.credential_admin.readonly_fields,
+        )
+
+class AdminPasswordChangeSecurityTests(TestCase):
+    ADMIN_PASSWORD = "AdminTestPassword123!"
+    ADULT_PASSWORD = "AdultPassword-8472!"
+    NEW_PASSWORD = "NewPassword-9283!"
+
+    def setUp(self):
+        self.superuser = User.objects.create_superuser(
+            email="superadmin@example.com",
+            alias="superadmin",
+            password=self.ADMIN_PASSWORD,
+        )
+
+        self.child = User.objects.create_child(
+            alias="admin.child",
+        )
+
+        self.adult = User.objects.create_adult(
+            email="adult.admin@example.com",
+            alias="admin.adult",
+            password=self.ADULT_PASSWORD,
+        )
+
+        self.client.force_login(self.superuser)
+
+    def test_child_standard_password_change_is_forbidden(self):
+        response = self.client.post(
+            reverse(
+                "admin:auth_user_password_change",
+                args=[self.child.pk],
+            ),
+            {
+                "password1": self.NEW_PASSWORD,
+                "password2": self.NEW_PASSWORD,
+            },
+        )
+
+        self.assertEqual(
+            response.status_code,
+            403,
+        )
+
+        self.child.refresh_from_db()
+
+        self.assertFalse(
+            self.child.has_usable_password()
+        )
+
+    def test_adult_standard_password_change_remains_available(self):
+        response = self.client.post(
+            reverse(
+                "admin:auth_user_password_change",
+                args=[self.adult.pk],
+            ),
+            {
+                "password1": self.NEW_PASSWORD,
+                "password2": self.NEW_PASSWORD,
+            },
+        )
+
+        self.assertEqual(
+            response.status_code,
+            302,
+        )
+
+        self.adult.refresh_from_db()
+
+        self.assertTrue(
+            self.adult.check_password(
+                self.NEW_PASSWORD
+            )
         )

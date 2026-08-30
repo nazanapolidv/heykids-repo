@@ -634,6 +634,10 @@ class ChildLoginSerializerTests(TestCase):
             "non_field_errors",
             serializer.errors,
         )
+        self.assertEqual(
+            str(serializer.errors["non_field_errors"][0]),
+            "Credenciales inválidas.",
+        )
 
     def test_pin_is_write_only(self):
         serializer = ChildLoginSerializer()

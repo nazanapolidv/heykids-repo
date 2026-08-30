@@ -4,6 +4,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth import authenticate
+from django.contrib.auth.hashers import check_password, make_password
 
 from .exceptions import (
     ChildCredentialLockedError,
@@ -13,6 +14,8 @@ from .exceptions import (
 )
 from .models import ChildCredential, ChildProfile, User, UserType
 from .validators import normalize_alias, validate_child_pin
+
+_DUMMY_CHILD_PIN_HASH = make_password("000000")
 
 def register_adult(
     *,
@@ -268,6 +271,12 @@ def authenticate_child(
             )
         except ChildCredential.DoesNotExist:
             credential = None
+
+        if credential is None:
+            check_password(
+                pin,
+                _DUMMY_CHILD_PIN_HASH,
+            )
 
         if credential is not None:
             now = timezone.now()

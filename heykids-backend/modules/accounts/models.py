@@ -51,7 +51,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     )
 
     alias = models.CharField(
-    max_length=30,
+        max_length=30,
     )
 
     is_active = models.BooleanField(

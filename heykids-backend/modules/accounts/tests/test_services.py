@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.utils import timezone
@@ -618,3 +619,26 @@ class AuthenticateChildTests(TestCase):
                 alias="does.not.exist",
                 pin=self.PIN,
             )
+    def test_unknown_alias_performs_dummy_password_check(self):
+        with patch(
+            "modules.accounts.services.check_password",
+            return_value=False,
+        ) as mocked_check_password:
+            with self.assertRaises(InvalidChildCredentialsError):
+                authenticate_child(
+                    alias="does.not.exist",
+                    pin=self.PIN,
+                )
+
+        mocked_check_password.assert_called_once()
+
+        checked_pin, checked_hash = mocked_check_password.call_args.args
+
+        self.assertEqual(
+            checked_pin,
+            self.PIN,
+        )
+
+        self.assertTrue(
+            checked_hash,
+        )

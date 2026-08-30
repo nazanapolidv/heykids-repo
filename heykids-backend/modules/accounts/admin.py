@@ -1,5 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.core.exceptions import PermissionDenied
 
 from .admin_forms import (
     AdminAdultCreationForm,
@@ -9,6 +10,7 @@ from .models import (
     ChildCredential,
     ChildProfile,
     User,
+    UserType,
 )
 
 
@@ -108,6 +110,29 @@ class UserAdmin(BaseUserAdmin):
         "date_joined",
         "updated_at",
     )
+
+    def user_change_password(
+        self,
+        request,
+        id,
+        form_url="",
+    ):
+        user = self.get_object(
+            request,
+            id,
+        )
+
+        if (
+            user is not None
+            and user.user_type == UserType.CHILD
+        ):
+            raise PermissionDenied
+
+        return super().user_change_password(
+            request,
+            id,
+            form_url,
+        )
 
     def has_delete_permission(self, request, obj=None):
         # El ciclo de vida de cuentas debe manejarse mediante

@@ -278,20 +278,14 @@ class ChildLoginSerializer(serializers.Serializer):
                 pin=attrs["pin"],
             )
 
-        except InvalidChildCredentialsError as exc:
+        except (
+            InvalidChildCredentialsError,
+            ChildCredentialLockedError,
+        ) as exc:
             raise serializers.ValidationError(
                 {
                     "non_field_errors": [
                         "Credenciales inválidas."
-                    ]
-                }
-            ) from exc
-
-        except ChildCredentialLockedError as exc:
-            raise serializers.ValidationError(
-                {
-                    "non_field_errors": [
-                        "Credencial temporalmente bloqueada."
                     ]
                 }
             ) from exc
