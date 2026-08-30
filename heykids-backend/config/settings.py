@@ -136,6 +136,15 @@ CORS_ALLOWED_ORIGINS = [
 
 CORS_ALLOW_CREDENTIALS = True
 
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get(
+        "CSRF_TRUSTED_ORIGINS",
+        "",
+    ).split(",")
+    if origin.strip()
+]
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
@@ -175,4 +184,7 @@ AUTH_REFRESH_COOKIE_SAMESITE = os.environ.get(
     "Lax",
 )
 
-AUTH_REFRESH_COOKIE_PATH = "/api/v1/accounts/"
+AUTH_REFRESH_COOKIE_PATH = "/api/v1/accounts/session/"
+
+CSRF_COOKIE_SECURE = AUTH_REFRESH_COOKIE_SECURE
+CSRF_COOKIE_SAMESITE = AUTH_REFRESH_COOKIE_SAMESITE

@@ -1,5 +1,11 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
+
 from rest_framework import serializers
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.serializers import (
+    TokenBlacklistSerializer,
+    TokenRefreshSerializer,
+)
 
 from modules.accounts.models import User, UserType
 from modules.accounts.services import (
@@ -104,3 +110,71 @@ class SessionUserSerializer(serializers.ModelSerializer):
             "user_type",
         )
         read_only_fields = fields
+
+class SessionRefreshSerializer(serializers.Serializer):
+    """
+    Valida y rota un Refresh Token.
+
+    La forma en que el refresh llega al backend o vuelve al cliente
+    depende del transporte Web/Mobile y se resuelve en las views.
+    """
+
+    refresh = serializers.CharField(
+        write_only=True,
+    )
+
+    def validate(self, attrs):
+        token_serializer = TokenRefreshSerializer(
+            data={
+                "refresh": attrs["refresh"],
+            }
+        )
+
+        try:
+            token_serializer.is_valid(
+                raise_exception=True
+            )
+        except TokenError as exc:
+            raise InvalidToken(
+                "Sesión inválida o expirada."
+            ) from exc
+
+        attrs["access_token"] = (
+            token_serializer.validated_data["access"]
+        )
+
+        attrs["refresh_token"] = (
+            token_serializer.validated_data["refresh"]
+        )
+
+        return attrs
+
+class SessionLogoutSerializer(serializers.Serializer):
+    """
+    Invalida un Refresh Token agregándolo a la blacklist.
+
+    El transporte del token depende del cliente:
+    Web utiliza cookie HttpOnly y Mobile utiliza JSON.
+    """
+
+    refresh = serializers.CharField(
+        write_only=True,
+    )
+
+    def validate(self, attrs):
+        token_serializer = TokenBlacklistSerializer(
+            data={
+                "refresh": attrs["refresh"],
+            }
+        )
+
+        try:
+            token_serializer.is_valid(
+                raise_exception=True
+            )
+        except TokenError as exc:
+            raise InvalidToken(
+                "Sesión inválida o expirada."
+            ) from exc
+
+        return attrs

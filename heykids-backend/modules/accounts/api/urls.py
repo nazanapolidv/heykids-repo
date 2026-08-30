@@ -4,8 +4,12 @@ from .views import (
     AdultMobileLoginView,
     AdultRegisterView,
     AdultWebLoginView,
+    SessionMobileLogoutView,
+    SessionMobileRefreshView,
+    SessionWebLogoutView,
+    SessionWebRefreshView,
+    csrf_token_view,
 )
-
 
 app_name = "accounts"
 
@@ -25,5 +29,30 @@ urlpatterns = [
     "adults/login/mobile/",
     AdultMobileLoginView.as_view(),
     name="adult-mobile-login",
+    ),
+    path(
+    "session/csrf/",
+    csrf_token_view,
+    name="session-csrf",
+    ),
+    path(
+    "session/refresh/web/",
+    SessionWebRefreshView.as_view(),
+    name="session-web-refresh",
+    ),
+    path(
+    "session/refresh/mobile/",
+    SessionMobileRefreshView.as_view(),
+    name="session-mobile-refresh",
+    ),
+    path(
+    "session/logout/web/",
+    SessionWebLogoutView.as_view(),
+    name="session-web-logout",
+    ),
+    path(
+    "session/logout/mobile/",
+    SessionMobileLogoutView.as_view(),
+    name="session-mobile-logout",
     ),
 ]

@@ -2,11 +2,13 @@ from django.urls import reverse
 from django.conf import settings
 
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 
 from modules.accounts.models import User, UserType
 from modules.accounts.services import register_adult
+from modules.accounts.tokens import issue_auth_tokens
 
 class AdultMobileLoginAPITests(APITestCase):
     EMAIL = "adult.mobile@example.com"
@@ -560,4 +562,978 @@ class AdultRegisterAPITests(APITestCase):
                 alias="duplicate.http"
             ).count(),
             1,
+        )
+
+class WebCSRFSecurityTests(APITestCase):
+    EMAIL = "csrf.web@example.com"
+    PASSWORD = "StrongPass-8472!x"
+
+    def setUp(self):
+        self.client = APIClient(
+            enforce_csrf_checks=True
+        )
+
+        self.csrf_url = reverse(
+            "accounts:session-csrf"
+        )
+
+        self.web_login_url = reverse(
+            "accounts:adult-web-login"
+        )
+
+        self.mobile_login_url = reverse(
+            "accounts:adult-mobile-login"
+        )
+
+        self.adult = register_adult(
+            email=self.EMAIL,
+            alias="csrf.web",
+            password=self.PASSWORD,
+        )
+
+    def test_csrf_endpoint_returns_token_and_cookie(self):
+        response = self.client.get(
+            self.csrf_url
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertIn(
+            "csrf_token",
+            response.json(),
+        )
+
+        self.assertIn(
+            "csrftoken",
+            response.cookies,
+        )
+
+    def test_web_login_without_csrf_returns_403(self):
+        response = self.client.post(
+            self.web_login_url,
+            {
+                "email": self.EMAIL,
+                "password": self.PASSWORD,
+            },
+            format="json",
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        self.assertNotIn(
+            settings.AUTH_REFRESH_COOKIE_NAME,
+            response.cookies,
+        )
+
+    def test_web_login_with_valid_csrf_succeeds(self):
+        csrf_response = self.client.get(
+            self.csrf_url
+        )
+
+        csrf_token = csrf_response.json()[
+            "csrf_token"
+        ]
+
+        response = self.client.post(
+            self.web_login_url,
+            {
+                "email": self.EMAIL,
+                "password": self.PASSWORD,
+            },
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertIn(
+            "access",
+            response.data,
+        )
+
+        self.assertIn(
+            settings.AUTH_REFRESH_COOKIE_NAME,
+            response.cookies,
+        )
+
+    def test_mobile_login_does_not_require_csrf(self):
+        response = self.client.post(
+            self.mobile_login_url,
+            {
+                "email": self.EMAIL,
+                "password": self.PASSWORD,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertIn(
+            "access",
+            response.data,
+        )
+        self.assertIn(
+            "refresh",
+            response.data,
+        )
+
+class SessionWebRefreshAPITests(APITestCase):
+    EMAIL = "refresh.web@example.com"
+    PASSWORD = "StrongPass-8472!x"
+
+    def setUp(self):
+        self.client = APIClient(
+            enforce_csrf_checks=True
+        )
+
+        self.csrf_url = reverse(
+            "accounts:session-csrf"
+        )
+
+        self.login_url = reverse(
+            "accounts:adult-web-login"
+        )
+
+        self.refresh_url = reverse(
+            "accounts:session-web-refresh"
+        )
+
+        self.adult = register_adult(
+            email=self.EMAIL,
+            alias="refresh.web",
+            password=self.PASSWORD,
+        )
+
+    def _get_csrf_token(self):
+        response = self.client.get(
+            self.csrf_url
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        return response.json()["csrf_token"]
+
+    def _login(self, csrf_token):
+        response = self.client.post(
+            self.login_url,
+            {
+                "email": self.EMAIL,
+                "password": self.PASSWORD,
+            },
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        return response
+
+    def test_refresh_without_csrf_returns_403(self):
+        csrf_token = self._get_csrf_token()
+        self._login(csrf_token)
+
+        response = self.client.post(
+            self.refresh_url,
+            {},
+            format="json",
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_refresh_without_cookie_returns_401(self):
+        csrf_token = self._get_csrf_token()
+
+        response = self.client.post(
+            self.refresh_url,
+            {},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def test_valid_refresh_returns_new_access(self):
+        csrf_token = self._get_csrf_token()
+        self._login(csrf_token)
+
+        response = self.client.post(
+            self.refresh_url,
+            {},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertIn(
+            "access",
+            response.data,
+        )
+
+        access = AccessToken(
+            response.data["access"]
+        )
+
+        self.assertEqual(
+            str(access["user_id"]),
+            str(self.adult.id),
+        )
+
+        self.assertEqual(
+            access["user_type"],
+            UserType.ADULT,
+        )
+
+    def test_refresh_is_never_returned_in_body(self):
+        csrf_token = self._get_csrf_token()
+        self._login(csrf_token)
+
+        response = self.client.post(
+            self.refresh_url,
+            {},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertNotIn(
+            "refresh",
+            response.data,
+        )
+
+    def test_refresh_cookie_is_rotated(self):
+        csrf_token = self._get_csrf_token()
+
+        login_response = self._login(
+            csrf_token
+        )
+
+        old_refresh = login_response.cookies[
+            settings.AUTH_REFRESH_COOKIE_NAME
+        ].value
+
+        response = self.client.post(
+            self.refresh_url,
+            {},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        new_refresh = response.cookies[
+            settings.AUTH_REFRESH_COOKIE_NAME
+        ].value
+
+        self.assertNotEqual(
+            old_refresh,
+            new_refresh,
+        )
+
+    def test_old_refresh_is_blacklisted_after_rotation(self):
+        csrf_token = self._get_csrf_token()
+
+        login_response = self._login(
+            csrf_token
+        )
+
+        old_refresh = RefreshToken(
+            login_response.cookies[
+                settings.AUTH_REFRESH_COOKIE_NAME
+            ].value
+        )
+
+        old_jti = old_refresh["jti"]
+
+        response = self.client.post(
+            self.refresh_url,
+            {},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertTrue(
+            BlacklistedToken.objects.filter(
+                token__jti=old_jti
+            ).exists()
+        )
+
+    def test_old_refresh_cannot_be_reused(self):
+        csrf_token = self._get_csrf_token()
+
+        login_response = self._login(
+            csrf_token
+        )
+
+        old_refresh = login_response.cookies[
+            settings.AUTH_REFRESH_COOKIE_NAME
+        ].value
+
+        first_refresh_response = self.client.post(
+            self.refresh_url,
+            {},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            first_refresh_response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.client.cookies[
+            settings.AUTH_REFRESH_COOKIE_NAME
+        ] = old_refresh
+
+        second_response = self.client.post(
+            self.refresh_url,
+            {},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            second_response.status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+class SessionMobileRefreshAPITests(APITestCase):
+    EMAIL = "refresh.mobile@example.com"
+    PASSWORD = "StrongPass-8472!x"
+
+    def setUp(self):
+        self.url = reverse(
+            "accounts:session-mobile-refresh"
+        )
+
+        self.adult = register_adult(
+            email=self.EMAIL,
+            alias="refresh.mobile",
+            password=self.PASSWORD,
+        )
+
+        self.tokens = issue_auth_tokens(
+            user=self.adult
+        )
+
+    def test_valid_refresh_returns_new_access_and_refresh(self):
+        response = self.client.post(
+            self.url,
+            {
+                "refresh": self.tokens.refresh,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertIn("access", response.data)
+        self.assertIn("refresh", response.data)
+
+        access = AccessToken(
+            response.data["access"]
+        )
+
+        refresh = RefreshToken(
+            response.data["refresh"]
+        )
+
+        self.assertEqual(
+            str(access["user_id"]),
+            str(self.adult.id),
+        )
+        self.assertEqual(
+            access["user_type"],
+            UserType.ADULT,
+        )
+
+        self.assertEqual(
+            str(refresh["user_id"]),
+            str(self.adult.id),
+        )
+        self.assertEqual(
+            refresh["user_type"],
+            UserType.ADULT,
+        )
+
+    def test_refresh_token_is_rotated(self):
+        response = self.client.post(
+            self.url,
+            {
+                "refresh": self.tokens.refresh,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertNotEqual(
+            response.data["refresh"],
+            self.tokens.refresh,
+        )
+
+    def test_old_refresh_is_blacklisted_after_rotation(self):
+        old_refresh = RefreshToken(
+            self.tokens.refresh
+        )
+
+        old_jti = old_refresh["jti"]
+
+        response = self.client.post(
+            self.url,
+            {
+                "refresh": self.tokens.refresh,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertTrue(
+            BlacklistedToken.objects.filter(
+                token__jti=old_jti
+            ).exists()
+        )
+
+    def test_old_refresh_cannot_be_reused(self):
+        first_response = self.client.post(
+            self.url,
+            {
+                "refresh": self.tokens.refresh,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            first_response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        second_response = self.client.post(
+            self.url,
+            {
+                "refresh": self.tokens.refresh,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            second_response.status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def test_invalid_refresh_returns_401(self):
+        response = self.client.post(
+            self.url,
+            {
+                "refresh": "this-is-not-a-valid-jwt",
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def test_missing_refresh_returns_400(self):
+        response = self.client.post(
+            self.url,
+            {},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.assertIn(
+            "refresh",
+            response.data,
+        )
+
+    def test_mobile_refresh_does_not_use_cookie_or_require_csrf(self):
+        csrf_client = APIClient(
+            enforce_csrf_checks=True
+        )
+
+        response = csrf_client.post(
+            self.url,
+            {
+                "refresh": self.tokens.refresh,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertNotIn(
+            settings.AUTH_REFRESH_COOKIE_NAME,
+            response.cookies,
+        )
+
+class SessionWebLogoutAPITests(APITestCase):
+    EMAIL = "logout.web@example.com"
+    PASSWORD = "StrongPass-8472!x"
+
+    def setUp(self):
+        self.client = APIClient(
+            enforce_csrf_checks=True
+        )
+
+        self.csrf_url = reverse(
+            "accounts:session-csrf"
+        )
+
+        self.login_url = reverse(
+            "accounts:adult-web-login"
+        )
+
+        self.logout_url = reverse(
+            "accounts:session-web-logout"
+        )
+
+        self.adult = register_adult(
+            email=self.EMAIL,
+            alias="logout.web",
+            password=self.PASSWORD,
+        )
+
+    def _get_csrf_token(self):
+        response = self.client.get(
+            self.csrf_url
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        return response.json()["csrf_token"]
+
+    def _login(self, csrf_token):
+        response = self.client.post(
+            self.login_url,
+            {
+                "email": self.EMAIL,
+                "password": self.PASSWORD,
+            },
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        return response
+
+    def test_valid_logout_returns_204(self):
+        csrf_token = self._get_csrf_token()
+        self._login(csrf_token)
+
+        response = self.client.post(
+            self.logout_url,
+            {},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+    def test_logout_blacklists_refresh_token(self):
+        csrf_token = self._get_csrf_token()
+
+        login_response = self._login(
+            csrf_token
+        )
+
+        refresh = RefreshToken(
+            login_response.cookies[
+                settings.AUTH_REFRESH_COOKIE_NAME
+            ].value
+        )
+
+        jti = refresh["jti"]
+
+        self.assertFalse(
+            BlacklistedToken.objects.filter(
+                token__jti=jti
+            ).exists()
+        )
+
+        response = self.client.post(
+            self.logout_url,
+            {},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+        self.assertTrue(
+            BlacklistedToken.objects.filter(
+                token__jti=jti
+            ).exists()
+        )
+
+    def test_logout_deletes_refresh_cookie(self):
+        csrf_token = self._get_csrf_token()
+        self._login(csrf_token)
+
+        response = self.client.post(
+            self.logout_url,
+            {},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+        cookie = response.cookies[
+            settings.AUTH_REFRESH_COOKIE_NAME
+        ]
+
+        self.assertEqual(
+            cookie.value,
+            "",
+        )
+
+        self.assertEqual(
+            int(cookie["max-age"]),
+            0,
+        )
+
+        self.assertEqual(
+            cookie["path"],
+            settings.AUTH_REFRESH_COOKIE_PATH,
+        )
+
+    def test_logout_without_csrf_returns_403_and_does_not_blacklist(self):
+        csrf_token = self._get_csrf_token()
+
+        login_response = self._login(
+            csrf_token
+        )
+
+        refresh = RefreshToken(
+            login_response.cookies[
+                settings.AUTH_REFRESH_COOKIE_NAME
+            ].value
+        )
+
+        jti = refresh["jti"]
+
+        response = self.client.post(
+            self.logout_url,
+            {},
+            format="json",
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        self.assertFalse(
+            BlacklistedToken.objects.filter(
+                token__jti=jti
+            ).exists()
+        )
+
+    def test_logout_without_refresh_cookie_is_idempotent(self):
+        csrf_token = self._get_csrf_token()
+
+        response = self.client.post(
+            self.logout_url,
+            {},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+        self.assertIn(
+            settings.AUTH_REFRESH_COOKIE_NAME,
+            response.cookies,
+        )
+
+    def test_logout_with_already_blacklisted_refresh_is_idempotent(self):
+        csrf_token = self._get_csrf_token()
+
+        login_response = self._login(
+            csrf_token
+        )
+
+        old_refresh = login_response.cookies[
+            settings.AUTH_REFRESH_COOKIE_NAME
+        ].value
+
+        first_response = self.client.post(
+            self.logout_url,
+            {},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            first_response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+        # Simulamos que el navegador vuelve a enviar el
+        # refresh anterior, que ya se encuentra blacklisted.
+        self.client.cookies[
+            settings.AUTH_REFRESH_COOKIE_NAME
+        ] = old_refresh
+
+        second_response = self.client.post(
+            self.logout_url,
+            {},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            second_response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+        cookie = second_response.cookies[
+            settings.AUTH_REFRESH_COOKIE_NAME
+        ]
+
+        self.assertEqual(
+            cookie.value,
+            "",
+        )
+
+class SessionMobileLogoutAPITests(APITestCase):
+    EMAIL = "logout.mobile@example.com"
+    PASSWORD = "StrongPass-8472!x"
+
+    def setUp(self):
+        self.url = reverse(
+            "accounts:session-mobile-logout"
+        )
+
+        self.adult = register_adult(
+            email=self.EMAIL,
+            alias="logout.mobile",
+            password=self.PASSWORD,
+        )
+
+        self.tokens = issue_auth_tokens(
+            user=self.adult
+        )
+
+    def test_valid_logout_returns_204(self):
+        response = self.client.post(
+            self.url,
+            {
+                "refresh": self.tokens.refresh,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+    def test_logout_blacklists_refresh_token(self):
+        refresh = RefreshToken(
+            self.tokens.refresh
+        )
+
+        jti = refresh["jti"]
+
+        self.assertFalse(
+            BlacklistedToken.objects.filter(
+                token__jti=jti
+            ).exists()
+        )
+
+        response = self.client.post(
+            self.url,
+            {
+                "refresh": self.tokens.refresh,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+        self.assertTrue(
+            BlacklistedToken.objects.filter(
+                token__jti=jti
+            ).exists()
+        )
+
+    def test_blacklisted_refresh_logout_is_idempotent(self):
+        first_response = self.client.post(
+            self.url,
+            {
+                "refresh": self.tokens.refresh,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            first_response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+        second_response = self.client.post(
+            self.url,
+            {
+                "refresh": self.tokens.refresh,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            second_response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+    def test_invalid_refresh_logout_is_idempotent(self):
+        response = self.client.post(
+            self.url,
+            {
+                "refresh": "this-is-not-a-valid-jwt",
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+    def test_missing_refresh_returns_400(self):
+        response = self.client.post(
+            self.url,
+            {},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.assertIn(
+            "refresh",
+            response.data,
+        )
+
+    def test_mobile_logout_does_not_require_csrf_or_set_cookie(self):
+        csrf_client = APIClient(
+            enforce_csrf_checks=True
+        )
+
+        response = csrf_client.post(
+            self.url,
+            {
+                "refresh": self.tokens.refresh,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+        self.assertNotIn(
+            settings.AUTH_REFRESH_COOKIE_NAME,
+            response.cookies,
         )

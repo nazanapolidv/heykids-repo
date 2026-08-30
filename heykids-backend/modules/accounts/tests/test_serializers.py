@@ -3,10 +3,16 @@ from django.test import TestCase
 from modules.accounts.api.serializers import (
     AdultLoginSerializer,
     AdultRegisterSerializer,
+    SessionLogoutSerializer,
+    SessionRefreshSerializer,
 )
 from modules.accounts.models import User, UserType
+from modules.accounts.tokens import issue_auth_tokens
 
 from rest_framework.exceptions import ValidationError
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
+from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
+from rest_framework_simplejwt.exceptions import InvalidToken
 
 class AdultLoginSerializerTests(TestCase):
     EMAIL = "login.serializer@example.com"
@@ -301,3 +307,233 @@ class AdultRegisterSerializerTests(TestCase):
 
         with self.assertRaises(ValidationError):
             serializer.save()
+
+class SessionRefreshSerializerTests(TestCase):
+    PASSWORD = "StrongPass-8472!x"
+
+    def setUp(self):
+        self.adult = User.objects.create_adult(
+            email="refresh.serializer@example.com",
+            alias="refresh.serializer",
+            password=self.PASSWORD,
+        )
+
+        self.tokens = issue_auth_tokens(
+            user=self.adult
+        )
+
+    def test_valid_refresh_returns_new_access_and_refresh(self):
+        serializer = SessionRefreshSerializer(
+            data={
+                "refresh": self.tokens.refresh,
+            }
+        )
+
+        self.assertTrue(
+            serializer.is_valid(),
+            serializer.errors,
+        )
+
+        self.assertIn(
+            "access_token",
+            serializer.validated_data,
+        )
+        self.assertIn(
+            "refresh_token",
+            serializer.validated_data,
+        )
+
+    def test_refresh_token_is_rotated(self):
+        serializer = SessionRefreshSerializer(
+            data={
+                "refresh": self.tokens.refresh,
+            }
+        )
+
+        self.assertTrue(
+            serializer.is_valid(),
+            serializer.errors,
+        )
+
+        self.assertNotEqual(
+            serializer.validated_data["refresh_token"],
+            self.tokens.refresh,
+        )
+
+    def test_old_refresh_is_blacklisted_after_rotation(self):
+        old_refresh = RefreshToken(
+            self.tokens.refresh
+        )
+
+        old_jti = old_refresh["jti"]
+
+        serializer = SessionRefreshSerializer(
+            data={
+                "refresh": self.tokens.refresh,
+            }
+        )
+
+        self.assertTrue(
+            serializer.is_valid(),
+            serializer.errors,
+        )
+
+        self.assertTrue(
+            BlacklistedToken.objects.filter(
+                token__jti=old_jti
+            ).exists()
+        )
+
+    def test_new_tokens_preserve_user_identity_and_type(self):
+        serializer = SessionRefreshSerializer(
+            data={
+                "refresh": self.tokens.refresh,
+            }
+        )
+
+        self.assertTrue(
+            serializer.is_valid(),
+            serializer.errors,
+        )
+
+        access = AccessToken(
+            serializer.validated_data["access_token"]
+        )
+
+        refresh = RefreshToken(
+            serializer.validated_data["refresh_token"]
+        )
+
+        self.assertEqual(
+            str(access["user_id"]),
+            str(self.adult.id),
+        )
+        self.assertEqual(
+            access["user_type"],
+            UserType.ADULT,
+        )
+
+        self.assertEqual(
+            str(refresh["user_id"]),
+            str(self.adult.id),
+        )
+        self.assertEqual(
+            refresh["user_type"],
+            UserType.ADULT,
+        )
+
+    def test_blacklisted_refresh_cannot_be_used_again(self):
+        first = SessionRefreshSerializer(
+            data={
+                "refresh": self.tokens.refresh,
+            }
+        )
+
+        self.assertTrue(
+            first.is_valid(),
+            first.errors,
+        )
+
+        second = SessionRefreshSerializer(
+            data={
+                "refresh": self.tokens.refresh,
+            }
+        )
+
+        with self.assertRaises(InvalidToken):
+            second.is_valid(
+                raise_exception=True
+            )
+
+class SessionLogoutSerializerTests(TestCase):
+    PASSWORD = "StrongPass-8472!x"
+
+    def setUp(self):
+        self.adult = User.objects.create_adult(
+            email="logout.serializer@example.com",
+            alias="logout.serializer",
+            password=self.PASSWORD,
+        )
+
+        self.tokens = issue_auth_tokens(
+            user=self.adult
+        )
+
+    def test_valid_refresh_is_blacklisted(self):
+        refresh = RefreshToken(
+            self.tokens.refresh
+        )
+
+        jti = refresh["jti"]
+
+        self.assertFalse(
+            BlacklistedToken.objects.filter(
+                token__jti=jti
+            ).exists()
+        )
+
+        serializer = SessionLogoutSerializer(
+            data={
+                "refresh": self.tokens.refresh,
+            }
+        )
+
+        self.assertTrue(
+            serializer.is_valid(),
+            serializer.errors,
+        )
+
+        self.assertTrue(
+            BlacklistedToken.objects.filter(
+                token__jti=jti
+            ).exists()
+        )
+
+    def test_blacklisted_refresh_cannot_be_used_for_refresh(self):
+        logout = SessionLogoutSerializer(
+            data={
+                "refresh": self.tokens.refresh,
+            }
+        )
+
+        self.assertTrue(
+            logout.is_valid(),
+            logout.errors,
+        )
+
+        refresh = SessionRefreshSerializer(
+            data={
+                "refresh": self.tokens.refresh,
+            }
+        )
+
+        with self.assertRaises(InvalidToken):
+            refresh.is_valid(
+                raise_exception=True
+            )
+
+    def test_invalid_refresh_raises_invalid_token(self):
+        serializer = SessionLogoutSerializer(
+            data={
+                "refresh": "this-is-not-a-valid-jwt",
+            }
+        )
+
+        with self.assertRaises(InvalidToken):
+            serializer.is_valid(
+                raise_exception=True
+            )
+
+    def test_missing_refresh_is_validation_error(self):
+        serializer = SessionLogoutSerializer(
+            data={}
+        )
+
+        self.assertFalse(
+            serializer.is_valid()
+        )
+
+        self.assertIn(
+            "refresh",
+            serializer.errors,
+        )
