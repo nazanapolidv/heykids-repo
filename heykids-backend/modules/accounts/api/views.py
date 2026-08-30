@@ -6,16 +6,19 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_GET
 
 from rest_framework import status
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import InvalidToken
 
 from modules.accounts.tokens import issue_auth_tokens
+from modules.accounts.permissions import IsChild
 
 from .serializers import (
     AdultLoginSerializer,
     AdultRegisterSerializer,
+    ChildChangePinSerializer,
+    ChildLoginSerializer,
     SessionLogoutSerializer,
     SessionRefreshSerializer,
     SessionUserSerializer,
@@ -323,6 +326,119 @@ class SessionMobileLogoutView(APIView):
             # El objetivo del logout ya está cumplido si el
             # refresh no puede volver a utilizarse.
             pass
+
+        return Response(
+            status=status.HTTP_204_NO_CONTENT,
+        )
+
+@method_decorator(csrf_protect, name="dispatch")
+class ChildWebLoginView(APIView):
+    """
+    Autentica una cuenta infantil para el cliente Web.
+
+    Access Token:
+        se devuelve en el body.
+
+    Refresh Token:
+        se entrega exclusivamente mediante cookie HttpOnly.
+    """
+
+    authentication_classes = ()
+    permission_classes = (AllowAny,)
+
+    def post(self, request):
+        serializer = ChildLoginSerializer(
+            data=request.data,
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        user = serializer.validated_data["user"]
+
+        tokens = issue_auth_tokens(
+            user=user
+        )
+
+        response = Response(
+            {
+                "access": tokens.access,
+                "user": SessionUserSerializer(user).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+        _set_refresh_cookie(
+            response,
+            tokens.refresh,
+        )
+
+        return response
+
+class ChildMobileLoginView(APIView):
+    """
+    Autentica una cuenta infantil para el cliente Mobile.
+
+    Access Token y Refresh Token se devuelven en el body.
+    """
+
+    authentication_classes = ()
+    permission_classes = (AllowAny,)
+
+    def post(self, request):
+        serializer = ChildLoginSerializer(
+            data=request.data,
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        user = serializer.validated_data["user"]
+
+        tokens = issue_auth_tokens(
+            user=user
+        )
+
+        return Response(
+            {
+                "access": tokens.access,
+                "refresh": tokens.refresh,
+                "user": SessionUserSerializer(user).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+class ChildChangePinView(APIView):
+    """
+    Permite que un usuario infantil autenticado cambie su PIN.
+
+    Requiere:
+    - Access Token JWT válido.
+    - Usuario autenticado.
+    - Usuario de tipo CHILD.
+    - PIN actual correcto.
+    """
+
+    permission_classes = (
+        IsAuthenticated,
+        IsChild,
+    )
+
+    def post(self, request):
+        serializer = ChildChangePinSerializer(
+            data=request.data,
+            context={
+                "child": request.user,
+            },
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        serializer.save()
 
         return Response(
             status=status.HTTP_204_NO_CONTENT,

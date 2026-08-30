@@ -1,18 +1,197 @@
+from datetime import date
+
 from django.test import TestCase
 
 from modules.accounts.api.serializers import (
     AdultLoginSerializer,
     AdultRegisterSerializer,
+    ChildChangePinSerializer,
+    ChildLoginSerializer,
     SessionLogoutSerializer,
     SessionRefreshSerializer,
 )
 from modules.accounts.models import User, UserType
 from modules.accounts.tokens import issue_auth_tokens
+from modules.accounts.services import (
+    register_adult,
+    register_child,
+)
 
 from rest_framework.exceptions import ValidationError
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.exceptions import InvalidToken
+
+class ChildChangePinSerializerTests(TestCase):
+    CURRENT_PIN = "482731"
+    NEW_PIN = "739284"
+
+    def setUp(self):
+        self.child = register_child(
+            alias="change.pin.child",
+            birth_date=date(2015, 6, 15),
+            pin=self.CURRENT_PIN,
+        )
+
+    def test_valid_change_replaces_child_pin(self):
+        serializer = ChildChangePinSerializer(
+            data={
+                "current_pin": self.CURRENT_PIN,
+                "new_pin": self.NEW_PIN,
+            },
+            context={
+                "child": self.child,
+            },
+        )
+
+        self.assertTrue(
+            serializer.is_valid(),
+            serializer.errors,
+        )
+
+        result = serializer.save()
+
+        self.assertEqual(
+            result.pk,
+            self.child.pk,
+        )
+
+        self.child.child_credential.refresh_from_db()
+
+        self.assertFalse(
+            self.child.child_credential.check_pin(
+                self.CURRENT_PIN
+            )
+        )
+
+        self.assertTrue(
+            self.child.child_credential.check_pin(
+                self.NEW_PIN
+            )
+        )
+
+    def test_wrong_current_pin_is_rejected(self):
+        serializer = ChildChangePinSerializer(
+            data={
+                "current_pin": "928374",
+                "new_pin": self.NEW_PIN,
+            },
+            context={
+                "child": self.child,
+            },
+        )
+
+        self.assertTrue(
+            serializer.is_valid(),
+            serializer.errors,
+        )
+
+        with self.assertRaises(ValidationError):
+            serializer.save()
+
+    def test_wrong_current_pin_increments_failed_attempts(self):
+        serializer = ChildChangePinSerializer(
+            data={
+                "current_pin": "928374",
+                "new_pin": self.NEW_PIN,
+            },
+            context={
+                "child": self.child,
+            },
+        )
+
+        self.assertTrue(
+            serializer.is_valid(),
+            serializer.errors,
+        )
+
+        with self.assertRaises(ValidationError):
+            serializer.save()
+
+        self.child.child_credential.refresh_from_db()
+
+        self.assertEqual(
+            self.child.child_credential.failed_attempts,
+            1,
+        )
+
+    def test_same_pin_is_rejected(self):
+        serializer = ChildChangePinSerializer(
+            data={
+                "current_pin": self.CURRENT_PIN,
+                "new_pin": self.CURRENT_PIN,
+            },
+            context={
+                "child": self.child,
+            },
+        )
+
+        self.assertTrue(
+            serializer.is_valid(),
+            serializer.errors,
+        )
+
+        with self.assertRaises(ValidationError):
+            serializer.save()
+
+    def test_trivial_new_pin_is_rejected_and_old_pin_remains_valid(self):
+        serializer = ChildChangePinSerializer(
+            data={
+                "current_pin": self.CURRENT_PIN,
+                "new_pin": "123456",
+            },
+            context={
+                "child": self.child,
+            },
+        )
+
+        self.assertTrue(
+            serializer.is_valid(),
+            serializer.errors,
+        )
+
+        with self.assertRaises(ValidationError):
+            serializer.save()
+
+        self.child.child_credential.refresh_from_db()
+
+        self.assertTrue(
+            self.child.child_credential.check_pin(
+                self.CURRENT_PIN
+            )
+        )
+
+    def test_missing_fields_are_rejected(self):
+        serializer = ChildChangePinSerializer(
+            data={},
+            context={
+                "child": self.child,
+            },
+        )
+
+        self.assertFalse(
+            serializer.is_valid()
+        )
+
+        self.assertIn(
+            "current_pin",
+            serializer.errors,
+        )
+        self.assertIn(
+            "new_pin",
+            serializer.errors,
+        )
+
+    def test_pin_fields_are_write_only(self):
+        serializer = ChildChangePinSerializer()
+
+        self.assertTrue(
+            serializer.fields["current_pin"].write_only
+        )
+
+        self.assertTrue(
+            serializer.fields["new_pin"].write_only
+        )
 
 class AdultLoginSerializerTests(TestCase):
     EMAIL = "login.serializer@example.com"
@@ -307,6 +486,161 @@ class AdultRegisterSerializerTests(TestCase):
 
         with self.assertRaises(ValidationError):
             serializer.save()
+
+class ChildLoginSerializerTests(TestCase):
+    PIN = "482731"
+
+    def setUp(self):
+        self.child = register_child(
+            alias="login.child",
+            birth_date=date(2015, 6, 15),
+            pin=self.PIN,
+        )
+
+    def test_valid_credentials_return_authenticated_child(self):
+        serializer = ChildLoginSerializer(
+            data={
+                "alias": "login.child",
+                "pin": self.PIN,
+            }
+        )
+
+        self.assertTrue(
+            serializer.is_valid(),
+            serializer.errors,
+        )
+
+        self.assertEqual(
+            serializer.validated_data["user"].pk,
+            self.child.pk,
+        )
+
+        self.assertEqual(
+            serializer.validated_data["user"].user_type,
+            UserType.CHILD,
+        )
+
+    def test_alias_is_case_insensitive(self):
+        serializer = ChildLoginSerializer(
+            data={
+                "alias": "LOGIN.CHILD",
+                "pin": self.PIN,
+            }
+        )
+
+        self.assertTrue(
+            serializer.is_valid(),
+            serializer.errors,
+        )
+
+        self.assertEqual(
+            serializer.validated_data["user"].pk,
+            self.child.pk,
+        )
+
+    def test_wrong_pin_returns_generic_error(self):
+        serializer = ChildLoginSerializer(
+            data={
+                "alias": "login.child",
+                "pin": "928374",
+            }
+        )
+
+        self.assertFalse(
+            serializer.is_valid()
+        )
+
+        self.assertIn(
+            "non_field_errors",
+            serializer.errors,
+        )
+
+    def test_unknown_alias_returns_generic_error(self):
+        serializer = ChildLoginSerializer(
+            data={
+                "alias": "unknown.child",
+                "pin": self.PIN,
+            }
+        )
+
+        self.assertFalse(
+            serializer.is_valid()
+        )
+
+        self.assertIn(
+            "non_field_errors",
+            serializer.errors,
+        )
+
+    def test_failed_login_increments_security_counter(self):
+        serializer = ChildLoginSerializer(
+            data={
+                "alias": "login.child",
+                "pin": "928374",
+            }
+        )
+
+        self.assertFalse(
+            serializer.is_valid()
+        )
+
+        self.child.child_credential.refresh_from_db()
+
+        self.assertEqual(
+            self.child.child_credential.failed_attempts,
+            1,
+        )
+
+    def test_five_failed_attempts_lock_credential(self):
+        for _ in range(5):
+            serializer = ChildLoginSerializer(
+                data={
+                    "alias": "login.child",
+                    "pin": "928374",
+                }
+            )
+
+            serializer.is_valid()
+
+        self.child.child_credential.refresh_from_db()
+
+        self.assertTrue(
+            self.child.child_credential.is_locked
+        )
+
+    def test_locked_child_is_rejected_even_with_correct_pin(self):
+        for _ in range(5):
+            serializer = ChildLoginSerializer(
+                data={
+                    "alias": "login.child",
+                    "pin": "928374",
+                }
+            )
+
+            serializer.is_valid()
+
+        serializer = ChildLoginSerializer(
+            data={
+                "alias": "login.child",
+                "pin": self.PIN,
+            }
+        )
+
+        self.assertFalse(
+            serializer.is_valid()
+        )
+
+        self.assertIn(
+            "non_field_errors",
+            serializer.errors,
+        )
+
+    def test_pin_is_write_only(self):
+        serializer = ChildLoginSerializer()
+
+        self.assertTrue(
+            serializer.fields["pin"].write_only
+        )
 
 class SessionRefreshSerializerTests(TestCase):
     PASSWORD = "StrongPass-8472!x"

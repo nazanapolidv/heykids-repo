@@ -1,3 +1,5 @@
+from datetime import date
+
 from django.urls import reverse
 from django.conf import settings
 
@@ -7,7 +9,10 @@ from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 
 from modules.accounts.models import User, UserType
-from modules.accounts.services import register_adult
+from modules.accounts.services import (
+    register_adult,
+    register_child,
+)
 from modules.accounts.tokens import issue_auth_tokens
 
 class AdultMobileLoginAPITests(APITestCase):
@@ -1536,4 +1541,639 @@ class SessionMobileLogoutAPITests(APITestCase):
         self.assertNotIn(
             settings.AUTH_REFRESH_COOKIE_NAME,
             response.cookies,
+        )
+
+class ChildWebLoginAPITests(APITestCase):
+    PIN = "482731"
+
+    def setUp(self):
+        self.client = APIClient(
+            enforce_csrf_checks=True
+        )
+
+        self.csrf_url = reverse(
+            "accounts:session-csrf"
+        )
+
+        self.login_url = reverse(
+            "accounts:child-web-login"
+        )
+
+        self.child = register_child(
+            alias="child.web",
+            birth_date=date(2015, 6, 15),
+            pin=self.PIN,
+        )
+
+    def _get_csrf_token(self):
+        response = self.client.get(
+            self.csrf_url
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        return response.json()["csrf_token"]
+
+    def test_valid_login_returns_access_and_child(self):
+        csrf_token = self._get_csrf_token()
+
+        response = self.client.post(
+            self.login_url,
+            {
+                "alias": "child.web",
+                "pin": self.PIN,
+            },
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertIn(
+            "access",
+            response.data,
+        )
+
+        self.assertEqual(
+            response.data["user"]["id"],
+            str(self.child.id),
+        )
+
+        self.assertEqual(
+            response.data["user"]["alias"],
+            "child.web",
+        )
+
+        self.assertEqual(
+            response.data["user"]["user_type"],
+            UserType.CHILD,
+        )
+
+    def test_web_login_uses_httponly_refresh_cookie(self):
+        csrf_token = self._get_csrf_token()
+
+        response = self.client.post(
+            self.login_url,
+            {
+                "alias": "child.web",
+                "pin": self.PIN,
+            },
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertNotIn(
+            "refresh",
+            response.data,
+        )
+
+        self.assertIn(
+            settings.AUTH_REFRESH_COOKIE_NAME,
+            response.cookies,
+        )
+
+        cookie = response.cookies[
+            settings.AUTH_REFRESH_COOKIE_NAME
+        ]
+
+        self.assertTrue(
+            bool(cookie["httponly"])
+        )
+
+    def test_access_and_refresh_identify_child(self):
+        csrf_token = self._get_csrf_token()
+
+        response = self.client.post(
+            self.login_url,
+            {
+                "alias": "child.web",
+                "pin": self.PIN,
+            },
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        access = AccessToken(
+            response.data["access"]
+        )
+
+        refresh = RefreshToken(
+            response.cookies[
+                settings.AUTH_REFRESH_COOKIE_NAME
+            ].value
+        )
+
+        self.assertEqual(
+            str(access["user_id"]),
+            str(self.child.id),
+        )
+
+        self.assertEqual(
+            access["user_type"],
+            UserType.CHILD,
+        )
+
+        self.assertEqual(
+            str(refresh["user_id"]),
+            str(self.child.id),
+        )
+
+        self.assertEqual(
+            refresh["user_type"],
+            UserType.CHILD,
+        )
+
+    def test_web_login_without_csrf_returns_403(self):
+        response = self.client.post(
+            self.login_url,
+            {
+                "alias": "child.web",
+                "pin": self.PIN,
+            },
+            format="json",
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        self.assertNotIn(
+            settings.AUTH_REFRESH_COOKIE_NAME,
+            response.cookies,
+        )
+
+        self.child.child_credential.refresh_from_db()
+
+        self.assertEqual(
+            self.child.child_credential.failed_attempts,
+            0,
+        )
+
+    def test_wrong_pin_returns_400_without_session(self):
+        csrf_token = self._get_csrf_token()
+
+        response = self.client.post(
+            self.login_url,
+            {
+                "alias": "child.web",
+                "pin": "928374",
+            },
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_ORIGIN="http://localhost:5173",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.assertNotIn(
+            "access",
+            response.data,
+        )
+
+        self.assertNotIn(
+            settings.AUTH_REFRESH_COOKIE_NAME,
+            response.cookies,
+        )
+
+class ChildMobileLoginAPITests(APITestCase):
+    PIN = "482731"
+    WRONG_PIN = "928374"
+
+    def setUp(self):
+        self.login_url = reverse(
+            "accounts:child-mobile-login"
+        )
+
+        self.child = register_child(
+            alias="child.mobile",
+            birth_date=date(2015, 6, 15),
+            pin=self.PIN,
+        )
+
+    def test_valid_login_returns_access_refresh_and_child(self):
+        response = self.client.post(
+            self.login_url,
+            {
+                "alias": "child.mobile",
+                "pin": self.PIN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertIn("access", response.data)
+        self.assertIn("refresh", response.data)
+        self.assertIn("user", response.data)
+
+        self.assertEqual(
+            response.data["user"]["id"],
+            str(self.child.id),
+        )
+
+        self.assertEqual(
+            response.data["user"]["alias"],
+            "child.mobile",
+        )
+
+        self.assertEqual(
+            response.data["user"]["user_type"],
+            UserType.CHILD,
+        )
+
+    def test_access_and_refresh_identify_child(self):
+        response = self.client.post(
+            self.login_url,
+            {
+                "alias": "child.mobile",
+                "pin": self.PIN,
+            },
+            format="json",
+        )
+
+        access = AccessToken(
+            response.data["access"]
+        )
+
+        refresh = RefreshToken(
+            response.data["refresh"]
+        )
+
+        self.assertEqual(
+            str(access["user_id"]),
+            str(self.child.id),
+        )
+
+        self.assertEqual(
+            access["user_type"],
+            UserType.CHILD,
+        )
+
+        self.assertEqual(
+            str(refresh["user_id"]),
+            str(self.child.id),
+        )
+
+        self.assertEqual(
+            refresh["user_type"],
+            UserType.CHILD,
+        )
+
+    def test_mobile_login_does_not_set_refresh_cookie(self):
+        response = self.client.post(
+            self.login_url,
+            {
+                "alias": "child.mobile",
+                "pin": self.PIN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertNotIn(
+            settings.AUTH_REFRESH_COOKIE_NAME,
+            response.cookies,
+        )
+
+    def test_mobile_login_does_not_require_csrf(self):
+        csrf_client = APIClient(
+            enforce_csrf_checks=True
+        )
+
+        response = csrf_client.post(
+            self.login_url,
+            {
+                "alias": "child.mobile",
+                "pin": self.PIN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+    def test_wrong_pin_increments_failed_attempts(self):
+        response = self.client.post(
+            self.login_url,
+            {
+                "alias": "child.mobile",
+                "pin": self.WRONG_PIN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.child.child_credential.refresh_from_db()
+
+        self.assertEqual(
+            self.child.child_credential.failed_attempts,
+            1,
+        )
+
+    def test_five_failed_logins_lock_child(self):
+        for _ in range(5):
+            self.client.post(
+                self.login_url,
+                {
+                    "alias": "child.mobile",
+                    "pin": self.WRONG_PIN,
+                },
+                format="json",
+            )
+
+        self.child.child_credential.refresh_from_db()
+
+        self.assertEqual(
+            self.child.child_credential.failed_attempts,
+            5,
+        )
+
+        self.assertTrue(
+            self.child.child_credential.is_locked
+        )
+
+    def test_locked_child_cannot_login_with_correct_pin(self):
+        for _ in range(5):
+            self.client.post(
+                self.login_url,
+                {
+                    "alias": "child.mobile",
+                    "pin": self.WRONG_PIN,
+                },
+                format="json",
+            )
+
+        response = self.client.post(
+            self.login_url,
+            {
+                "alias": "child.mobile",
+                "pin": self.PIN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.assertNotIn(
+            "access",
+            response.data,
+        )
+
+        self.assertNotIn(
+            "refresh",
+            response.data,
+        )
+
+class ChildChangePinAPITests(APITestCase):
+    CURRENT_PIN = "482731"
+    NEW_PIN = "739284"
+    WRONG_PIN = "928374"
+    PASSWORD = "StrongPass-8472!x"
+
+    def setUp(self):
+        self.url = reverse(
+            "accounts:child-change-pin"
+        )
+
+        self.child = register_child(
+            alias="change.pin.api",
+            birth_date=date(2015, 6, 15),
+            pin=self.CURRENT_PIN,
+        )
+
+        self.adult = register_adult(
+            email="change.pin.adult@example.com",
+            alias="change.pin.adult",
+            password=self.PASSWORD,
+        )
+
+    def _authenticate_as(self, user):
+        tokens = issue_auth_tokens(
+            user=user
+        )
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {tokens.access}"
+        )
+
+    def test_without_access_token_returns_401(self):
+        response = self.client.post(
+            self.url,
+            {
+                "current_pin": self.CURRENT_PIN,
+                "new_pin": self.NEW_PIN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def test_invalid_access_token_returns_401(self):
+        self.client.credentials(
+            HTTP_AUTHORIZATION="Bearer invalid-token"
+        )
+
+        response = self.client.post(
+            self.url,
+            {
+                "current_pin": self.CURRENT_PIN,
+                "new_pin": self.NEW_PIN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def test_adult_access_token_returns_403(self):
+        self._authenticate_as(
+            self.adult
+        )
+
+        response = self.client.post(
+            self.url,
+            {
+                "current_pin": self.CURRENT_PIN,
+                "new_pin": self.NEW_PIN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        self.child.child_credential.refresh_from_db()
+
+        self.assertTrue(
+            self.child.child_credential.check_pin(
+                self.CURRENT_PIN
+            )
+        )
+
+    def test_child_can_change_pin(self):
+        self._authenticate_as(
+            self.child
+        )
+
+        response = self.client.post(
+            self.url,
+            {
+                "current_pin": self.CURRENT_PIN,
+                "new_pin": self.NEW_PIN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+        self.child.child_credential.refresh_from_db()
+
+        self.assertFalse(
+            self.child.child_credential.check_pin(
+                self.CURRENT_PIN
+            )
+        )
+
+        self.assertTrue(
+            self.child.child_credential.check_pin(
+                self.NEW_PIN
+            )
+        )
+
+    def test_wrong_current_pin_returns_400_and_increments_counter(self):
+        self._authenticate_as(
+            self.child
+        )
+
+        response = self.client.post(
+            self.url,
+            {
+                "current_pin": self.WRONG_PIN,
+                "new_pin": self.NEW_PIN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.assertIn(
+            "current_pin",
+            response.data,
+        )
+
+        self.child.child_credential.refresh_from_db()
+
+        self.assertEqual(
+            self.child.child_credential.failed_attempts,
+            1,
+        )
+
+        self.assertTrue(
+            self.child.child_credential.check_pin(
+                self.CURRENT_PIN
+            )
+        )
+
+    def test_trivial_new_pin_returns_400_and_preserves_current_pin(self):
+        self._authenticate_as(
+            self.child
+        )
+
+        response = self.client.post(
+            self.url,
+            {
+                "current_pin": self.CURRENT_PIN,
+                "new_pin": "123456",
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.assertIn(
+            "new_pin",
+            response.data,
+        )
+
+        self.child.child_credential.refresh_from_db()
+
+        self.assertTrue(
+            self.child.child_credential.check_pin(
+                self.CURRENT_PIN
+            )
+        )
+
+    def test_same_pin_returns_400(self):
+        self._authenticate_as(
+            self.child
+        )
+
+        response = self.client.post(
+            self.url,
+            {
+                "current_pin": self.CURRENT_PIN,
+                "new_pin": self.CURRENT_PIN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.assertIn(
+            "new_pin",
+            response.data,
         )
