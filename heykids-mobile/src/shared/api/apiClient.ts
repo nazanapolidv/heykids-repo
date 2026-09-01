@@ -2,7 +2,13 @@
 // deben pasar por acá para mantener un único punto de manejo de errores,
 // headers y token de sesión. Espejo de heykids-web/src/shared/api/apiClient.ts.
 
+import { secureStorage } from '@/shared/storage/secureStorage';
+
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:8000/api';
+
+// Clave de almacenamiento del token de sesión infantil. `features/auth`
+// escribe/borra este valor al hacer login/logout.
+export const AUTH_TOKEN_KEY = 'heykids_token';
 
 export class ApiError extends Error {
   status: number;
@@ -17,10 +23,8 @@ export class ApiError extends Error {
 }
 
 async function getAuthToken(): Promise<string | null> {
-  // TODO: reemplazar por el mecanismo definitivo de sesión infantil
-  // (PIN + dispositivo asociado, ver features/auth). Requerirá almacenamiento
-  // seguro en dispositivo (ej. expo-secure-store) — todavía no agregado.
-  return null;
+  const token = await secureStorage.getItem(AUTH_TOKEN_KEY);
+  return token ?? null;
 }
 
 interface RequestOptions extends Omit<RequestInit, 'body'> {

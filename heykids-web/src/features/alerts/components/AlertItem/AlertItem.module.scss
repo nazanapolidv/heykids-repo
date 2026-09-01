@@ -1,0 +1,68 @@
+@use '../../../../styles/variables' as *;
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-md;
+  border-radius: $radius-md;
+  background: $color-bg-alt;
+  border: 1px solid $color-border;
+  padding: $spacing-md $spacing-lg;
+  flex-wrap: wrap;
+}
+
+.info {
+  display: flex;
+  align-items: center;
+  gap: $spacing-md;
+}
+
+.reason {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.meta {
+  margin-top: 2px;
+  font-size: 12px;
+  color: $color-text-muted;
+}
+
+.actions {
+  display: flex;
+  gap: $spacing-xs;
+}
+
+.actionButton,
+.actionButtonPrimary {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-xs;
+  border-radius: $radius-full;
+  padding: $spacing-xs $spacing-md;
+  font-size: 12px;
+  font-weight: 700;
+  border: 2px solid $color-border;
+  background: $color-bg-alt;
+  color: $color-text;
+  transition:
+    border-color 0.2s,
+    color 0.2s;
+
+  &:hover {
+    border-color: $color-primary;
+    color: $color-primary;
+  }
+}
+
+.actionButtonPrimary {
+  border-color: $color-primary;
+  background: $color-primary;
+  color: white;
+
+  &:hover {
+    color: white;
+    filter: brightness(1.05);
+  }
+}

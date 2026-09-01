@@ -1,0 +1,78 @@
+@use '../../../../styles/variables' as *;
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-md;
+  border-radius: $radius-md;
+  background: $color-bg-alt;
+  border: 1px solid $color-border;
+  padding: $spacing-md $spacing-lg;
+  flex-wrap: wrap;
+}
+
+.info {
+  display: flex;
+  align-items: center;
+  gap: $spacing-md;
+}
+
+.iconWrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  width: 36px;
+  border-radius: $radius-md;
+  background: $color-bg;
+  color: $color-primary;
+  flex-shrink: 0;
+}
+
+.label {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.meta {
+  margin-top: 2px;
+  font-size: 12px;
+  color: $color-text-muted;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: $spacing-sm;
+}
+
+.statusActive {
+  font-size: 12px;
+  font-weight: 700;
+  color: $color-risk-green;
+}
+
+.statusRevoked {
+  font-size: 12px;
+  font-weight: 700;
+  color: $color-text-muted;
+}
+
+.revokeButton {
+  border-radius: $radius-full;
+  border: 2px solid $color-border;
+  background: $color-bg-alt;
+  padding: $spacing-xs $spacing-md;
+  font-size: 12px;
+  font-weight: 700;
+  color: $color-text;
+  transition:
+    border-color 0.2s,
+    color 0.2s;
+
+  &:hover {
+    border-color: #e74c3c;
+    color: #e74c3c;
+  }
+}

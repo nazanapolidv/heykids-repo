@@ -1,0 +1,44 @@
+@use '../../../../styles/variables' as *;
+
+.card {
+  border-radius: $radius-md;
+  background: $color-bg-alt;
+  border: 1px solid $color-border;
+  padding: $spacing-lg;
+}
+
+.name {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.level {
+  margin-top: 2px;
+  font-size: 13px;
+  color: $color-text-muted;
+}
+
+.stats {
+  margin-top: $spacing-md;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  color: $color-text;
+}
+
+.links {
+  margin-top: $spacing-md;
+  display: flex;
+  gap: $spacing-md;
+}
+
+.link {
+  font-size: 13px;
+  font-weight: 700;
+  color: $color-primary;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}

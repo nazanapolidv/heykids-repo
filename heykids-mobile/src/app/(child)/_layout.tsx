@@ -1,5 +1,6 @@
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 
+import { useAuth } from '@/features/auth/context/AuthContext';
 import { HapticTab } from '@/shared/components/haptic-tab';
 import { IconSymbol } from '@/shared/components/ui/icon-symbol';
 import { Colors } from '@/shared/constants/theme';
@@ -10,6 +11,10 @@ import { useColorScheme } from '@/shared/hooks/use-color-scheme';
 
 export default function ChildLayout() {
   const colorScheme = useColorScheme();
+  const { session, isLoading } = useAuth();
+
+  if (isLoading) return null;
+  if (!session) return <Redirect href="/login" />;
 
   return (
     <Tabs

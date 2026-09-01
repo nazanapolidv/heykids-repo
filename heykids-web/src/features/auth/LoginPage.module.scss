@@ -1,0 +1,19 @@
+@use '../../styles/variables' as *;
+
+.devButton {
+  margin-top: $spacing-md;
+  width: 100%;
+  border: 2px dashed $color-accent-yellow;
+  border-radius: $radius-md;
+  background: rgba(245, 185, 66, 0.08);
+  color: $color-text;
+  font-size: 12px;
+  font-weight: 700;
+  padding: $spacing-sm $spacing-md;
+  text-align: center;
+  transition: background 0.2s;
+
+  &:hover {
+    background: rgba(245, 185, 66, 0.15);
+  }
+}

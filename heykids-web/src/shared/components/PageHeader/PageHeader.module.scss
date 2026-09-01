@@ -1,0 +1,17 @@
+@use '../../../styles/variables' as *;
+
+.header {
+  margin-bottom: $spacing-lg;
+}
+
+.title {
+  font-size: 24px;
+  font-weight: 800;
+  color: $color-text;
+}
+
+.subtitle {
+  margin-top: $spacing-xs;
+  color: $color-text-muted;
+  font-size: 14px;
+}

@@ -1,0 +1,55 @@
+@use '../../../../styles/variables' as *;
+
+.card {
+  border-radius: $radius-md;
+  background: $color-bg-alt;
+  border: 1px solid $color-border;
+  padding: $spacing-lg;
+}
+
+.name {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.options {
+  margin-top: $spacing-md;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-xs;
+}
+
+.option {
+  border: 2px solid $color-border;
+  background: $color-bg-alt;
+  border-radius: $radius-full;
+  padding: $spacing-xs $spacing-md;
+  font-size: 13px;
+  font-weight: 700;
+  color: $color-text-muted;
+  transition:
+    border-color 0.2s,
+    color 0.2s,
+    background 0.2s;
+
+  &:hover {
+    border-color: $color-primary;
+    color: $color-primary;
+  }
+}
+
+.optionActive {
+  border-color: $color-primary;
+  background: $color-primary;
+  color: white;
+
+  &:hover {
+    color: white;
+  }
+}
+
+.description {
+  margin-top: $spacing-md;
+  font-size: 13px;
+  color: $color-text-muted;
+}

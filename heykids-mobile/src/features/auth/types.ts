@@ -13,4 +13,5 @@ export interface ChildLoginPayload {
 export interface ChildSession {
   user: User;
   profile: UserProfile;
+  token: string;
 }
