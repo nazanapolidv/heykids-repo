@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom
 import { AppLayout } from '../shared/components/AppLayout';
 import { DashboardLayout } from '../features/dashboard/components/DashboardLayout';
 import { ProtectedRoute } from './ProtectedRoute';
+import { GuestRoute } from './GuestRoute';
 
 import { LandingPage } from '../features/landing/LandingPage';
 import { LoginPage } from '../features/auth/LoginPage';
@@ -35,8 +36,12 @@ export function AppRouter() {
       <Routes>
         {/* Público */}
         <Route path="/" element={<LandingPage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
+
+        {/* Un tutor ya logueado que entra acá va directo al dashboard */}
+        <Route element={<GuestRoute />}>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+        </Route>
 
         {/* Centro de Control Parental (requiere sesión de tutor) */}
         <Route element={<AppShell />}>
