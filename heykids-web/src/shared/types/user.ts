@@ -38,10 +38,14 @@ export interface GuardianRelationship {
   createdAt: string;
 }
 
-// Sesión autenticada actual, resuelta por el AuthContext
-export interface Session {
-  user: User;
-  profile: UserProfile;
-  // Relaciones de tutela donde el usuario actual es guardian (solo ADULT)
-  guardianOf: GuardianRelationship[];
+// Usuario autenticado tal como lo devuelve heykids-backend hoy
+// (SessionUserSerializer — ver docs/m1-backend-foundation-accounts.md §8.3).
+// No se transforma a camelCase a propósito: el shape refleja exactamente el
+// JSON real del backend, sin capa de mapeo. El backend no expone todavía un
+// endpoint de "sesión actual" — este objeto solo llega en la respuesta de
+// login (ver AuthContext: la sesión no sobrevive un refresh de página).
+export interface AuthUser {
+  id: string;
+  alias: string;
+  user_type: AccountType;
 }

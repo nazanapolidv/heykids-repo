@@ -1,36 +1,62 @@
 import { apiClient } from '../../../shared/api/apiClient';
-import type { Session } from '../../../shared/types/user';
+import type { AuthUser } from '../../../shared/types/user';
 
 // La Web es exclusivamente el Centro de Control Parental: solo hay
 // autenticación de adultos (Tutor Principal o Secundario). El login
-// infantil (PIN + dispositivo) vive únicamente en Mobile.
+// infantil (alias + PIN) vive únicamente en Mobile.
+//
+// Contrato real: docs/m1-backend-foundation-accounts.md (módulo accounts,
+// M1 — cerrado y desplegado a staging). Los endpoints Web que dependen de
+// la cookie de sesión (login, refresh, logout) requieren un CSRF token
+// obtenido previamente vía GET session/csrf/.
+
+const ACCOUNTS_BASE = '/v1/accounts';
 
 export interface AdultLoginPayload {
   email: string;
   password: string;
 }
 
-export interface RegisterPrimaryTutorPayload {
+export interface RegisterAdultPayload {
   email: string;
+  alias: string;
   password: string;
-  displayName: string;
 }
 
-export interface InviteSecondaryTutorPayload {
+interface RegisterAdultResponse {
+  id: string;
   email: string;
-  childId: string;
+  alias: string;
+  user_type: AuthUser['user_type'];
+}
+
+interface WebLoginResponse {
+  access: string;
+  user: AuthUser;
+}
+
+async function getCsrfToken(): Promise<string> {
+  const { csrf_token } = await apiClient.get<{ csrf_token: string }>(`${ACCOUNTS_BASE}/session/csrf/`);
+  return csrf_token;
 }
 
 export const authService = {
-  login: (payload: AdultLoginPayload) => apiClient.post<Session>('/auth/adult/login', payload),
+  // No inicia sesión: el backend no emite tokens en el registro. Hay que
+  // loguearse aparte con las mismas credenciales (ver AuthContext).
+  register: (payload: RegisterAdultPayload) =>
+    apiClient.post<RegisterAdultResponse>(`${ACCOUNTS_BASE}/adults/register/`, payload),
 
-  registerPrimaryTutor: (payload: RegisterPrimaryTutorPayload) =>
-    apiClient.post<Session>('/auth/adult/register', payload),
+  login: async (payload: AdultLoginPayload) => {
+    const csrfToken = await getCsrfToken();
+    return apiClient.post<WebLoginResponse>(`${ACCOUNTS_BASE}/adults/login/web/`, payload, {
+      headers: { 'X-CSRFToken': csrfToken },
+    });
+  },
 
-  inviteSecondaryTutor: (payload: InviteSecondaryTutorPayload) =>
-    apiClient.post<void>('/families/invite-tutor', payload),
-
-  logout: () => apiClient.post<void>('/auth/logout'),
-
-  getSession: () => apiClient.get<Session>('/auth/session'),
+  logout: async () => {
+    const csrfToken = await getCsrfToken();
+    await apiClient.post<void>(`${ACCOUNTS_BASE}/session/logout/web/`, undefined, {
+      headers: { 'X-CSRFToken': csrfToken },
+    });
+  },
 };

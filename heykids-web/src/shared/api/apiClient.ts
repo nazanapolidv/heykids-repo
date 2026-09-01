@@ -16,10 +16,13 @@ export class ApiError extends Error {
   }
 }
 
-function getAuthToken(): string | null {
-  // TODO: reemplazar por el mecanismo definitivo de sesión (Nicolás define
-  // el backend de auth: sessions/tokens). Placeholder con localStorage.
-  return localStorage.getItem('heykids_token');
+// El Access Token vive en memoria, nunca en localStorage ni en una cookie
+// legible por JS (ver docs/m1-backend-foundation-accounts.md §7.6/9.10).
+// AuthContext lo setea después de login/registro y lo limpia en logout.
+let accessToken: string | null = null;
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
 }
 
 interface RequestOptions extends Omit<RequestInit, 'body'> {
@@ -27,17 +30,18 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const token = getAuthToken();
-
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
     ...options.headers,
   };
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
     headers,
+    // Necesario para que viajen la cookie HttpOnly del refresh token y la
+    // cookie CSRF de Django en los flujos Web (accounts/session/*).
+    credentials: 'include',
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
@@ -45,7 +49,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const data = isJson ? await response.json() : undefined;
 
   if (!response.ok) {
-    throw new ApiError(response.status, data?.detail ?? response.statusText, data);
+    const message = data?.detail ?? data?.non_field_errors?.[0] ?? response.statusText;
+    throw new ApiError(response.status, message, data);
   }
 
   return data as T;

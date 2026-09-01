@@ -7,21 +7,6 @@ import type { User, UserProfile, GuardianRelationship } from '../types/user';
 
 export const MOCK_TUTOR_ID = 'tutor-1';
 
-export const MOCK_TUTOR_USER: User = {
-  id: MOCK_TUTOR_ID,
-  publicId: 'pub-tutor-1',
-  accountType: 'ADULT',
-  status: 'ACTIVE',
-  email: 'demo@heykids.app',
-  createdAt: '2026-06-01T12:00:00Z',
-  lastLogin: '2026-08-30T09:00:00Z',
-};
-
-export const MOCK_TUTOR_PROFILE: UserProfile = {
-  userId: MOCK_TUTOR_ID,
-  displayName: 'Tutor Demo',
-};
-
 export const MOCK_CHILDREN_USERS: User[] = [
   {
     id: 'child-1',

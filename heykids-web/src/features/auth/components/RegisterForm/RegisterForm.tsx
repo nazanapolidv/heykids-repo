@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Mail, User } from 'lucide-react';
+import { Mail } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError } from '../../../../shared/api/apiClient';
 import { FormField } from '../FormField';
@@ -10,15 +10,18 @@ import styles from '../AuthForm.module.scss';
 export function RegisterForm() {
   const { registerPrimaryTutor, isLoading } = useAuth();
   const navigate = useNavigate();
-  const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [emailError, setEmailError] = useState<string | undefined>();
+  const [passwordError, setPasswordError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | null>(null);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setFormError(null);
+    setEmailError(undefined);
+    setPasswordError(undefined);
 
     if (!acceptedTerms) {
       setFormError('Tenés que aceptar los Términos y la Política de Privacidad para continuar.');
@@ -26,14 +29,23 @@ export function RegisterForm() {
     }
 
     try {
-      await registerPrimaryTutor({ displayName, email, password });
+      await registerPrimaryTutor({ email, password });
       navigate('/dashboard');
     } catch (error) {
-      setFormError(
-        error instanceof ApiError
-          ? error.message
-          : 'No pudimos conectar con el servidor. Probá de nuevo en unos minutos.',
-      );
+      if (error instanceof ApiError && error.body && typeof error.body === 'object') {
+        const fieldErrors = error.body as Record<string, string[] | undefined>;
+        const email0 = fieldErrors.email?.[0];
+        const password0 = fieldErrors.password?.[0];
+        const other0 = fieldErrors.non_field_errors?.[0] ?? fieldErrors.alias?.[0];
+
+        setEmailError(email0);
+        setPasswordError(password0);
+        if (!email0 && !password0) {
+          setFormError(other0 ?? error.message);
+        }
+      } else {
+        setFormError('No pudimos conectar con el servidor. Probá de nuevo en unos minutos.');
+      }
     }
   }
 
@@ -44,17 +56,6 @@ export function RegisterForm() {
 
       <form className={styles.form} onSubmit={handleSubmit}>
         <FormField
-          id="register-name"
-          icon={<User size={16} />}
-          label="Nombre completo"
-          type="text"
-          placeholder="Ej: María González"
-          value={displayName}
-          onChange={(e) => setDisplayName(e.target.value)}
-          autoComplete="name"
-          required
-        />
-        <FormField
           id="register-email"
           icon={<Mail size={16} />}
           label="Correo electrónico"
@@ -63,6 +64,7 @@ export function RegisterForm() {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           autoComplete="email"
+          error={emailError}
           required
         />
         <PasswordField
@@ -71,6 +73,7 @@ export function RegisterForm() {
           onChange={(e) => setPassword(e.target.value)}
           hint="Usá al menos 8 caracteres, con una mayúscula y un número."
           autoComplete="new-password"
+          error={passwordError}
           required
           minLength={8}
         />
@@ -99,3 +102,5 @@ export function RegisterForm() {
     </div>
   );
 }
+
+export default RegisterForm;
