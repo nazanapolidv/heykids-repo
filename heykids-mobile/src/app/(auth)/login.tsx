@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet } from 'react-native';
+import { ActivityIndicator, StyleSheet, TextInput } from 'react-native';
 import { Redirect } from 'expo-router';
 
 import { PinPad, PIN_LENGTH } from '@/features/auth/components/PinPad';
@@ -8,27 +8,35 @@ import { useDeviceId } from '@/features/auth/hooks/useDeviceId';
 import { ApiError } from '@/shared/api/apiClient';
 import { ThemedText } from '@/shared/components/themed-text';
 import { ThemedView } from '@/shared/components/themed-view';
-import { BrandColors, Spacing } from '@/shared/constants/theme';
+import { BrandColors, FontFamily, Radius, Spacing } from '@/shared/constants/theme';
+import { useThemeColor } from '@/shared/hooks/use-theme-color';
 
 export default function LoginScreen() {
   const { session, isLoading, login } = useAuth();
-  const deviceId = useDeviceId();
+  // Preparado para un futuro módulo Devices — todavía no se envía al backend.
+  useDeviceId();
+  const [alias, setAlias] = useState('');
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const surface = useThemeColor({}, 'surface');
+  const text = useThemeColor({}, 'text');
+  const border = useThemeColor({}, 'border');
+  const textMuted = useThemeColor({}, 'textMuted');
+
   useEffect(() => {
-    if (pin.length !== PIN_LENGTH || !deviceId || isSubmitting) return;
+    if (pin.length !== PIN_LENGTH || alias.trim().length === 0 || isSubmitting) return;
 
     setError(null);
     setIsSubmitting(true);
-    login({ pin, deviceId })
+    login({ alias: alias.trim(), pin })
       .catch((err) => {
-        setError(err instanceof ApiError ? 'PIN incorrecto. Probá de nuevo.' : 'No pudimos conectar. Probá de nuevo.');
+        setError(err instanceof ApiError ? 'Alias o PIN incorrecto. Probá de nuevo.' : 'No pudimos conectar. Probá de nuevo.');
         setPin('');
       })
       .finally(() => setIsSubmitting(false));
-  }, [pin, deviceId, isSubmitting, login]);
+  }, [pin, alias, isSubmitting, login]);
 
   if (isLoading) {
     return (
@@ -45,9 +53,23 @@ export default function LoginScreen() {
   return (
     <ThemedView style={styles.container}>
       <ThemedText type="title">HeyKids!</ThemedText>
-      <ThemedText style={styles.subtitle}>Ingresá tu PIN</ThemedText>
+      <ThemedText style={styles.subtitle}>Ingresá tu alias y tu PIN</ThemedText>
 
-      <PinPad value={pin} onChange={setPin} disabled={isSubmitting || !deviceId} />
+      <TextInput
+        value={alias}
+        onChangeText={setAlias}
+        editable={!isSubmitting}
+        placeholder="@tomi82"
+        placeholderTextColor={textMuted}
+        autoCapitalize="none"
+        autoCorrect={false}
+        style={[
+          styles.aliasInput,
+          { backgroundColor: surface, borderColor: border, color: text },
+        ]}
+      />
+
+      <PinPad value={pin} onChange={setPin} disabled={isSubmitting} />
 
       {error ? (
         <ThemedText style={{ color: '#e74c3c', marginTop: Spacing.md }}>{error}</ThemedText>
@@ -66,5 +88,16 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     marginBottom: Spacing.md,
+  },
+  aliasInput: {
+    width: '100%',
+    maxWidth: 280,
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    fontFamily: FontFamily.regular,
+    fontSize: 18,
+    textAlign: 'center',
   },
 });

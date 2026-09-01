@@ -1,7 +1,9 @@
-// Tipos alineados con el módulo `messaging` (v1.docx). El modelo usa
-// Conversation + Participants en vez de sender/receiver directo, para
-// soportar grupos más adelante sin rediseñar. MVP Core: solo DIRECT + TEXT;
-// IMAGE/AUDIO y GROUP quedan preparados en el tipo pero son stretch/post-MVP.
+// MOCK / PROPUESTA — el módulo `messaging` todavía no existe en el backend
+// (M1 solo cubrió `accounts`). Basado en v1.docx, NO es un contrato
+// confirmado. El modelo usa Conversation + Participants en vez de
+// sender/receiver directo, para soportar grupos más adelante sin rediseñar.
+// MVP Core: solo DIRECT + TEXT; IMAGE/AUDIO y GROUP quedan preparados en el
+// tipo pero son stretch/post-MVP.
 
 export type ConversationType = 'DIRECT' | 'GROUP';
 
