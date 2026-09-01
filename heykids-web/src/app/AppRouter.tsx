@@ -6,6 +6,7 @@ import { ProtectedRoute } from './ProtectedRoute';
 import { LandingPage } from '../features/landing/LandingPage';
 import { LoginPage } from '../features/auth/LoginPage';
 import { RegisterPage } from '../features/auth/RegisterPage';
+import { LogoutButton } from '../features/auth/components/LogoutButton';
 import { DashboardOverviewPage } from '../features/dashboard/DashboardOverviewPage';
 import { SupervisionPage } from '../features/supervision/SupervisionPage';
 import { AlertsPage } from '../features/alerts/AlertsPage';
@@ -22,7 +23,7 @@ import { DevicesPage } from '../features/devices/DevicesPage';
 
 function AppShell() {
   return (
-    <AppLayout>
+    <AppLayout headerEnd={<LogoutButton />}>
       <Outlet />
     </AppLayout>
   );
