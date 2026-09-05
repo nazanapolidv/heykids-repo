@@ -354,3 +354,95 @@ def get_received_guardian_invitation(
         )
         .first()
     )
+
+def get_guardian_relationship_for_child(
+    *,
+    family: Family,
+    child: User,
+    relationship_id,
+) -> GuardianRelationship | None:
+    """
+    Obtiene una GuardianRelationship únicamente cuando pertenece
+    a la Family y al CHILD indicados.
+
+    No filtra por role ni status: esas reglas corresponden al
+    servicio de dominio que ejecutará la acción.
+
+    Devuelve None para relaciones inexistentes o pertenecientes
+    a otro contexto, permitiendo semántica fail-closed.
+    """
+
+    return (
+        GuardianRelationship.objects
+        .select_related("guardian")
+        .filter(
+            pk=relationship_id,
+            family=family,
+            child=child,
+        )
+        .first()
+    )
+
+def get_guardian_invitation_for_active_member(
+    *,
+    invitation_id,
+    user: User,
+) -> GuardianInvitation | None:
+    """
+    Obtiene una invitación únicamente si el adulto pertenece
+    actualmente a la Family de la invitación.
+
+    No exige que el usuario sea PRIMARY ni que la invitación esté
+    PENDING. Esas reglas pertenecen al servicio de cancelación.
+
+    Un adulto ajeno a la Family recibe None, preservando semántica
+    fail-closed.
+    """
+
+    if (
+        user.user_type != UserType.ADULT
+        or not user.is_active
+    ):
+        return None
+
+    return (
+        GuardianInvitation.objects
+        .select_related(
+            "family",
+            "child",
+            "invited_by",
+            "invitee",
+        )
+        .filter(
+            pk=invitation_id,
+            family__memberships__user=user,
+            family__memberships__status=MembershipStatus.ACTIVE,
+        )
+        .distinct()
+        .first()
+    )
+
+def is_current_primary_guardian(
+    *,
+    family: Family,
+    child: User,
+    guardian: User,
+) -> bool:
+    """
+    Indica si el adulto mantiene actualmente la tutela PRIMARY
+    activa del CHILD dentro de la Family.
+    """
+
+    if (
+        guardian.user_type != UserType.ADULT
+        or not guardian.is_active
+    ):
+        return False
+
+    return GuardianRelationship.objects.filter(
+        family=family,
+        guardian=guardian,
+        child=child,
+        role=GuardianRole.PRIMARY,
+        status=RelationshipStatus.ACTIVE,
+    ).exists()

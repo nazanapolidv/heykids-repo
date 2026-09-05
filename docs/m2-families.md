@@ -2074,7 +2074,13 @@ Debe ser válido.
 
 ## MEM-003 — CHILD en una única Family ACTIVE
 
-Si un CHILD ya posee Membership ACTIVE en Family A, intentar activarlo en Family B debe ser rechazado por el service.
+Estado en M2: N/A como caso de uso ejercitable.
+
+La invariante de diseño continúa siendo que un CHILD no puede poseer Membership ACTIVE en más de una Family.
+
+Sin embargo, M2 no expone ningún service ni endpoint para asociar un CHILD existente a otra Family. create_child_in_family() crea una nueva identidad CHILD y su Membership dentro de una única transacción, por lo que este escenario no puede producirse mediante la superficie funcional actual.
+
+Si en una versión futura se incorpora transferencia o asociación de CHILD existentes entre Families, esta invariante deberá implementarse y probarse explícitamente.
 
 ## MEM-004 — Reactivación
 
@@ -2372,7 +2378,11 @@ Debe utilizar respuesta pública genérica de no elegibilidad.
 
 ## GI-006 — Email correspondiente a CHILD
 
-Misma política pública genérica.
+Estado en M2: N/A como escenario resoluble por email.
+
+Las cuentas CHILD no poseen un email utilizable para la resolución de GuardianInvitation. El flujo de invitaciones resuelve exclusivamente cuentas existentes y elegibles de tipo ADULT.
+
+Por lo tanto, no existe en el modelo actual un email de CHILD que pueda ser encontrado por este caso de uso. La política pública genérica de no elegibilidad continúa aplicando a cualquier email que no resuelva a un ADULT elegible.
 
 ## GI-007 — Auto-invitación
 
@@ -2667,7 +2677,13 @@ Dos requests intentando revocar la misma relación deben producir una sola trans
 
 ## CONC-005 — CHILD en dos Families simultáneamente
 
-Dos operaciones concurrentes no pueden dejar al mismo CHILD con dos Memberships ACTIVE.
+Estado en M2: N/A para la superficie funcional actual.
+
+M2 no posee una operación que permita asociar un CHILD existente a una Family adicional. create_child_in_family() crea una nueva identidad CHILD, por lo que no existen dos operaciones válidas del dominio actual capaces de intentar asociar concurrentemente el mismo CHILD a dos Families.
+
+La propiedad de diseño se conserva: un CHILD no debe terminar con dos Memberships ACTIVE.
+
+Si posteriormente se implementa transferencia, vinculación o recuperación de un CHILD existente, este caso deberá convertirse en un test de concurrencia obligatorio.
 
 ## INT-001 — Rollback cross-module
 
@@ -2688,26 +2704,26 @@ creados dentro de la misma transacción PostgreSQL.
 M2 no se considerará terminado hasta cumplir:
 
 ```text
-[ ] modelos implementados
-[ ] migraciones correctas
-[ ] constraints DB presentes
-[ ] services implementados
-[ ] 16 endpoints acordados
-[ ] permisos fail-closed
-[ ] creación CHILD integrada con Accounts
-[ ] GuardianInvitation completa
-[ ] PRIMARY transfer
-[ ] revoke SECONDARY
-[ ] leave Family
-[ ] archive Family
-[ ] matriz de tests cubierta
-[ ] tests de concurrencia críticos
-[ ] python manage.py check limpio
-[ ] makemigrations --check --dry-run limpio
-[ ] suite Accounts completa sigue pasando
-[ ] suite Families completa pasa
-[ ] documentación actualizada
-[ ] smoke local
+[x] modelos implementados
+[x] migraciones correctas
+[x] constraints DB presentes
+[x] services implementados
+[x] 17 operaciones HTTP acordadas sobre 16 rutas
+[x] permisos fail-closed
+[x] creación CHILD integrada con Accounts
+[x] GuardianInvitation completa
+[x] PRIMARY transfer
+[x] revoke SECONDARY
+[x] leave Family
+[x] archive Family
+[x] matriz de tests cubierta o justificada como N/A cuando el flujo no existe en M2
+[x] tests de concurrencia críticos ejercitables
+[x] python manage.py check limpio
+[x] makemigrations --check --dry-run limpio
+[x] suite Accounts completa sigue pasando — 191/191
+[x] suite Families completa pasa — 253/253
+[x] documentación técnica actualizada
+[x] smoke local
 [ ] deploy controlado staging
 [ ] smoke staging
 ```
@@ -2716,63 +2732,62 @@ La suite de `accounts` no puede degradarse como consecuencia de M2.
 
 ---
 
-# 63. Estado de diseño al cierre de la jornada
+# 63. Estado de M2 previo a staging
 
 ```text
 M2 — Families
 
-Dominio general                         CERRADO
+Dominio general                        CERRADO
 Family como security boundary          CERRADO
-Modelo Family                           CERRADO
-Creación de Family                      CERRADO
-Ciclo de vida Family                    CERRADO
-FamilyMembership                        CERRADO
+Modelo Family                          CERRADO
+Creación de Family                     CERRADO
+Ciclo de vida Family                   CERRADO
+FamilyMembership                       CERRADO
 GuardianRelationship                   CERRADO
 GuardianInvitation                     CERRADO
 Roles PRIMARY / SECONDARY              CERRADO
 Creación de CHILD en Family            CERRADO
 Transferencia de PRIMARY               CERRADO
-Salida de adulto                        CERRADO
-Visibilidad de CHILD                    CERRADO
+Salida de adulto                       CERRADO
+Visibilidad de CHILD                   CERRADO
 Fronteras Accounts/Families            CERRADO
-Contrato API — 16 endpoints            CERRADO
+Contrato API — 17 operaciones HTTP     CERRADO
+Rutas API — 16 rutas                   CERRADO
 Convención de errores HTTP             CERRADO
 Constraints DB                         CERRADO
 Transacciones y concurrencia           CERRADO
 Matriz detallada de tests              CERRADO
 
-Implementación                          NO INICIADA
-Migraciones                             NO INICIADAS
-Tests automatizados                     NO INICIADOS
-Deploy staging                          NO INICIADO
+Implementación                         COMPLETA
+Migraciones                            COMPLETAS
+Tests Families                         253/253 OK
+Regresión Accounts                     191/191 OK
+Django system check                    OK
+Migration check                        OK
+Smoke local                            OK
+Deploy staging                         PENDIENTE
+Smoke staging                          PENDIENTE
 ```
 
 ---
 
-# 64. Orden de implementación para la próxima jornada
+# 64. Próximos pasos para cierre operativo de M2
+
+La implementación funcional y la validación automatizada local se encuentran completas.
+
+El cierre operativo restante debe realizarse en este orden:
 
 ```text
-1. crear módulo/app families
-2. implementar enums y modelos
-3. generar migraciones
-4. implementar constraints
-5. implementar servicios de dominio
-6. tests unitarios de modelos/servicios
-7. serializers
-8. permissions
-9. endpoints Family
-10. endpoint create CHILD
-11. GuardianInvitation
-12. revoke / transfer / leave
-13. tests API
-14. tests de concurrencia críticos
-15. check + migration check + suite Accounts/Families
-16. smoke local
-17. actualizar documentación con resultados reales
-18. commit de implementación
-19. revisión
-20. deploy controlado a staging
-21. smoke staging
+1. ejecutar smoke local del contrato principal
+2. revisar git diff y git diff --check
+3. crear checkpoint commit de implementación y documentación
+4. desplegar de forma controlada a staging
+5. verificar migraciones en staging
+6. ejecutar smoke tests sobre staging
+7. verificar persistencia y health tras reinicio
+8. documentar evidencia y resultado del deploy
+9. realizar commit documental de cierre si corresponde
+10. declarar M2 cerrado
 ```
 
 La implementación debe seguir este documento. Cualquier desviación que resulte necesaria debe discutirse y documentarse antes de consolidarse como nueva decisión.

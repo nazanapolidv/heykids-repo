@@ -18,6 +18,8 @@ from modules.families.selectors import (
     get_child_for_guardian,
     get_family_for_active_member,
     get_received_guardian_invitation,
+    get_guardian_invitation_for_active_member,
+    is_current_primary_guardian,
     list_children_for_guardian,
     list_families_for_adult,
     list_guardians_for_child,
@@ -999,3 +1001,107 @@ class GuardianInvitationSelectorTests(TestCase):
         )
 
         self.assertIsNone(result)
+
+class FinalGuardianInvitationSelectorTests(TestCase):
+    PASSWORD = "StrongPass-8472!x"
+    PIN = "482731"
+
+    def setUp(self):
+        self.primary = register_adult(
+            email="selector.final.primary@example.com",
+            alias="selector.final.primary",
+            password=self.PASSWORD,
+        )
+
+        self.invitee = register_adult(
+            email="selector.final.invitee@example.com",
+            alias="selector.final.invitee",
+            password=self.PASSWORD,
+        )
+
+        self.outsider = register_adult(
+            email="selector.final.outsider@example.com",
+            alias="selector.final.outsider",
+            password=self.PASSWORD,
+        )
+
+        self.secondary = register_adult(
+            email="selector.final.secondary@example.com",
+            alias="selector.final.secondary",
+            password=self.PASSWORD,
+        )
+
+        self.family = create_family(
+            creator=self.primary,
+            name="Family Final Selectors",
+        )
+
+        self.child = create_child_in_family(
+            family=self.family,
+            actor=self.primary,
+            alias="selector.final.child",
+            birth_date=date(2015, 6, 15),
+            pin=self.PIN,
+        )
+
+        self.invitation = create_guardian_invitation(
+            family=self.family,
+            child=self.child,
+            actor=self.primary,
+            invitee_email=self.invitee.email,
+        )
+
+        FamilyMembership.objects.create(
+            family=self.family,
+            user=self.secondary,
+            status=MembershipStatus.ACTIVE,
+        )
+
+        self.secondary_relationship = (
+            GuardianRelationship.objects.create(
+                family=self.family,
+                guardian=self.secondary,
+                child=self.child,
+                role=GuardianRole.SECONDARY,
+                status=RelationshipStatus.ACTIVE,
+                created_by=self.primary,
+            )
+        )
+
+    def test_active_family_member_can_resolve_invitation(self):
+        invitation = get_guardian_invitation_for_active_member(
+            invitation_id=self.invitation.id,
+            user=self.primary,
+        )
+
+        self.assertIsNotNone(invitation)
+        self.assertEqual(
+            invitation.id,
+            self.invitation.id,
+        )
+
+    def test_outsider_cannot_resolve_invitation(self):
+        invitation = get_guardian_invitation_for_active_member(
+            invitation_id=self.invitation.id,
+            user=self.outsider,
+        )
+
+        self.assertIsNone(invitation)
+
+    def test_primary_relationship_is_detected(self):
+        result = is_current_primary_guardian(
+            family=self.family,
+            child=self.child,
+            guardian=self.primary,
+        )
+
+        self.assertTrue(result)
+
+    def test_secondary_relationship_is_not_primary(self):
+        result = is_current_primary_guardian(
+            family=self.family,
+            child=self.child,
+            guardian=self.secondary,
+        )
+
+        self.assertFalse(result)

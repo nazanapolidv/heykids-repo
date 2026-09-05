@@ -972,6 +972,72 @@ class LeaveFamilyTests(TestCase):
             MembershipStatus.ACTIVE,
         )
 
+    def test_former_primary_can_leave_after_transferring_primary(self):
+        child = self._create_child(
+            alias="leave.transfer.child",
+        )
+
+        primary_relationship = GuardianRelationship.objects.create(
+            family=self.family,
+            guardian=self.creator,
+            child=child,
+            role=GuardianRole.PRIMARY,
+            status=RelationshipStatus.ACTIVE,
+            created_by=self.creator,
+        )
+
+        secondary_relationship = GuardianRelationship.objects.create(
+            family=self.family,
+            guardian=self.member,
+            child=child,
+            role=GuardianRole.SECONDARY,
+            status=RelationshipStatus.ACTIVE,
+            created_by=self.creator,
+        )
+
+        transfer_primary_guardian(
+            family=self.family,
+            child=child,
+            actor=self.creator,
+            target_relationship=secondary_relationship,
+        )
+
+        leave_family(
+            family=self.family,
+            actor=self.creator,
+        )
+
+        creator_membership = FamilyMembership.objects.get(
+            family=self.family,
+            user=self.creator,
+        )
+
+        primary_relationship.refresh_from_db()
+        secondary_relationship.refresh_from_db()
+
+        self.assertEqual(
+            creator_membership.status,
+            MembershipStatus.REMOVED,
+        )
+
+        self.assertEqual(
+            primary_relationship.role,
+            GuardianRole.SECONDARY,
+        )
+        self.assertEqual(
+            primary_relationship.status,
+            RelationshipStatus.REVOKED,
+        )
+
+        self.assertEqual(
+            secondary_relationship.role,
+            GuardianRole.PRIMARY,
+        )
+        self.assertEqual(
+            secondary_relationship.status,
+            RelationshipStatus.ACTIVE,
+        )
+
 class CreateChildInFamilyTests(TestCase):
     PASSWORD = "StrongPass-8472!x"
     PIN = "482731"
@@ -2272,6 +2338,26 @@ class CreateGuardianInvitationTests(TestCase):
             GuardianInvitation.objects.count(),
             0,
         )
+    def test_family_member_without_guardianship_cannot_create_invitation(self):
+        member = register_adult(
+            email="invitation.member.no.guardianship@example.com",
+            alias="invite.member.no.guardian",
+            password=self.PASSWORD,
+        )
+
+        FamilyMembership.objects.create(
+            family=self.family,
+            user=member,
+            status=MembershipStatus.ACTIVE,
+        )
+
+        with self.assertRaises(PrimaryGuardianRequiredError):
+            create_guardian_invitation(
+                family=self.family,
+                child=self.child,
+                actor=member,
+                invitee_email=self.invitee.email,
+            )
 
 class AcceptGuardianInvitationTests(TestCase):
     PASSWORD = "StrongPass-8472!x"
@@ -2715,6 +2801,43 @@ class AcceptGuardianInvitationTests(TestCase):
                 child=self.child,
             ).exists()
         )
+    def test_accepted_invitation_remains_accepted_after_guardian_is_revoked(
+        self,
+    ):
+        invitation = create_guardian_invitation(
+            family=self.family,
+            child=self.child,
+            actor=self.primary,
+            invitee_email=self.invitee.email,
+        )
+
+        relationship = accept_guardian_invitation(
+            invitation=invitation,
+            actor=self.invitee,
+        )
+
+        revoke_secondary_guardian(
+            family=self.family,
+            child=self.child,
+            actor=self.primary,
+            relationship=relationship,
+        )
+
+        invitation.refresh_from_db()
+        relationship.refresh_from_db()
+
+        self.assertEqual(
+            invitation.status,
+            InvitationStatus.ACCEPTED,
+        )
+        self.assertIsNotNone(
+            invitation.resolved_at,
+        )
+
+        self.assertEqual(
+            relationship.status,
+            RelationshipStatus.REVOKED,
+        )
 
 class ResolveGuardianInvitationTests(TestCase):
     PASSWORD = "StrongPass-8472!x"
@@ -3065,4 +3188,69 @@ class ResolveGuardianInvitationTests(TestCase):
         self.assertEqual(
             invitation.status,
             InvitationStatus.PENDING,
+        )
+
+class AdditionalFamilyMatrixTests(TestCase):
+    PASSWORD = "StrongPass-8472!x"
+
+    def setUp(self):
+        self.adult = register_adult(
+            email="matrix.family@example.com",
+            alias="matrix.family",
+            password=self.PASSWORD,
+        )
+
+    def test_duplicate_family_names_are_allowed(self):
+        first = create_family(
+            creator=self.adult,
+            name="Familia Repetida",
+        )
+
+        second = create_family(
+            creator=self.adult,
+            name="Familia Repetida",
+        )
+
+        self.assertNotEqual(
+            first.id,
+            second.id,
+        )
+
+        self.assertEqual(
+            first.name,
+            second.name,
+        )
+
+    def test_adult_can_create_and_belong_to_multiple_families(self):
+        first = create_family(
+            creator=self.adult,
+            name="Familia Uno",
+        )
+
+        second = create_family(
+            creator=self.adult,
+            name="Familia Dos",
+        )
+
+        memberships = FamilyMembership.objects.filter(
+            user=self.adult,
+            status=MembershipStatus.ACTIVE,
+        )
+
+        self.assertEqual(
+            memberships.count(),
+            2,
+        )
+
+        self.assertSetEqual(
+            set(
+                memberships.values_list(
+                    "family_id",
+                    flat=True,
+                )
+            ),
+            {
+                first.id,
+                second.id,
+            },
         )
