@@ -2724,8 +2724,9 @@ M2 no se considerará terminado hasta cumplir:
 [x] suite Families completa pasa — 253/253
 [x] documentación técnica actualizada
 [x] smoke local
-[ ] deploy controlado staging
-[ ] smoke staging
+[x] deploy controlado staging
+[x] smoke staging
+[x] reboot y persistencia staging
 ```
 
 La suite de `accounts` no puede degradarse como consecuencia de M2.
@@ -2765,29 +2766,84 @@ Regresión Accounts                     191/191 OK
 Django system check                    OK
 Migration check                        OK
 Smoke local                            OK
-Deploy staging                         PENDIENTE
-Smoke staging                          PENDIENTE
+Deploy staging                         OK
+Smoke staging                          OK
+Reboot / persistencia                  OK
+Commit desplegado                      aae4998
 ```
 
 ---
 
-# 64. Próximos pasos para cierre operativo de M2
+# 64. Secuencia de cierre operativo de M2
 
-La implementación funcional y la validación automatizada local se encuentran completas.
+La implementación funcional y la validación automatizada local fueron completadas antes del despliegue.
 
-El cierre operativo restante debe realizarse en este orden:
+El cierre operativo se ejecutó en el siguiente orden:
 
 ```text
-1. ejecutar smoke local del contrato principal
-2. revisar git diff y git diff --check
-3. crear checkpoint commit de implementación y documentación
-4. desplegar de forma controlada a staging
-5. verificar migraciones en staging
-6. ejecutar smoke tests sobre staging
-7. verificar persistencia y health tras reinicio
-8. documentar evidencia y resultado del deploy
-9. realizar commit documental de cierre si corresponde
-10. declarar M2 cerrado
+1. smoke local del contrato principal
+2. revisión de git diff y git diff --check
+3. checkpoint commit de implementación y documentación
+4. deploy controlado a staging
+5. verificación de migraciones en staging
+6. smoke funcional sobre staging
+7. reboot completo de la VPS
+8. verificación de recuperación automática mediante systemd
+9. verificación de persistencia PostgreSQL
+10. documentación de evidencia de cierre
 ```
 
-La implementación debe seguir este documento. Cualquier desviación que resulte necesaria debe discutirse y documentarse antes de consolidarse como nueva decisión.
+Cualquier desviación futura respecto de las decisiones consolidadas en este documento deberá discutirse y documentarse antes de incorporarse al diseño.
+
+---
+
+# 65. Evidencia de cierre operativo de M2
+
+M2 fue desplegado y validado sobre el entorno de staging utilizando el commit:
+
+```text
+aae4998 — feat: completar API y cobertura de families
+```
+
+La validación realizada incluyó:
+
+```text
+Suite Families                         253/253 OK
+Regresión Accounts                     191/191 OK
+Django system check                    OK
+Migration check                        OK
+Smoke local                            OK
+Backup PostgreSQL pre-M2               OK
+Migración families.0001_initial        OK
+Deploy staging                         OK
+Health staging                         200 OK
+Smoke funcional staging               OK
+Reboot VPS                             OK
+Recuperación automática systemd       OK
+Persistencia PostgreSQL                OK
+```
+
+El smoke funcional de staging verificó el flujo:
+
+```text
+ADULT
+  ↓
+Family ACTIVE
+  ↓
+CHILD
+  ↓
+GuardianRelationship PRIMARY ACTIVE
+```
+
+Luego del reinicio completo de la VPS se verificó nuevamente:
+
+- autenticación del ADULT creado antes del reboot;
+- recuperación de la misma Family;
+- recuperación del mismo CHILD;
+- persistencia de la relación PRIMARY;
+- estado healthy de backend, PostgreSQL y Redis;
+- recuperación automática del stack mediante `heykids-staging.service`.
+
+El backup previo a la migración M2 fue generado y validado mediante `pg_restore -l` antes de aplicar `families.0001_initial`.
+
+Con estas verificaciones, **M2 — Families cumple sus criterios de cierre funcionales, técnicos y operativos.**
