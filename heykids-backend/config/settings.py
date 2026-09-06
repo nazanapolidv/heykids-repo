@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt.token_blacklist",
     "modules.accounts.apps.AccountsConfig",
     "modules.families.apps.FamiliesConfig",
+    "modules.contacts.apps.ContactsConfig",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
