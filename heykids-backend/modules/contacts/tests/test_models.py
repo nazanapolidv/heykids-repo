@@ -9,6 +9,13 @@ from django.utils import timezone
 from modules.accounts.models import User
 from modules.contacts.models import ContactPair
 from modules.contacts.models import (
+    ContactBlock,
+    ContactBlockReason,
+    ContactBlockStatus,
+    ContactRelationship,
+    ContactRelationshipStatus,
+)
+from modules.contacts.models import (
     ContactApproval,
     ContactApprovalDecision,
     ContactDiscoveryToken,
@@ -652,3 +659,533 @@ class ContactApprovalModelTests(TestCase):
                     decided_by=self.adult,
                     decided_at=timezone.now(),
                 )
+
+
+class ContactRelationshipModelTests(TestCase):
+    def setUp(self):
+        self.child_one = User.objects.create_child(
+            alias="relationship_one",
+        )
+        self.child_two = User.objects.create_child(
+            alias="relationship_two",
+        )
+        self.child_three = User.objects.create_child(
+            alias="relationship_three",
+        )
+        self.adult = User.objects.create_adult(
+            email="relationship-adult@example.com",
+            alias="relationship_adult",
+            password="SecurePassword123!",
+        )
+
+        self.child_a, self.child_b = sorted(
+            (self.child_one, self.child_two),
+            key=lambda user: user.id,
+        )
+
+        self.pair = ContactPair.objects.create(
+            child_a=self.child_a,
+            child_b=self.child_b,
+        )
+
+    def create_approved_request(
+        self,
+        *,
+        pair=None,
+        requester=None,
+        target=None,
+    ) -> ContactRequest:
+        pair = pair or self.pair
+        requester = requester or self.child_a
+        target = target or self.child_b
+
+        return ContactRequest.objects.create(
+            pair=pair,
+            requester=requester,
+            target=target,
+            discovery_method=DiscoveryMethod.ALIAS,
+            status=ContactRequestStatus.APPROVED,
+            resolved_by=self.adult,
+            resolved_at=timezone.now(),
+        )
+
+    def create_active_relationship(
+        self,
+        *,
+        source_request=None,
+    ) -> ContactRelationship:
+        source_request = (
+            source_request
+            or self.create_approved_request()
+        )
+
+        return ContactRelationship.objects.create(
+            pair=source_request.pair,
+            source_request=source_request,
+        )
+
+    def test_relationship_001_allows_approved_source_request(self):
+        request = self.create_approved_request()
+
+        relationship = ContactRelationship(
+            pair=self.pair,
+            source_request=request,
+        )
+
+        relationship.full_clean()
+        relationship.save()
+
+        self.assertEqual(
+            relationship.status,
+            ContactRelationshipStatus.ACTIVE,
+        )
+
+    def test_relationship_002_rejects_non_approved_source_request(self):
+        request = ContactRequest.objects.create(
+            pair=self.pair,
+            requester=self.child_a,
+            target=self.child_b,
+            discovery_method=DiscoveryMethod.ALIAS,
+        )
+
+        relationship = ContactRelationship(
+            pair=self.pair,
+            source_request=request,
+        )
+
+        with self.assertRaises(ValidationError) as context:
+            relationship.full_clean()
+
+        self.assertIn(
+            "source_request",
+            context.exception.message_dict,
+        )
+
+    def test_relationship_003_rejects_source_request_from_other_pair(self):
+        other_a, other_b = sorted(
+            (self.child_one, self.child_three),
+            key=lambda user: user.id,
+        )
+
+        other_pair = ContactPair.objects.create(
+            child_a=other_a,
+            child_b=other_b,
+        )
+
+        request = self.create_approved_request(
+            pair=other_pair,
+            requester=other_a,
+            target=other_b,
+        )
+
+        relationship = ContactRelationship(
+            pair=self.pair,
+            source_request=request,
+        )
+
+        with self.assertRaises(ValidationError) as context:
+            relationship.full_clean()
+
+        self.assertIn(
+            "source_request",
+            context.exception.message_dict,
+        )
+
+    def test_relationship_004_database_allows_only_one_active_per_pair(self):
+        self.create_active_relationship()
+
+        second_request = self.create_approved_request()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                ContactRelationship.objects.create(
+                    pair=self.pair,
+                    source_request=second_request,
+                )
+
+    def test_relationship_005_allows_new_active_after_revocation(self):
+        first = self.create_active_relationship()
+
+        first.status = ContactRelationshipStatus.REVOKED
+        first.revoked_by = self.adult
+        first.revoked_at = timezone.now()
+        first.save(
+            update_fields=[
+                "status",
+                "revoked_by",
+                "revoked_at",
+                "updated_at",
+            ]
+        )
+
+        second_request = self.create_approved_request()
+
+        second = ContactRelationship.objects.create(
+            pair=self.pair,
+            source_request=second_request,
+        )
+
+        self.assertEqual(
+            second.status,
+            ContactRelationshipStatus.ACTIVE,
+        )
+
+    def test_relationship_006_database_rejects_revoked_without_metadata(self):
+        request = self.create_approved_request()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                ContactRelationship.objects.create(
+                    pair=self.pair,
+                    source_request=request,
+                    status=ContactRelationshipStatus.REVOKED,
+                )
+
+    def test_relationship_007_rejects_child_as_revocation_actor(self):
+        request = self.create_approved_request()
+
+        relationship = ContactRelationship(
+            pair=self.pair,
+            source_request=request,
+            status=ContactRelationshipStatus.REVOKED,
+            revoked_by=self.child_a,
+            revoked_at=timezone.now(),
+        )
+
+        with self.assertRaises(ValidationError) as context:
+            relationship.full_clean()
+
+        self.assertIn(
+            "revoked_by",
+            context.exception.message_dict,
+        )
+
+    def test_relationship_008_source_request_can_back_only_one_relationship(self):
+        request = self.create_approved_request()
+
+        first = ContactRelationship.objects.create(
+            pair=self.pair,
+            source_request=request,
+        )
+
+        first.status = ContactRelationshipStatus.REVOKED
+        first.revoked_by = self.adult
+        first.revoked_at = timezone.now()
+        first.save(
+            update_fields=[
+                "status",
+                "revoked_by",
+                "revoked_at",
+                "updated_at",
+            ]
+        )
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                ContactRelationship.objects.create(
+                    pair=self.pair,
+                    source_request=request,
+                )
+
+
+class ContactBlockModelTests(TestCase):
+    def setUp(self):
+        self.child_one = User.objects.create_child(
+            alias="block_one",
+        )
+        self.child_two = User.objects.create_child(
+            alias="block_two",
+        )
+        self.child_three = User.objects.create_child(
+            alias="block_three",
+        )
+        self.adult = User.objects.create_adult(
+            email="block-adult@example.com",
+            alias="block_adult",
+            password="SecurePassword123!",
+        )
+
+        self.child_a, self.child_b = sorted(
+            (self.child_one, self.child_two),
+            key=lambda user: user.id,
+        )
+
+        self.pair = ContactPair.objects.create(
+            child_a=self.child_a,
+            child_b=self.child_b,
+        )
+
+        self.request = ContactRequest.objects.create(
+            pair=self.pair,
+            requester=self.child_a,
+            target=self.child_b,
+            discovery_method=DiscoveryMethod.ALIAS,
+            status=ContactRequestStatus.APPROVED,
+            resolved_by=self.adult,
+            resolved_at=timezone.now(),
+        )
+
+        self.relationship = ContactRelationship.objects.create(
+            pair=self.pair,
+            source_request=self.request,
+        )
+
+    def test_block_001_allows_active_child_to_child_block(self):
+        block = ContactBlock(
+            pair=self.pair,
+            origin_relationship=self.relationship,
+            blocker=self.child_a,
+            blocked=self.child_b,
+            reason=ContactBlockReason.UNCOMFORTABLE,
+        )
+
+        block.full_clean()
+        block.save()
+
+        self.assertEqual(
+            block.status,
+            ContactBlockStatus.ACTIVE,
+        )
+
+    def test_block_002_rejects_adult_as_blocker(self):
+        block = ContactBlock(
+            pair=self.pair,
+            origin_relationship=self.relationship,
+            blocker=self.adult,
+            blocked=self.child_b,
+        )
+
+        with self.assertRaises(ValidationError) as context:
+            block.full_clean()
+
+        self.assertIn(
+            "blocker",
+            context.exception.message_dict,
+        )
+
+    def test_block_003_rejects_adult_as_blocked(self):
+        block = ContactBlock(
+            pair=self.pair,
+            origin_relationship=self.relationship,
+            blocker=self.child_a,
+            blocked=self.adult,
+        )
+
+        with self.assertRaises(ValidationError) as context:
+            block.full_clean()
+
+        self.assertIn(
+            "blocked",
+            context.exception.message_dict,
+        )
+
+    def test_block_004_database_rejects_same_child_on_both_sides(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                ContactBlock.objects.create(
+                    pair=self.pair,
+                    origin_relationship=self.relationship,
+                    blocker=self.child_a,
+                    blocked=self.child_a,
+                )
+
+    def test_block_005_rejects_pair_that_does_not_match_children(self):
+        other_a, other_b = sorted(
+            (self.child_one, self.child_three),
+            key=lambda user: user.id,
+        )
+
+        other_pair = ContactPair.objects.create(
+            child_a=other_a,
+            child_b=other_b,
+        )
+
+        block = ContactBlock(
+            pair=other_pair,
+            origin_relationship=self.relationship,
+            blocker=self.child_a,
+            blocked=self.child_b,
+        )
+
+        with self.assertRaises(ValidationError) as context:
+            block.full_clean()
+
+        self.assertIn(
+            "pair",
+            context.exception.message_dict,
+        )
+
+    def test_block_006_rejects_relationship_from_other_pair(self):
+        other_a, other_b = sorted(
+            (self.child_one, self.child_three),
+            key=lambda user: user.id,
+        )
+
+        other_pair = ContactPair.objects.create(
+            child_a=other_a,
+            child_b=other_b,
+        )
+
+        other_request = ContactRequest.objects.create(
+            pair=other_pair,
+            requester=other_a,
+            target=other_b,
+            discovery_method=DiscoveryMethod.ALIAS,
+            status=ContactRequestStatus.APPROVED,
+            resolved_by=self.adult,
+            resolved_at=timezone.now(),
+        )
+
+        other_relationship = ContactRelationship.objects.create(
+            pair=other_pair,
+            source_request=other_request,
+        )
+
+        block = ContactBlock(
+            pair=self.pair,
+            origin_relationship=other_relationship,
+            blocker=self.child_a,
+            blocked=self.child_b,
+        )
+
+        with self.assertRaises(ValidationError) as context:
+            block.full_clean()
+
+        self.assertIn(
+            "origin_relationship",
+            context.exception.message_dict,
+        )
+
+    def test_block_007_database_allows_only_one_active_same_direction(self):
+        ContactBlock.objects.create(
+            pair=self.pair,
+            origin_relationship=self.relationship,
+            blocker=self.child_a,
+            blocked=self.child_b,
+        )
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                ContactBlock.objects.create(
+                    pair=self.pair,
+                    origin_relationship=self.relationship,
+                    blocker=self.child_a,
+                    blocked=self.child_b,
+                )
+
+    def test_block_008_allows_reciprocal_active_blocks(self):
+        first = ContactBlock.objects.create(
+            pair=self.pair,
+            origin_relationship=self.relationship,
+            blocker=self.child_a,
+            blocked=self.child_b,
+        )
+
+        second = ContactBlock.objects.create(
+            pair=self.pair,
+            origin_relationship=self.relationship,
+            blocker=self.child_b,
+            blocked=self.child_a,
+        )
+
+        self.assertEqual(
+            ContactBlock.objects.filter(
+                pair=self.pair,
+                status=ContactBlockStatus.ACTIVE,
+            ).count(),
+            2,
+        )
+        self.assertNotEqual(first.pk, second.pk)
+
+    def test_block_009_allows_new_same_direction_after_resolution(self):
+        first = ContactBlock.objects.create(
+            pair=self.pair,
+            origin_relationship=self.relationship,
+            blocker=self.child_a,
+            blocked=self.child_b,
+        )
+
+        first.status = ContactBlockStatus.RESOLVED
+        first.resolved_by = self.adult
+        first.resolved_at = timezone.now()
+        first.save(
+            update_fields=[
+                "status",
+                "resolved_by",
+                "resolved_at",
+                "updated_at",
+            ]
+        )
+
+        second = ContactBlock.objects.create(
+            pair=self.pair,
+            origin_relationship=self.relationship,
+            blocker=self.child_a,
+            blocked=self.child_b,
+        )
+
+        self.assertEqual(
+            second.status,
+            ContactBlockStatus.ACTIVE,
+        )
+
+    def test_block_010_database_rejects_resolved_without_metadata(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                ContactBlock.objects.create(
+                    pair=self.pair,
+                    origin_relationship=self.relationship,
+                    blocker=self.child_a,
+                    blocked=self.child_b,
+                    status=ContactBlockStatus.RESOLVED,
+                )
+
+    def test_block_011_rejects_child_as_resolution_actor(self):
+        block = ContactBlock(
+            pair=self.pair,
+            origin_relationship=self.relationship,
+            blocker=self.child_a,
+            blocked=self.child_b,
+            status=ContactBlockStatus.RESOLVED,
+            resolved_by=self.child_a,
+            resolved_at=timezone.now(),
+        )
+
+        with self.assertRaises(ValidationError) as context:
+            block.full_clean()
+
+        self.assertIn(
+            "resolved_by",
+            context.exception.message_dict,
+        )
+
+    def test_block_012_active_block_survives_relationship_revocation(self):
+        block = ContactBlock.objects.create(
+            pair=self.pair,
+            origin_relationship=self.relationship,
+            blocker=self.child_a,
+            blocked=self.child_b,
+        )
+
+        self.relationship.status = ContactRelationshipStatus.REVOKED
+        self.relationship.revoked_by = self.adult
+        self.relationship.revoked_at = timezone.now()
+        self.relationship.save(
+            update_fields=[
+                "status",
+                "revoked_by",
+                "revoked_at",
+                "updated_at",
+            ]
+        )
+
+        block.refresh_from_db()
+
+        self.assertEqual(
+            block.status,
+            ContactBlockStatus.ACTIVE,
+        )
+        self.assertEqual(
+            block.origin_relationship.status,
+            ContactRelationshipStatus.REVOKED,
+        )

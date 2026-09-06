@@ -541,3 +541,340 @@ class ContactApproval(models.Model):
             f"Approval {self.child} "
             f"({self.decision})"
         )
+
+
+class ContactRelationshipStatus(models.TextChoices):
+    ACTIVE = "ACTIVE", "Activa"
+    REVOKED = "REVOKED", "Revocada"
+
+
+class ContactBlockStatus(models.TextChoices):
+    ACTIVE = "ACTIVE", "Activo"
+    RESOLVED = "RESOLVED", "Resuelto"
+
+
+class ContactBlockReason(models.TextChoices):
+    NOT_SPECIFIED = "NOT_SPECIFIED", "Sin especificar"
+    UNCOMFORTABLE = "UNCOMFORTABLE", "Me hace sentir incómodo"
+    INAPPROPRIATE_BEHAVIOR = (
+        "INAPPROPRIATE_BEHAVIOR",
+        "Comportamiento inapropiado",
+    )
+    DO_NOT_KNOW_PERSON = (
+        "DO_NOT_KNOW_PERSON",
+        "No conozco a esta persona",
+    )
+    NO_LONGER_WANT_CONTACT = (
+        "NO_LONGER_WANT_CONTACT",
+        "Ya no quiero tener contacto",
+    )
+    OTHER = "OTHER", "Otro"
+
+
+class ContactRelationship(models.Model):
+    """
+    Relación de contacto autorizada entre dos CHILD.
+
+    Solo puede originarse a partir de una ContactRequest APPROVED.
+    La relación es simétrica y su existencia no implica por sí sola
+    que la comunicación esté actualmente habilitada: un ContactBlock
+    activo puede impedirla.
+    """
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    pair = models.ForeignKey(
+        ContactPair,
+        on_delete=models.PROTECT,
+        related_name="contact_relationships",
+    )
+
+    source_request = models.OneToOneField(
+        ContactRequest,
+        on_delete=models.PROTECT,
+        related_name="contact_relationship",
+    )
+
+    status = models.CharField(
+        max_length=10,
+        choices=ContactRelationshipStatus.choices,
+        default=ContactRelationshipStatus.ACTIVE,
+    )
+
+    revoked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="revoked_contact_relationships",
+        null=True,
+        blank=True,
+    )
+
+    revoked_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+    )
+
+    updated_at = models.DateTimeField(
+        auto_now=True,
+    )
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["pair", "status"],
+                name="contacts_rel_pair_stat_idx",
+            ),
+        ]
+
+        constraints = [
+            models.UniqueConstraint(
+                fields=["pair"],
+                condition=Q(status=ContactRelationshipStatus.ACTIVE),
+                name="contacts_relationship_active_pair_unique",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (
+                        Q(status=ContactRelationshipStatus.ACTIVE)
+                        & Q(revoked_by__isnull=True)
+                        & Q(revoked_at__isnull=True)
+                    )
+                    |
+                    (
+                        Q(status=ContactRelationshipStatus.REVOKED)
+                        & Q(revoked_by__isnull=False)
+                        & Q(revoked_at__isnull=False)
+                    )
+                ),
+                name="contacts_relationship_state_consistent",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+
+        errors = {}
+
+        if (
+            self.source_request_id is not None
+            and self.pair_id is not None
+            and self.source_request.pair_id != self.pair_id
+        ):
+            errors["source_request"] = (
+                "La ContactRequest debe pertenecer al mismo ContactPair."
+            )
+
+        if (
+            self.source_request_id is not None
+            and self.source_request.status != ContactRequestStatus.APPROVED
+        ):
+            errors["source_request"] = (
+                "Una ContactRelationship solo puede originarse "
+                "desde una ContactRequest aprobada."
+            )
+
+        if (
+            self.revoked_by_id is not None
+            and self.revoked_by.user_type != UserType.ADULT
+        ):
+            errors["revoked_by"] = (
+                "La revocación debe ser realizada por una cuenta adulta."
+            )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return (
+            f"{self.pair.child_a} ↔ {self.pair.child_b} "
+            f"({self.status})"
+        )
+
+
+class ContactBlock(models.Model):
+    """
+    Bloqueo direccional iniciado por un CHILD sobre un contacto.
+
+    Aunque el registro sea direccional, cualquier bloqueo ACTIVE
+    entre el par impedirá bilateralmente la comunicación.
+    """
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    pair = models.ForeignKey(
+        ContactPair,
+        on_delete=models.PROTECT,
+        related_name="contact_blocks",
+    )
+
+    origin_relationship = models.ForeignKey(
+        ContactRelationship,
+        on_delete=models.PROTECT,
+        related_name="blocks",
+    )
+
+    blocker = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="contact_blocks_created",
+    )
+
+    blocked = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="contact_blocks_received",
+    )
+
+    reason = models.CharField(
+        max_length=32,
+        choices=ContactBlockReason.choices,
+        default=ContactBlockReason.NOT_SPECIFIED,
+    )
+
+    status = models.CharField(
+        max_length=10,
+        choices=ContactBlockStatus.choices,
+        default=ContactBlockStatus.ACTIVE,
+    )
+
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="resolved_contact_blocks",
+        null=True,
+        blank=True,
+    )
+
+    resolved_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+    )
+
+    updated_at = models.DateTimeField(
+        auto_now=True,
+    )
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["pair", "status"],
+                name="contacts_blk_pair_stat_idx",
+            ),
+            models.Index(
+                fields=["blocker", "status"],
+                name="contacts_blk_blocker_stat_idx",
+            ),
+        ]
+
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(blocker=F("blocked")),
+                name="contacts_block_distinct_children",
+            ),
+            models.UniqueConstraint(
+                fields=["blocker", "blocked"],
+                condition=Q(status=ContactBlockStatus.ACTIVE),
+                name="contacts_block_active_direction_unique",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (
+                        Q(status=ContactBlockStatus.ACTIVE)
+                        & Q(resolved_by__isnull=True)
+                        & Q(resolved_at__isnull=True)
+                    )
+                    |
+                    (
+                        Q(status=ContactBlockStatus.RESOLVED)
+                        & Q(resolved_by__isnull=False)
+                        & Q(resolved_at__isnull=False)
+                    )
+                ),
+                name="contacts_block_state_consistent",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+
+        errors = {}
+
+        if (
+            self.blocker_id is not None
+            and self.blocker.user_type != UserType.CHILD
+        ):
+            errors["blocker"] = (
+                "ContactBlock solo puede ser iniciado "
+                "por una cuenta infantil."
+            )
+
+        if (
+            self.blocked_id is not None
+            and self.blocked.user_type != UserType.CHILD
+        ):
+            errors["blocked"] = (
+                "ContactBlock solo puede dirigirse "
+                "a una cuenta infantil."
+            )
+
+        if (
+            self.pair_id is not None
+            and self.blocker_id is not None
+            and self.blocked_id is not None
+            and {
+                self.blocker_id,
+                self.blocked_id,
+            }
+            != {
+                self.pair.child_a_id,
+                self.pair.child_b_id,
+            }
+        ):
+            errors["pair"] = (
+                "El ContactPair debe corresponder exactamente "
+                "al blocker y blocked."
+            )
+
+        if (
+            self.origin_relationship_id is not None
+            and self.pair_id is not None
+            and self.origin_relationship.pair_id != self.pair_id
+        ):
+            errors["origin_relationship"] = (
+                "La ContactRelationship debe pertenecer "
+                "al mismo ContactPair."
+            )
+
+        if (
+            self.resolved_by_id is not None
+            and self.resolved_by.user_type != UserType.ADULT
+        ):
+            errors["resolved_by"] = (
+                "La resolución del bloqueo debe ser realizada "
+                "por una cuenta adulta."
+            )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return (
+            f"{self.blocker} bloqueó a {self.blocked} "
+            f"({self.status})"
+        )
