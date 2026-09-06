@@ -16,9 +16,14 @@ from modules.contacts.exceptions import (
     DiscoveryTokenEligibilityError,
     DiscoveryTokenGenerationError,
     DiscoveryTokenInvalidError,
+    ContactApprovalNotFoundError,
+    ContactDecisionConflictError,
+    ContactDecisionEligibilityError,
+    ContactDecisionInvalidError,
 )
 from modules.contacts.models import (
     ContactApproval,
+    ContactApprovalDecision,
     ContactBlock,
     ContactBlockStatus,
     ContactDiscoveryToken,
@@ -139,6 +144,59 @@ def _child_has_valid_supervision(
             family__status=FamilyStatus.ACTIVE,
             guardian__user_type=UserType.ADULT,
             guardian__is_active=True,
+        )
+        .annotate(
+            guardian_membership_active=Exists(
+                guardian_membership
+            ),
+            child_membership_active=Exists(
+                child_membership
+            ),
+        )
+        .filter(
+            guardian_membership_active=True,
+            child_membership_active=True,
+        )
+        .exists()
+    )
+
+def _guardian_can_decide_for_child(
+    *,
+    guardian: User,
+    child: User,
+) -> bool:
+    """
+    Verifica que guardian sea el PRIMARY actualmente autorizado
+    para decidir solicitudes de contacto del CHILD.
+    """
+
+    if (
+        guardian.user_type != UserType.ADULT
+        or not guardian.is_active
+        or child.user_type != UserType.CHILD
+        or not child.is_active
+    ):
+        return False
+
+    guardian_membership = FamilyMembership.objects.filter(
+        family_id=OuterRef("family_id"),
+        user_id=guardian.pk,
+        status=MembershipStatus.ACTIVE,
+    )
+
+    child_membership = FamilyMembership.objects.filter(
+        family_id=OuterRef("family_id"),
+        user_id=child.pk,
+        status=MembershipStatus.ACTIVE,
+    )
+
+    return (
+        GuardianRelationship.objects.filter(
+            guardian_id=guardian.pk,
+            child_id=child.pk,
+            role=GuardianRole.PRIMARY,
+            status=GuardianRelationshipStatus.ACTIVE,
+            family__status=FamilyStatus.ACTIVE,
         )
         .annotate(
             guardian_membership_active=Exists(
@@ -530,3 +588,206 @@ def create_contact_request_by_token(
         discovery_method=DiscoveryMethod.QR,
         discovery_token=discovery_token,
     )
+
+def decide_contact_request(
+    *,
+    guardian: User,
+    approval_id,
+    decision: str,
+) -> ContactRequest:
+    """
+    Aprueba o rechaza una ContactApproval.
+
+    Solo el PRIMARY actualmente válido del CHILD asociado a la
+    approval puede decidir.
+
+    Locking:
+        ContactPair
+        -> ContactRequest
+        -> ContactApproval(s)
+
+    Si ambas approvals quedan APPROVED se crea atómicamente la
+    ContactRelationship ACTIVE.
+
+    Cualquier REJECTED termina la request sin crear relationship.
+    """
+
+    if decision not in (
+        ContactApprovalDecision.APPROVED,
+        ContactApprovalDecision.REJECTED,
+    ):
+        raise ContactDecisionInvalidError()
+
+    approval_reference = (
+        ContactApproval.objects
+        .filter(pk=approval_id)
+        .values(
+            "contact_request_id",
+            "contact_request__pair_id",
+        )
+        .first()
+    )
+
+    if approval_reference is None:
+        raise ContactApprovalNotFoundError()
+
+    request_id = approval_reference[
+        "contact_request_id"
+    ]
+    pair_id = approval_reference[
+        "contact_request__pair_id"
+    ]
+
+    with transaction.atomic():
+        try:
+            locked_pair = (
+                ContactPair.objects
+                .select_for_update()
+                .select_related(
+                    "child_a",
+                    "child_b",
+                )
+                .get(pk=pair_id)
+            )
+        except ContactPair.DoesNotExist:
+            raise ContactApprovalNotFoundError() from None
+
+        try:
+            contact_request = (
+                ContactRequest.objects
+                .select_for_update()
+                .get(
+                    pk=request_id,
+                    pair=locked_pair,
+                )
+            )
+        except ContactRequest.DoesNotExist:
+            raise ContactApprovalNotFoundError() from None
+
+        locked_approvals = list(
+            ContactApproval.objects
+            .select_for_update()
+            .select_related("child")
+            .filter(
+                contact_request=contact_request,
+            )
+            .order_by("pk")
+        )
+
+        approval = next(
+            (
+                item
+                for item in locked_approvals
+                if item.pk == approval_id
+            ),
+            None,
+        )
+
+        if approval is None:
+            raise ContactApprovalNotFoundError()
+
+        if (
+            contact_request.status
+            != ContactRequestStatus.PENDING
+        ):
+            raise ContactDecisionConflictError()
+
+        if (
+            approval.decision
+            != ContactApprovalDecision.PENDING
+        ):
+            raise ContactDecisionConflictError()
+
+        # La estructura completa de ambos CHILD debe seguir siendo
+        # válida al momento de producir una transición.
+        if (
+            not _child_has_valid_supervision(
+                child=locked_pair.child_a,
+            )
+            or not _child_has_valid_supervision(
+                child=locked_pair.child_b,
+            )
+        ):
+            raise ContactDecisionEligibilityError()
+
+        if not _guardian_can_decide_for_child(
+            guardian=guardian,
+            child=approval.child,
+        ):
+            raise ContactDecisionEligibilityError()
+
+        now = timezone.now()
+
+        approval.decision = decision
+        approval.decided_by = guardian
+        approval.decided_at = now
+
+        approval.full_clean()
+        approval.save(
+            update_fields=[
+                "decision",
+                "decided_by",
+                "decided_at",
+                "updated_at",
+            ]
+        )
+
+        if decision == ContactApprovalDecision.REJECTED:
+            contact_request.status = (
+                ContactRequestStatus.REJECTED
+            )
+            contact_request.resolved_by = guardian
+            contact_request.resolved_at = now
+
+            contact_request.full_clean()
+            contact_request.save(
+                update_fields=[
+                    "status",
+                    "resolved_by",
+                    "resolved_at",
+                    "updated_at",
+                ]
+            )
+
+            return contact_request
+
+        all_approved = all(
+            item.decision
+            == ContactApprovalDecision.APPROVED
+            for item in locked_approvals
+        )
+
+        if not all_approved:
+            return contact_request
+
+        # Fail closed ante cualquier estado inconsistente.
+        if ContactRelationship.objects.filter(
+            pair=locked_pair,
+            status=ContactRelationshipStatus.ACTIVE,
+        ).exists():
+            raise ContactDecisionConflictError()
+
+        contact_request.status = (
+            ContactRequestStatus.APPROVED
+        )
+        contact_request.resolved_by = guardian
+        contact_request.resolved_at = now
+
+        contact_request.full_clean()
+        contact_request.save(
+            update_fields=[
+                "status",
+                "resolved_by",
+                "resolved_at",
+                "updated_at",
+            ]
+        )
+
+        relationship = ContactRelationship(
+            pair=locked_pair,
+            source_request=contact_request,
+        )
+        relationship.full_clean()
+        relationship.save()
+
+        return contact_request

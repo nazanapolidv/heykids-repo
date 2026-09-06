@@ -40,3 +40,27 @@ class ContactRequestConflictError(ContactDomainError):
     """
     El par ya posee un estado incompatible con una nueva solicitud.
     """
+
+class ContactApprovalNotFoundError(ContactDomainError):
+    """
+    La aprobación solicitada no existe dentro del alcance esperado.
+    """
+
+
+class ContactDecisionInvalidError(ContactDomainError):
+    """
+    La decisión solicitada no es APPROVED ni REJECTED.
+    """
+
+
+class ContactDecisionEligibilityError(ContactDomainError):
+    """
+    El actor o la estructura actual no permiten decidir la aprobación.
+    """
+
+
+class ContactDecisionConflictError(ContactDomainError):
+    """
+    La aprobación o la solicitud ya se encuentra en un estado terminal
+    incompatible con una nueva decisión.
+    """

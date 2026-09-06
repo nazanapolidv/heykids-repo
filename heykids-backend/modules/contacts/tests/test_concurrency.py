@@ -12,14 +12,19 @@ from modules.contacts.models import (
     ContactRequest,
     ContactRequestStatus,
     DiscoveryTokenStatus,
+    ContactApprovalDecision,
+    ContactRelationship,
+    ContactRelationshipStatus,
 )
 from modules.contacts.services import (
     create_contact_request_by_alias,
     create_contact_request_by_token,
     generate_discovery_token,
     get_or_create_contact_pair,
+    decide_contact_request,
 )
 from modules.contacts.exceptions import (
+    ContactDecisionConflictError,
     ContactRequestConflictError,
     DiscoveryTokenInvalidError,
 )
@@ -603,4 +608,403 @@ class DiscoveryTokenConsumptionConcurrencyTests(
         self.assertEqual(
             ContactPair.objects.count(),
             1,
+        )
+
+class ContactApprovalConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        self.primary_a = User.objects.create_adult(
+            email="conc-approval-a@example.com",
+            alias="conc.approval.a",
+            password="SecurePassword123!",
+        )
+        self.primary_b = User.objects.create_adult(
+            email="conc-approval-b@example.com",
+            alias="conc.approval.b",
+            password="SecurePassword123!",
+        )
+
+        self.child_a = User.objects.create_child(
+            alias="conc.child.approval.a",
+        )
+        self.child_b = User.objects.create_child(
+            alias="conc.child.approval.b",
+        )
+
+        self.family_a = Family.objects.create(
+            name="Concurrency Approval Family A",
+            created_by=self.primary_a,
+        )
+        self.family_b = Family.objects.create(
+            name="Concurrency Approval Family B",
+            created_by=self.primary_b,
+        )
+
+        FamilyMembership.objects.create(
+            family=self.family_a,
+            user=self.primary_a,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_a,
+            user=self.child_a,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_b,
+            user=self.primary_b,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_b,
+            user=self.child_b,
+        )
+
+        GuardianRelationship.objects.create(
+            family=self.family_a,
+            guardian=self.primary_a,
+            child=self.child_a,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary_a,
+        )
+        GuardianRelationship.objects.create(
+            family=self.family_b,
+            guardian=self.primary_b,
+            child=self.child_b,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary_b,
+        )
+
+        self.contact_request = create_contact_request_by_alias(
+            requester=self.child_a,
+            alias=self.child_b.alias,
+        )
+
+        self.approval_a = ContactApproval.objects.get(
+            contact_request=self.contact_request,
+            child=self.child_a,
+        )
+        self.approval_b = ContactApproval.objects.get(
+            contact_request=self.contact_request,
+            child=self.child_b,
+        )
+
+    def _approve_worker(
+        self,
+        *,
+        guardian_id,
+        approval_id,
+        barrier: Barrier,
+    ):
+        close_old_connections()
+
+        try:
+            guardian = User.objects.get(
+                pk=guardian_id,
+            )
+
+            barrier.wait(timeout=5)
+
+            decide_contact_request(
+                guardian=guardian,
+                approval_id=approval_id,
+                decision=ContactApprovalDecision.APPROVED,
+            )
+
+            return "approved"
+        finally:
+            close_old_connections()
+
+    def test_approval_concurrency_002_both_approvals_create_one_relationship(
+        self,
+    ):
+        barrier = Barrier(2)
+
+        with ThreadPoolExecutor(
+            max_workers=2
+        ) as executor:
+            future_a = executor.submit(
+                self._approve_worker,
+                guardian_id=self.primary_a.pk,
+                approval_id=self.approval_a.pk,
+                barrier=barrier,
+            )
+            future_b = executor.submit(
+                self._approve_worker,
+                guardian_id=self.primary_b.pk,
+                approval_id=self.approval_b.pk,
+                barrier=barrier,
+            )
+
+            result_a = future_a.result(timeout=10)
+            result_b = future_b.result(timeout=10)
+
+        self.assertEqual(result_a, "approved")
+        self.assertEqual(result_b, "approved")
+
+        self.contact_request.refresh_from_db()
+        self.approval_a.refresh_from_db()
+        self.approval_b.refresh_from_db()
+
+        self.assertEqual(
+            self.approval_a.decision,
+            ContactApprovalDecision.APPROVED,
+        )
+        self.assertEqual(
+            self.approval_b.decision,
+            ContactApprovalDecision.APPROVED,
+        )
+
+        self.assertEqual(
+            self.approval_a.decided_by_id,
+            self.primary_a.pk,
+        )
+        self.assertEqual(
+            self.approval_b.decided_by_id,
+            self.primary_b.pk,
+        )
+
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.APPROVED,
+        )
+        self.assertIsNotNone(
+            self.contact_request.resolved_at,
+        )
+
+        relationships = ContactRelationship.objects.filter(
+            pair=self.contact_request.pair,
+        )
+
+        self.assertEqual(
+            relationships.count(),
+            1,
+        )
+
+        relationship = relationships.get()
+
+        self.assertEqual(
+            relationship.status,
+            ContactRelationshipStatus.ACTIVE,
+        )
+        self.assertEqual(
+            relationship.source_request_id,
+            self.contact_request.pk,
+        )
+
+        def _decision_worker(
+            self,
+            *,
+            guardian_id,
+            approval_id,
+            decision,
+            barrier: Barrier,
+        ):
+            close_old_connections()
+
+            try:
+                guardian = User.objects.get(
+                    pk=guardian_id,
+                )
+
+                barrier.wait(timeout=5)
+
+                try:
+                    decide_contact_request(
+                        guardian=guardian,
+                        approval_id=approval_id,
+                        decision=decision,
+                    )
+                except ContactDecisionConflictError:
+                    return "conflict"
+
+                return "decided"
+            finally:
+                close_old_connections()
+
+        def test_approval_concurrency_003_approve_vs_reject_never_creates_relationship(
+            self,
+        ):
+            barrier = Barrier(2)
+
+            with ThreadPoolExecutor(
+                max_workers=2
+            ) as executor:
+                future_approve = executor.submit(
+                    self._decision_worker,
+                    guardian_id=self.primary_a.pk,
+                    approval_id=self.approval_a.pk,
+                    decision=ContactApprovalDecision.APPROVED,
+                    barrier=barrier,
+                )
+
+                future_reject = executor.submit(
+                    self._decision_worker,
+                    guardian_id=self.primary_b.pk,
+                    approval_id=self.approval_b.pk,
+                    decision=ContactApprovalDecision.REJECTED,
+                    barrier=barrier,
+                )
+
+                result_approve = future_approve.result(
+                    timeout=10
+                )
+                result_reject = future_reject.result(
+                    timeout=10
+                )
+
+            self.contact_request.refresh_from_db()
+            self.approval_a.refresh_from_db()
+            self.approval_b.refresh_from_db()
+
+            self.assertEqual(
+                result_reject,
+                "decided",
+            )
+
+            self.assertIn(
+                result_approve,
+                {
+                    "decided",
+                    "conflict",
+                },
+            )
+
+            self.assertEqual(
+                self.approval_b.decision,
+                ContactApprovalDecision.REJECTED,
+            )
+
+            self.assertIn(
+                self.approval_a.decision,
+                {
+                    ContactApprovalDecision.PENDING,
+                    ContactApprovalDecision.APPROVED,
+                },
+            )
+
+            self.assertEqual(
+                self.contact_request.status,
+                ContactRequestStatus.REJECTED,
+            )
+
+            self.assertEqual(
+                self.contact_request.resolved_by_id,
+                self.primary_b.pk,
+            )
+
+            self.assertIsNotNone(
+                self.contact_request.resolved_at,
+            )
+
+            self.assertFalse(
+                ContactRelationship.objects.filter(
+                    pair=self.contact_request.pair,
+                ).exists()
+            )
+    def _decision_worker(
+        self,
+        *,
+        guardian_id,
+        approval_id,
+        decision,
+        barrier: Barrier,
+    ):
+        close_old_connections()
+
+        try:
+            guardian = User.objects.get(
+                pk=guardian_id,
+            )
+
+            barrier.wait(timeout=5)
+
+            try:
+                decide_contact_request(
+                    guardian=guardian,
+                    approval_id=approval_id,
+                    decision=decision,
+                )
+            except ContactDecisionConflictError:
+                return "conflict"
+
+            return "decided"
+        finally:
+            close_old_connections()
+
+    def test_approval_concurrency_003_approve_vs_reject_never_creates_relationship(
+        self,
+    ):
+        barrier = Barrier(2)
+
+        with ThreadPoolExecutor(
+            max_workers=2
+        ) as executor:
+            future_approve = executor.submit(
+                self._decision_worker,
+                guardian_id=self.primary_a.pk,
+                approval_id=self.approval_a.pk,
+                decision=ContactApprovalDecision.APPROVED,
+                barrier=barrier,
+            )
+
+            future_reject = executor.submit(
+                self._decision_worker,
+                guardian_id=self.primary_b.pk,
+                approval_id=self.approval_b.pk,
+                decision=ContactApprovalDecision.REJECTED,
+                barrier=barrier,
+            )
+
+            result_approve = future_approve.result(
+                timeout=10
+            )
+            result_reject = future_reject.result(
+                timeout=10
+            )
+
+        self.contact_request.refresh_from_db()
+        self.approval_a.refresh_from_db()
+        self.approval_b.refresh_from_db()
+
+        self.assertEqual(
+            result_reject,
+            "decided",
+        )
+
+        self.assertIn(
+            result_approve,
+            {
+                "decided",
+                "conflict",
+            },
+        )
+
+        self.assertEqual(
+            self.approval_b.decision,
+            ContactApprovalDecision.REJECTED,
+        )
+
+        self.assertIn(
+            self.approval_a.decision,
+            {
+                ContactApprovalDecision.PENDING,
+                ContactApprovalDecision.APPROVED,
+            },
+        )
+
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.REJECTED,
+        )
+
+        self.assertEqual(
+            self.contact_request.resolved_by_id,
+            self.primary_b.pk,
+        )
+
+        self.assertIsNotNone(
+            self.contact_request.resolved_at,
+        )
+
+        self.assertFalse(
+            ContactRelationship.objects.filter(
+                pair=self.contact_request.pair,
+            ).exists()
         )

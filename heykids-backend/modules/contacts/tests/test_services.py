@@ -13,6 +13,9 @@ from modules.contacts.exceptions import (
     DiscoveryTokenInvalidError,
     ContactRequestConflictError,
     ContactRequestEligibilityError,
+    ContactDecisionConflictError,
+    ContactDecisionEligibilityError,
+    ContactDecisionInvalidError,
 )
 from modules.contacts.models import (
     ContactDiscoveryToken,
@@ -27,6 +30,7 @@ from modules.contacts.models import (
     DiscoveryMethod,
     ContactBlockStatus,
     ContactRelationshipStatus,
+    ContactApprovalDecision,
 )
 from modules.contacts.services import (
     DISCOVERY_TOKEN_TTL,
@@ -36,6 +40,8 @@ from modules.contacts.services import (
     _child_has_valid_supervision,
     create_contact_request_by_alias,
     create_contact_request_by_token,
+    _guardian_can_decide_for_child,
+    decide_contact_request,
 )
 from modules.families.models import (
     Family,
@@ -1424,4 +1430,488 @@ class CreateContactRequestByTokenTests(TestCase):
 
         self.assertFalse(
             ContactRequest.objects.exists()
+        )
+
+class GuardianCanDecideForChildTests(TestCase):
+    def setUp(self):
+        self.primary = User.objects.create_adult(
+            email="decision-primary@example.com",
+            alias="decision.primary",
+            password="SecurePassword123!",
+        )
+        self.secondary = User.objects.create_adult(
+            email="decision-secondary@example.com",
+            alias="decision.secondary",
+            password="SecurePassword123!",
+        )
+        self.child = User.objects.create_child(
+            alias="decision.child",
+        )
+
+        self.family = Family.objects.create(
+            name="Decision Family",
+            created_by=self.primary,
+        )
+
+        self.primary_membership = FamilyMembership.objects.create(
+            family=self.family,
+            user=self.primary,
+        )
+        self.secondary_membership = FamilyMembership.objects.create(
+            family=self.family,
+            user=self.secondary,
+        )
+        self.child_membership = FamilyMembership.objects.create(
+            family=self.family,
+            user=self.child,
+        )
+
+        self.primary_relationship = GuardianRelationship.objects.create(
+            family=self.family,
+            guardian=self.primary,
+            child=self.child,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary,
+        )
+
+        GuardianRelationship.objects.create(
+            family=self.family,
+            guardian=self.secondary,
+            child=self.child,
+            role=GuardianRole.SECONDARY,
+            created_by=self.primary,
+        )
+
+    def test_decision_actor_001_primary_is_authorized(self):
+        self.assertTrue(
+            _guardian_can_decide_for_child(
+                guardian=self.primary,
+                child=self.child,
+            )
+        )
+
+    def test_decision_actor_002_secondary_is_not_authorized(self):
+        self.assertFalse(
+            _guardian_can_decide_for_child(
+                guardian=self.secondary,
+                child=self.child,
+            )
+        )
+
+    def test_decision_actor_003_inactive_guardian_is_not_authorized(self):
+        self.primary.is_active = False
+        self.primary.save(update_fields=["is_active"])
+
+        self.assertFalse(
+            _guardian_can_decide_for_child(
+                guardian=self.primary,
+                child=self.child,
+            )
+        )
+
+    def test_decision_actor_004_inactive_child_is_not_authorized(self):
+        self.child.is_active = False
+        self.child.save(update_fields=["is_active"])
+
+        self.assertFalse(
+            _guardian_can_decide_for_child(
+                guardian=self.primary,
+                child=self.child,
+            )
+        )
+
+    def test_decision_actor_005_archived_family_is_not_authorized(self):
+        self.family.status = FamilyStatus.ARCHIVED
+        self.family.archived_by = self.primary
+        self.family.archived_at = timezone.now()
+        self.family.save(
+            update_fields=[
+                "status",
+                "archived_by",
+                "archived_at",
+                "updated_at",
+            ]
+        )
+
+        self.assertFalse(
+            _guardian_can_decide_for_child(
+                guardian=self.primary,
+                child=self.child,
+            )
+        )
+
+    def test_decision_actor_006_removed_guardian_membership_is_not_authorized(
+        self,
+    ):
+        self.primary_membership.status = MembershipStatus.REMOVED
+        self.primary_membership.save(
+            update_fields=[
+                "status",
+                "updated_at",
+            ]
+        )
+
+        self.assertFalse(
+            _guardian_can_decide_for_child(
+                guardian=self.primary,
+                child=self.child,
+            )
+        )
+
+    def test_decision_actor_007_removed_child_membership_is_not_authorized(
+        self,
+    ):
+        self.child_membership.status = MembershipStatus.REMOVED
+        self.child_membership.save(
+            update_fields=[
+                "status",
+                "updated_at",
+            ]
+        )
+
+        self.assertFalse(
+            _guardian_can_decide_for_child(
+                guardian=self.primary,
+                child=self.child,
+            )
+        )
+
+    def test_decision_actor_008_revoked_primary_is_not_authorized(self):
+        self.primary_relationship.status = (
+            GuardianRelationshipStatus.REVOKED
+        )
+        self.primary_relationship.revoked_by = self.primary
+        self.primary_relationship.revoked_at = timezone.now()
+        self.primary_relationship.save(
+            update_fields=[
+                "status",
+                "revoked_by",
+                "revoked_at",
+                "updated_at",
+            ]
+        )
+
+        self.assertFalse(
+            _guardian_can_decide_for_child(
+                guardian=self.primary,
+                child=self.child,
+            )
+        )
+
+class DecideContactRequestTests(TestCase):
+    def setUp(self):
+        self.primary_a = User.objects.create_adult(
+            email="decide-a@example.com",
+            alias="decide.primary.a",
+            password="SecurePassword123!",
+        )
+        self.primary_b = User.objects.create_adult(
+            email="decide-b@example.com",
+            alias="decide.primary.b",
+            password="SecurePassword123!",
+        )
+        self.secondary_a = User.objects.create_adult(
+            email="decide-secondary@example.com",
+            alias="decide.secondary",
+            password="SecurePassword123!",
+        )
+
+        self.child_a = User.objects.create_child(
+            alias="decide.child.a",
+        )
+        self.child_b = User.objects.create_child(
+            alias="decide.child.b",
+        )
+
+        self.family_a = Family.objects.create(
+            name="Decision Family A",
+            created_by=self.primary_a,
+        )
+        self.family_b = Family.objects.create(
+            name="Decision Family B",
+            created_by=self.primary_b,
+        )
+
+        for user in (
+            self.primary_a,
+            self.secondary_a,
+            self.child_a,
+        ):
+            FamilyMembership.objects.create(
+                family=self.family_a,
+                user=user,
+            )
+
+        for user in (
+            self.primary_b,
+            self.child_b,
+        ):
+            FamilyMembership.objects.create(
+                family=self.family_b,
+                user=user,
+            )
+
+        GuardianRelationship.objects.create(
+            family=self.family_a,
+            guardian=self.primary_a,
+            child=self.child_a,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary_a,
+        )
+
+        GuardianRelationship.objects.create(
+            family=self.family_a,
+            guardian=self.secondary_a,
+            child=self.child_a,
+            role=GuardianRole.SECONDARY,
+            created_by=self.primary_a,
+        )
+
+        GuardianRelationship.objects.create(
+            family=self.family_b,
+            guardian=self.primary_b,
+            child=self.child_b,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary_b,
+        )
+
+        self.contact_request = (
+            create_contact_request_by_alias(
+                requester=self.child_a,
+                alias=self.child_b.alias,
+            )
+        )
+
+        self.approval_a = ContactApproval.objects.get(
+            contact_request=self.contact_request,
+            child=self.child_a,
+        )
+        self.approval_b = ContactApproval.objects.get(
+            contact_request=self.contact_request,
+            child=self.child_b,
+        )
+
+    def test_decide_001_first_approval_keeps_request_pending(self):
+        decide_contact_request(
+            guardian=self.primary_a,
+            approval_id=self.approval_a.pk,
+            decision=ContactApprovalDecision.APPROVED,
+        )
+
+        self.contact_request.refresh_from_db()
+        self.approval_a.refresh_from_db()
+
+        self.assertEqual(
+            self.approval_a.decision,
+            ContactApprovalDecision.APPROVED,
+        )
+        self.assertEqual(
+            self.approval_a.decided_by_id,
+            self.primary_a.pk,
+        )
+        self.assertIsNotNone(
+            self.approval_a.decided_at,
+        )
+
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.PENDING,
+        )
+
+        self.assertFalse(
+            ContactRelationship.objects.exists()
+        )
+
+    def test_decide_002_second_approval_creates_relationship(self):
+        decide_contact_request(
+            guardian=self.primary_a,
+            approval_id=self.approval_a.pk,
+            decision=ContactApprovalDecision.APPROVED,
+        )
+
+        decide_contact_request(
+            guardian=self.primary_b,
+            approval_id=self.approval_b.pk,
+            decision=ContactApprovalDecision.APPROVED,
+        )
+
+        self.contact_request.refresh_from_db()
+
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.APPROVED,
+        )
+        self.assertEqual(
+            self.contact_request.resolved_by_id,
+            self.primary_b.pk,
+        )
+        self.assertIsNotNone(
+            self.contact_request.resolved_at,
+        )
+
+        relationship = ContactRelationship.objects.get(
+            source_request=self.contact_request,
+        )
+
+        self.assertEqual(
+            relationship.pair_id,
+            self.contact_request.pair_id,
+        )
+        self.assertEqual(
+            relationship.status,
+            ContactRelationshipStatus.ACTIVE,
+        )
+
+    def test_decide_003_rejection_terminates_request_without_relationship(
+        self,
+    ):
+        decide_contact_request(
+            guardian=self.primary_b,
+            approval_id=self.approval_b.pk,
+            decision=ContactApprovalDecision.REJECTED,
+        )
+
+        self.contact_request.refresh_from_db()
+        self.approval_b.refresh_from_db()
+
+        self.assertEqual(
+            self.approval_b.decision,
+            ContactApprovalDecision.REJECTED,
+        )
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.REJECTED,
+        )
+        self.assertEqual(
+            self.contact_request.resolved_by_id,
+            self.primary_b.pk,
+        )
+
+        self.assertFalse(
+            ContactRelationship.objects.exists()
+        )
+
+    def test_decide_004_secondary_cannot_decide(self):
+        with self.assertRaises(
+            ContactDecisionEligibilityError
+        ):
+            decide_contact_request(
+                guardian=self.secondary_a,
+                approval_id=self.approval_a.pk,
+                decision=ContactApprovalDecision.APPROVED,
+            )
+
+        self.approval_a.refresh_from_db()
+
+        self.assertEqual(
+            self.approval_a.decision,
+            ContactApprovalDecision.PENDING,
+        )
+
+    def test_decide_005_primary_cannot_decide_other_child_approval(self):
+        with self.assertRaises(
+            ContactDecisionEligibilityError
+        ):
+            decide_contact_request(
+                guardian=self.primary_a,
+                approval_id=self.approval_b.pk,
+                decision=ContactApprovalDecision.APPROVED,
+            )
+
+        self.approval_b.refresh_from_db()
+
+        self.assertEqual(
+            self.approval_b.decision,
+            ContactApprovalDecision.PENDING,
+        )
+
+    def test_decide_006_same_approval_cannot_be_decided_twice(self):
+        decide_contact_request(
+            guardian=self.primary_a,
+            approval_id=self.approval_a.pk,
+            decision=ContactApprovalDecision.APPROVED,
+        )
+
+        with self.assertRaises(
+            ContactDecisionConflictError
+        ):
+            decide_contact_request(
+                guardian=self.primary_a,
+                approval_id=self.approval_a.pk,
+                decision=ContactApprovalDecision.REJECTED,
+            )
+
+        self.approval_a.refresh_from_db()
+
+        self.assertEqual(
+            self.approval_a.decision,
+            ContactApprovalDecision.APPROVED,
+        )
+
+    def test_decide_007_terminal_request_is_immutable(self):
+        decide_contact_request(
+            guardian=self.primary_b,
+            approval_id=self.approval_b.pk,
+            decision=ContactApprovalDecision.REJECTED,
+        )
+
+        with self.assertRaises(
+            ContactDecisionConflictError
+        ):
+            decide_contact_request(
+                guardian=self.primary_a,
+                approval_id=self.approval_a.pk,
+                decision=ContactApprovalDecision.APPROVED,
+            )
+
+        self.approval_a.refresh_from_db()
+
+        self.assertEqual(
+            self.approval_a.decision,
+            ContactApprovalDecision.PENDING,
+        )
+
+        self.assertFalse(
+            ContactRelationship.objects.exists()
+        )
+
+    def test_decide_008_pending_is_not_a_valid_decision(self):
+        with self.assertRaises(
+            ContactDecisionInvalidError
+        ):
+            decide_contact_request(
+                guardian=self.primary_a,
+                approval_id=self.approval_a.pk,
+                decision=ContactApprovalDecision.PENDING,
+            )
+
+        self.approval_a.refresh_from_db()
+
+        self.assertEqual(
+            self.approval_a.decision,
+            ContactApprovalDecision.PENDING,
+        )
+
+    def test_decide_009_other_child_becoming_inactive_blocks_transition(
+        self,
+    ):
+        self.child_b.is_active = False
+        self.child_b.save(
+            update_fields=["is_active"],
+        )
+
+        with self.assertRaises(
+            ContactDecisionEligibilityError
+        ):
+            decide_contact_request(
+                guardian=self.primary_a,
+                approval_id=self.approval_a.pk,
+                decision=ContactApprovalDecision.APPROVED,
+            )
+
+        self.approval_a.refresh_from_db()
+
+        self.assertEqual(
+            self.approval_a.decision,
+            ContactApprovalDecision.PENDING,
         )
