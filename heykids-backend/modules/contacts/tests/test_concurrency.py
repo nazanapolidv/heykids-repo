@@ -6,15 +6,29 @@ from django.test import TransactionTestCase
 
 from modules.accounts.models import User
 from modules.contacts.models import (
+    ContactApproval,
     ContactDiscoveryToken,
     ContactPair,
+    ContactRequest,
+    ContactRequestStatus,
     DiscoveryTokenStatus,
 )
 from modules.contacts.services import (
+    create_contact_request_by_alias,
+    create_contact_request_by_token,
     generate_discovery_token,
     get_or_create_contact_pair,
 )
-
+from modules.contacts.exceptions import (
+    ContactRequestConflictError,
+    DiscoveryTokenInvalidError,
+)
+from modules.families.models import (
+    Family,
+    FamilyMembership,
+    GuardianRelationship,
+    GuardianRole,
+)
 
 class ContactBaseServiceConcurrencyTests(TransactionTestCase):
     """
@@ -192,5 +206,401 @@ class ContactBaseServiceConcurrencyTests(TransactionTestCase):
                 child=self.child_a,
                 status=DiscoveryTokenStatus.REVOKED,
             ).count(),
+            1,
+        )
+
+
+class ContactRequestConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        self.primary_a = User.objects.create_adult(
+            email="concurrency-request-primary-a@example.com",
+            alias="concurrency.request.primary.a",
+            password="SecurePassword123!",
+        )
+        self.primary_b = User.objects.create_adult(
+            email="concurrency-request-primary-b@example.com",
+            alias="concurrency.request.primary.b",
+            password="SecurePassword123!",
+        )
+
+        self.child_a = User.objects.create_child(
+            alias="concurrency.request.a",
+        )
+        self.child_b = User.objects.create_child(
+            alias="concurrency.request.b",
+        )
+
+        self.family_a = Family.objects.create(
+            name="Concurrency Request Family A",
+            created_by=self.primary_a,
+        )
+        self.family_b = Family.objects.create(
+            name="Concurrency Request Family B",
+            created_by=self.primary_b,
+        )
+
+        FamilyMembership.objects.create(
+            family=self.family_a,
+            user=self.primary_a,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_a,
+            user=self.child_a,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_b,
+            user=self.primary_b,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_b,
+            user=self.child_b,
+        )
+
+        GuardianRelationship.objects.create(
+            family=self.family_a,
+            guardian=self.primary_a,
+            child=self.child_a,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary_a,
+        )
+        GuardianRelationship.objects.create(
+            family=self.family_b,
+            guardian=self.primary_b,
+            child=self.child_b,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary_b,
+        )
+
+    def _request_worker(
+        self,
+        *,
+        requester_id,
+        target_alias,
+        barrier: Barrier,
+    ):
+        close_old_connections()
+
+        try:
+            requester = User.objects.get(
+                pk=requester_id,
+            )
+
+            barrier.wait(timeout=5)
+
+            try:
+                contact_request = (
+                    create_contact_request_by_alias(
+                        requester=requester,
+                        alias=target_alias,
+                    )
+                )
+            except ContactRequestConflictError:
+                return "conflict", None
+
+            return "created", contact_request.pk
+        finally:
+            close_old_connections()
+
+    def test_request_concurrency_001_reverse_requests_create_one_pending_request(
+        self,
+    ):
+        barrier = Barrier(2)
+
+        with ThreadPoolExecutor(
+            max_workers=2
+        ) as executor:
+            future_ab = executor.submit(
+                self._request_worker,
+                requester_id=self.child_a.pk,
+                target_alias=self.child_b.alias,
+                barrier=barrier,
+            )
+            future_ba = executor.submit(
+                self._request_worker,
+                requester_id=self.child_b.pk,
+                target_alias=self.child_a.alias,
+                barrier=barrier,
+            )
+
+            result_ab = future_ab.result(
+                timeout=10
+            )
+            result_ba = future_ba.result(
+                timeout=10
+            )
+
+        outcomes = {
+            result_ab[0],
+            result_ba[0],
+        }
+
+        self.assertEqual(
+            outcomes,
+            {
+                "created",
+                "conflict",
+            },
+        )
+
+        self.assertEqual(
+            ContactPair.objects.count(),
+            1,
+        )
+
+        pending_requests = ContactRequest.objects.filter(
+            status=ContactRequestStatus.PENDING,
+        )
+
+        self.assertEqual(
+            pending_requests.count(),
+            1,
+        )
+
+        contact_request = pending_requests.get()
+
+        self.assertSetEqual(
+            {
+                contact_request.requester_id,
+                contact_request.target_id,
+            },
+            {
+                self.child_a.pk,
+                self.child_b.pk,
+            },
+        )
+
+        approvals = ContactApproval.objects.filter(
+            contact_request=contact_request,
+        )
+
+        self.assertEqual(
+            approvals.count(),
+            2,
+        )
+
+        self.assertSetEqual(
+            set(
+                approvals.values_list(
+                    "child_id",
+                    flat=True,
+                )
+            ),
+            {
+                self.child_a.pk,
+                self.child_b.pk,
+            },
+        )
+
+class DiscoveryTokenConsumptionConcurrencyTests(
+    TransactionTestCase
+):
+    def setUp(self):
+        self.primary_requesters = (
+            User.objects.create_adult(
+                email=(
+                    "concurrency-token-requesters"
+                    "@example.com"
+                ),
+                alias="conc.token.req.primary",
+                password="SecurePassword123!",
+            )
+        )
+
+        self.primary_target = User.objects.create_adult(
+            email="concurrency-token-target@example.com",
+            alias="conc.token.tgt.primary",
+            password="SecurePassword123!",
+        )
+
+        self.requester_a = User.objects.create_child(
+            alias="concurrency.token.requester.a",
+        )
+        self.requester_c = User.objects.create_child(
+            alias="concurrency.token.requester.c",
+        )
+        self.target = User.objects.create_child(
+            alias="concurrency.token.target",
+        )
+
+        self.family_requesters = Family.objects.create(
+            name="Concurrency Token Requesters",
+            created_by=self.primary_requesters,
+        )
+        self.family_target = Family.objects.create(
+            name="Concurrency Token Target",
+            created_by=self.primary_target,
+        )
+
+        FamilyMembership.objects.create(
+            family=self.family_requesters,
+            user=self.primary_requesters,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_requesters,
+            user=self.requester_a,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_requesters,
+            user=self.requester_c,
+        )
+
+        FamilyMembership.objects.create(
+            family=self.family_target,
+            user=self.primary_target,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_target,
+            user=self.target,
+        )
+
+        GuardianRelationship.objects.create(
+            family=self.family_requesters,
+            guardian=self.primary_requesters,
+            child=self.requester_a,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary_requesters,
+        )
+        GuardianRelationship.objects.create(
+            family=self.family_requesters,
+            guardian=self.primary_requesters,
+            child=self.requester_c,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary_requesters,
+        )
+        GuardianRelationship.objects.create(
+            family=self.family_target,
+            guardian=self.primary_target,
+            child=self.target,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary_target,
+        )
+
+    def _consume_token_worker(
+        self,
+        *,
+        requester_id,
+        raw_token,
+        barrier: Barrier,
+    ):
+        close_old_connections()
+
+        try:
+            requester = User.objects.get(
+                pk=requester_id,
+            )
+
+            barrier.wait(timeout=5)
+
+            try:
+                contact_request = (
+                    create_contact_request_by_token(
+                        requester=requester,
+                        raw_token=raw_token,
+                    )
+                )
+            except DiscoveryTokenInvalidError:
+                return "invalid", None
+
+            return "created", contact_request.pk
+        finally:
+            close_old_connections()
+
+    def test_token_concurrency_010_same_token_is_consumed_once(
+        self,
+    ):
+        token, raw_token = generate_discovery_token(
+            child=self.target,
+        )
+
+        barrier = Barrier(2)
+
+        with ThreadPoolExecutor(
+            max_workers=2
+        ) as executor:
+            future_a = executor.submit(
+                self._consume_token_worker,
+                requester_id=self.requester_a.pk,
+                raw_token=raw_token,
+                barrier=barrier,
+            )
+            future_c = executor.submit(
+                self._consume_token_worker,
+                requester_id=self.requester_c.pk,
+                raw_token=raw_token,
+                barrier=barrier,
+            )
+
+            result_a = future_a.result(timeout=10)
+            result_c = future_c.result(timeout=10)
+
+        outcomes = {
+            result_a[0],
+            result_c[0],
+        }
+
+        self.assertEqual(
+            outcomes,
+            {
+                "created",
+                "invalid",
+            },
+        )
+
+        pending_requests = ContactRequest.objects.filter(
+            status=ContactRequestStatus.PENDING,
+        )
+
+        self.assertEqual(
+            pending_requests.count(),
+            1,
+        )
+
+        contact_request = pending_requests.get()
+
+        self.assertEqual(
+            contact_request.target_id,
+            self.target.pk,
+        )
+
+        self.assertIn(
+            contact_request.requester_id,
+            {
+                self.requester_a.pk,
+                self.requester_c.pk,
+            },
+        )
+
+        approvals = ContactApproval.objects.filter(
+            contact_request=contact_request,
+        )
+
+        self.assertEqual(
+            approvals.count(),
+            2,
+        )
+
+        token.refresh_from_db()
+
+        self.assertEqual(
+            token.status,
+            DiscoveryTokenStatus.USED,
+        )
+        self.assertEqual(
+            token.used_by_id,
+            contact_request.requester_id,
+        )
+        self.assertIsNotNone(
+            token.used_at,
+        )
+
+        self.assertEqual(
+            contact_request.discovery_token_id,
+            token.pk,
+        )
+
+        # El ContactPair creado por la transacción perdedora
+        # también debe haber sido revertido.
+        self.assertEqual(
+            ContactPair.objects.count(),
             1,
         )

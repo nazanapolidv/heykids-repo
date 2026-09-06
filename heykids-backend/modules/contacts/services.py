@@ -4,18 +4,42 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db import IntegrityError, transaction
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 from modules.accounts.models import User, UserType
 from modules.contacts.exceptions import (
     ContactPairEligibilityError,
+    ContactRequestConflictError,
+    ContactRequestEligibilityError,
     DiscoveryTokenEligibilityError,
     DiscoveryTokenGenerationError,
+    DiscoveryTokenInvalidError,
 )
 from modules.contacts.models import (
+    ContactApproval,
+    ContactBlock,
+    ContactBlockStatus,
     ContactDiscoveryToken,
     ContactPair,
+    ContactRelationship,
+    ContactRelationshipStatus,
+    ContactRequest,
+    ContactRequestStatus,
+    DiscoveryMethod,
     DiscoveryTokenStatus,
+)
+from modules.contacts.selectors import (
+    get_discoverable_child_by_alias,
+)
+from modules.families.models import (
+    FamilyMembership,
+    FamilyStatus,
+    GuardianRelationship,
+    GuardianRole,
+    MembershipStatus,
+    RelationshipStatus as GuardianRelationshipStatus,
 )
 
 
@@ -35,6 +59,101 @@ def _hash_discovery_token(raw_token: str) -> str:
         raw_token.encode("utf-8")
     ).hexdigest()
 
+def resolve_discovery_token(
+    *,
+    raw_token: str,
+) -> User:
+    """
+    Resuelve un token de discovery válido hacia su CHILD propietario.
+
+    Esta operación es únicamente de lectura:
+    NO consume el token.
+
+    USED, REVOKED, expirado, inexistente o perteneciente a un CHILD
+    inactivo producen el mismo error de dominio.
+    """
+
+    if (
+        not isinstance(raw_token, str)
+        or not raw_token.strip()
+    ):
+        raise DiscoveryTokenInvalidError()
+
+    token_hash = _hash_discovery_token(
+        raw_token.strip()
+    )
+
+    token = (
+        ContactDiscoveryToken.objects
+        .select_related("child")
+        .filter(
+            token_hash=token_hash,
+            status=DiscoveryTokenStatus.ISSUED,
+            expires_at__gt=timezone.now(),
+            child__user_type=UserType.CHILD,
+            child__is_active=True,
+        )
+        .first()
+    )
+
+    if token is None:
+        raise DiscoveryTokenInvalidError()
+
+    return token.child
+
+def _child_has_valid_supervision(
+    *,
+    child: User,
+) -> bool:
+    """
+    Verifica que un CHILD activo tenga al menos una estructura de
+    supervisión PRIMARY actualmente válida.
+
+    La Membership del CHILD y la del guardian deben pertenecer a la
+    misma Family representada por GuardianRelationship.
+    """
+
+    if (
+        child.user_type != UserType.CHILD
+        or not child.is_active
+    ):
+        return False
+
+    guardian_membership = FamilyMembership.objects.filter(
+        family_id=OuterRef("family_id"),
+        user_id=OuterRef("guardian_id"),
+        status=MembershipStatus.ACTIVE,
+    )
+
+    child_membership = FamilyMembership.objects.filter(
+        family_id=OuterRef("family_id"),
+        user_id=child.pk,
+        status=MembershipStatus.ACTIVE,
+    )
+
+    return (
+        GuardianRelationship.objects.filter(
+            child_id=child.pk,
+            role=GuardianRole.PRIMARY,
+            status=GuardianRelationshipStatus.ACTIVE,
+            family__status=FamilyStatus.ACTIVE,
+            guardian__user_type=UserType.ADULT,
+            guardian__is_active=True,
+        )
+        .annotate(
+            guardian_membership_active=Exists(
+                guardian_membership
+            ),
+            child_membership_active=Exists(
+                child_membership
+            ),
+        )
+        .filter(
+            guardian_membership_active=True,
+            child_membership_active=True,
+        )
+        .exists()
+    )
 
 def get_or_create_contact_pair(
     *,
@@ -171,3 +290,243 @@ def generate_discovery_token(
             return token, raw_token
 
         raise DiscoveryTokenGenerationError()
+
+def _create_contact_request(
+    *,
+    requester: User,
+    target: User,
+    discovery_method: str,
+    discovery_token: ContactDiscoveryToken | None = None,
+) -> ContactRequest:
+    """
+    Crea una ContactRequest PENDING y las dos approvals requeridas.
+
+    La operación se serializa por ContactPair. Una nueva solicitud
+    no puede coexistir con:
+    - otra request PENDING;
+    - una relationship ACTIVE;
+    - cualquier block ACTIVE del par.
+
+    Para QR, el DiscoveryToken se bloquea y revalida dentro de la
+    misma transacción y solo se consume si toda la creación termina
+    correctamente.
+    """
+
+    with transaction.atomic():
+        # Primer orden de locking:
+        # User canónicos -> ContactPair -> DiscoveryToken (si aplica).
+        pair = get_or_create_contact_pair(
+            child_one=requester,
+            child_two=target,
+        )
+
+        locked_pair = (
+            ContactPair.objects
+            .select_for_update()
+            .select_related(
+                "child_a",
+                "child_b",
+            )
+            .get(pk=pair.pk)
+        )
+
+        current_requester = (
+            locked_pair.child_a
+            if locked_pair.child_a_id == requester.pk
+            else locked_pair.child_b
+        )
+        current_target = (
+            locked_pair.child_a
+            if locked_pair.child_a_id == target.pk
+            else locked_pair.child_b
+        )
+
+        if (
+            current_requester.pk == current_target.pk
+            or not _child_has_valid_supervision(
+                child=current_requester,
+            )
+            or not _child_has_valid_supervision(
+                child=current_target,
+            )
+        ):
+            raise ContactRequestEligibilityError()
+
+        if ContactRequest.objects.filter(
+            pair=locked_pair,
+            status=ContactRequestStatus.PENDING,
+        ).exists():
+            raise ContactRequestConflictError()
+
+        if ContactRelationship.objects.filter(
+            pair=locked_pair,
+            status=ContactRelationshipStatus.ACTIVE,
+        ).exists():
+            raise ContactRequestConflictError()
+
+        if ContactBlock.objects.filter(
+            pair=locked_pair,
+            status=ContactBlockStatus.ACTIVE,
+        ).exists():
+            raise ContactRequestConflictError()
+
+        locked_discovery_token = None
+
+        if discovery_method == DiscoveryMethod.QR:
+            if discovery_token is None:
+                raise DiscoveryTokenInvalidError()
+
+            try:
+                locked_discovery_token = (
+                    ContactDiscoveryToken.objects
+                    .select_for_update()
+                    .select_related("child")
+                    .get(pk=discovery_token.pk)
+                )
+            except ContactDiscoveryToken.DoesNotExist:
+                raise DiscoveryTokenInvalidError() from None
+
+            if (
+                locked_discovery_token.status
+                != DiscoveryTokenStatus.ISSUED
+                or locked_discovery_token.expires_at
+                <= timezone.now()
+                or locked_discovery_token.child_id
+                != current_target.pk
+            ):
+                raise DiscoveryTokenInvalidError()
+
+        elif discovery_token is not None:
+            raise ContactRequestEligibilityError()
+
+        contact_request = ContactRequest(
+            pair=locked_pair,
+            requester=current_requester,
+            target=current_target,
+            discovery_method=discovery_method,
+            discovery_token=locked_discovery_token,
+        )
+        contact_request.full_clean()
+        contact_request.save()
+
+        requester_approval = ContactApproval(
+            contact_request=contact_request,
+            child=current_requester,
+        )
+        requester_approval.full_clean()
+        requester_approval.save()
+
+        target_approval = ContactApproval(
+            contact_request=contact_request,
+            child=current_target,
+        )
+        target_approval.full_clean()
+        target_approval.save()
+
+        if locked_discovery_token is not None:
+            locked_discovery_token.status = (
+                DiscoveryTokenStatus.USED
+            )
+            locked_discovery_token.used_by = (
+                current_requester
+            )
+            locked_discovery_token.used_at = timezone.now()
+
+            locked_discovery_token.full_clean()
+            locked_discovery_token.save(
+                update_fields=[
+                    "status",
+                    "used_by",
+                    "used_at",
+                ]
+            )
+
+    return contact_request
+
+def create_contact_request_by_alias(
+    *,
+    requester: User,
+    alias: str,
+) -> ContactRequest:
+    """
+    Crea una solicitud de contacto mediante discovery exacto por alias.
+    """
+
+    if (
+        requester.user_type != UserType.CHILD
+        or not requester.is_active
+    ):
+        raise ContactRequestEligibilityError()
+
+    target = get_discoverable_child_by_alias(
+        alias=alias,
+    )
+
+    if (
+        target is None
+        or target.pk == requester.pk
+    ):
+        raise ContactRequestEligibilityError()
+
+    return _create_contact_request(
+        requester=requester,
+        target=target,
+        discovery_method=DiscoveryMethod.ALIAS,
+    )
+
+def create_contact_request_by_token(
+    *,
+    requester: User,
+    raw_token: str,
+) -> ContactRequest:
+    """
+    Crea una solicitud de contacto mediante un DiscoveryToken QR.
+
+    La búsqueda inicial permite determinar el CHILD target, pero el
+    token se vuelve a bloquear y validar dentro de la transacción de
+    creación antes de consumirlo.
+    """
+
+    if (
+        requester.user_type != UserType.CHILD
+        or not requester.is_active
+    ):
+        raise ContactRequestEligibilityError()
+
+    if (
+        not isinstance(raw_token, str)
+        or not raw_token.strip()
+    ):
+        raise DiscoveryTokenInvalidError()
+
+    token_hash = _hash_discovery_token(
+        raw_token.strip()
+    )
+
+    discovery_token = (
+        ContactDiscoveryToken.objects
+        .select_related("child")
+        .filter(
+            token_hash=token_hash,
+            status=DiscoveryTokenStatus.ISSUED,
+            expires_at__gt=timezone.now(),
+            child__user_type=UserType.CHILD,
+            child__is_active=True,
+        )
+        .first()
+    )
+
+    if discovery_token is None:
+        raise DiscoveryTokenInvalidError()
+
+    target = discovery_token.child
+
+    if target.pk == requester.pk:
+        raise ContactRequestEligibilityError()
+
+    return _create_contact_request(
+        requester=requester,
+        target=target,
+        discovery_method=DiscoveryMethod.QR,
+        discovery_token=discovery_token,
+    )

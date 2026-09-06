@@ -20,3 +20,23 @@ class DiscoveryTokenGenerationError(ContactDomainError):
     """
     No fue posible generar de forma segura un token de discovery.
     """
+
+
+class DiscoveryTokenInvalidError(ContactDomainError):
+    """
+    El token de discovery no existe, expiró, fue usado, fue revocado
+    o ya no referencia un CHILD elegible.
+    """
+
+
+class ContactRequestEligibilityError(ContactDomainError):
+    """
+    Los participantes no cumplen las condiciones para iniciar
+    actualmente una solicitud de contacto.
+    """
+
+
+class ContactRequestConflictError(ContactDomainError):
+    """
+    El par ya posee un estado incompatible con una nueva solicitud.
+    """

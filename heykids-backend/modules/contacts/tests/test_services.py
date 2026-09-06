@@ -10,16 +10,41 @@ from modules.contacts.exceptions import (
     ContactPairEligibilityError,
     DiscoveryTokenEligibilityError,
     DiscoveryTokenGenerationError,
+    DiscoveryTokenInvalidError,
+    ContactRequestConflictError,
+    ContactRequestEligibilityError,
 )
 from modules.contacts.models import (
     ContactDiscoveryToken,
     ContactPair,
     DiscoveryTokenStatus,
+    ContactApproval,
+    ContactBlock,
+    ContactBlockReason,
+    ContactRelationship,
+    ContactRequest,
+    ContactRequestStatus,
+    DiscoveryMethod,
+    ContactBlockStatus,
+    ContactRelationshipStatus,
 )
 from modules.contacts.services import (
     DISCOVERY_TOKEN_TTL,
     generate_discovery_token,
     get_or_create_contact_pair,
+    resolve_discovery_token,
+    _child_has_valid_supervision,
+    create_contact_request_by_alias,
+    create_contact_request_by_token,
+)
+from modules.families.models import (
+    Family,
+    FamilyMembership,
+    FamilyStatus,
+    GuardianRelationship,
+    GuardianRole,
+    MembershipStatus,
+    RelationshipStatus as GuardianRelationshipStatus,
 )
 
 
@@ -408,4 +433,995 @@ class GenerateDiscoveryTokenTests(TestCase):
                 child=self.child,
                 status=DiscoveryTokenStatus.ISSUED,
             ).exists()
+        )
+    def test_token_011_resolves_valid_raw_token_without_consuming_it(self):
+        token, raw_token = generate_discovery_token(
+            child=self.child,
+        )
+
+        resolved_child = resolve_discovery_token(
+            raw_token=raw_token,
+        )
+
+        token.refresh_from_db()
+
+        self.assertEqual(
+            resolved_child.pk,
+            self.child.pk,
+        )
+        self.assertEqual(
+            token.status,
+            DiscoveryTokenStatus.ISSUED,
+        )
+        self.assertIsNone(token.used_by)
+        self.assertIsNone(token.used_at)
+
+    def test_token_012_rejects_unknown_token(self):
+        with self.assertRaises(
+            DiscoveryTokenInvalidError
+        ):
+            resolve_discovery_token(
+                raw_token="unknown-token",
+            )
+
+    def test_token_013_rejects_expired_token(self):
+        raw_token = "expired-token"
+
+        ContactDiscoveryToken.objects.create(
+            child=self.child,
+            token_hash=hashlib.sha256(
+                raw_token.encode("utf-8")
+            ).hexdigest(),
+            status=DiscoveryTokenStatus.ISSUED,
+            expires_at=timezone.now() - timedelta(seconds=1),
+        )
+
+        with self.assertRaises(
+            DiscoveryTokenInvalidError
+        ):
+            resolve_discovery_token(
+                raw_token=raw_token,
+            )
+
+    def test_token_014_rejects_revoked_token(self):
+        token, raw_token = generate_discovery_token(
+            child=self.child,
+        )
+
+        token.status = DiscoveryTokenStatus.REVOKED
+        token.revoked_at = timezone.now()
+        token.save(
+            update_fields=[
+                "status",
+                "revoked_at",
+            ]
+        )
+
+        with self.assertRaises(
+            DiscoveryTokenInvalidError
+        ):
+            resolve_discovery_token(
+                raw_token=raw_token,
+            )
+
+    def test_token_015_rejects_used_token(self):
+        token, raw_token = generate_discovery_token(
+            child=self.child,
+        )
+
+        other_child = User.objects.create_child(
+            alias="service.token.consumer",
+        )
+
+        token.status = DiscoveryTokenStatus.USED
+        token.used_by = other_child
+        token.used_at = timezone.now()
+        token.save(
+            update_fields=[
+                "status",
+                "used_by",
+                "used_at",
+            ]
+        )
+
+        with self.assertRaises(
+            DiscoveryTokenInvalidError
+        ):
+            resolve_discovery_token(
+                raw_token=raw_token,
+            )
+
+    def test_token_016_rejects_token_when_owner_becomes_inactive(self):
+        _, raw_token = generate_discovery_token(
+            child=self.child,
+        )
+
+        self.child.is_active = False
+        self.child.save(
+            update_fields=["is_active"],
+        )
+
+        with self.assertRaises(
+            DiscoveryTokenInvalidError
+        ):
+            resolve_discovery_token(
+                raw_token=raw_token,
+            )
+
+    def test_token_017_rejects_empty_token(self):
+        for raw_token in ("", "   "):
+            with self.subTest(raw_token=raw_token):
+                with self.assertRaises(
+                    DiscoveryTokenInvalidError
+                ):
+                    resolve_discovery_token(
+                        raw_token=raw_token,
+                    )
+
+
+class ChildValidSupervisionTests(TestCase):
+    def setUp(self):
+        self.primary = User.objects.create_adult(
+            email="supervision-primary@example.com",
+            alias="supervision.primary",
+            password="SecurePassword123!",
+        )
+        self.secondary = User.objects.create_adult(
+            email="supervision-secondary@example.com",
+            alias="supervision.secondary",
+            password="SecurePassword123!",
+        )
+        self.child = User.objects.create_child(
+            alias="supervision.child",
+        )
+
+        self.family = Family.objects.create(
+            name="Supervision Family",
+            created_by=self.primary,
+        )
+
+        self.primary_membership = FamilyMembership.objects.create(
+            family=self.family,
+            user=self.primary,
+        )
+        self.secondary_membership = FamilyMembership.objects.create(
+            family=self.family,
+            user=self.secondary,
+        )
+        self.child_membership = FamilyMembership.objects.create(
+            family=self.family,
+            user=self.child,
+        )
+
+        self.primary_relationship = GuardianRelationship.objects.create(
+            family=self.family,
+            guardian=self.primary,
+            child=self.child,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary,
+        )
+
+        self.secondary_relationship = GuardianRelationship.objects.create(
+            family=self.family,
+            guardian=self.secondary,
+            child=self.child,
+            role=GuardianRole.SECONDARY,
+            created_by=self.primary,
+        )
+
+    def test_supervision_001_valid_primary_structure_returns_true(self):
+        self.assertTrue(
+            _child_has_valid_supervision(
+                child=self.child,
+            )
+        )
+
+    def test_supervision_002_inactive_child_returns_false(self):
+        self.child.is_active = False
+        self.child.save(
+            update_fields=["is_active"],
+        )
+
+        self.assertFalse(
+            _child_has_valid_supervision(
+                child=self.child,
+            )
+        )
+
+    def test_supervision_003_archived_family_returns_false(self):
+        self.family.status = FamilyStatus.ARCHIVED
+        self.family.archived_by = self.primary
+        self.family.archived_at = timezone.now()
+        self.family.save(
+            update_fields=[
+                "status",
+                "archived_by",
+                "archived_at",
+                "updated_at",
+            ]
+        )
+
+        self.assertFalse(
+            _child_has_valid_supervision(
+                child=self.child,
+            )
+        )
+
+    def test_supervision_004_removed_child_membership_returns_false(self):
+        self.child_membership.status = MembershipStatus.REMOVED
+        self.child_membership.save(
+            update_fields=[
+                "status",
+                "updated_at",
+            ]
+        )
+
+        self.assertFalse(
+            _child_has_valid_supervision(
+                child=self.child,
+            )
+        )
+
+    def test_supervision_005_removed_primary_membership_returns_false(self):
+        self.primary_membership.status = MembershipStatus.REMOVED
+        self.primary_membership.save(
+            update_fields=[
+                "status",
+                "updated_at",
+            ]
+        )
+
+        self.assertFalse(
+            _child_has_valid_supervision(
+                child=self.child,
+            )
+        )
+
+    def test_supervision_006_inactive_primary_returns_false(self):
+        self.primary.is_active = False
+        self.primary.save(
+            update_fields=["is_active"],
+        )
+
+        self.assertFalse(
+            _child_has_valid_supervision(
+                child=self.child,
+            )
+        )
+
+    def test_supervision_007_revoked_primary_returns_false(self):
+        self.primary_relationship.status = (
+            GuardianRelationshipStatus.REVOKED
+        )
+        self.primary_relationship.revoked_by = self.primary
+        self.primary_relationship.revoked_at = timezone.now()
+        self.primary_relationship.save(
+            update_fields=[
+                "status",
+                "revoked_by",
+                "revoked_at",
+                "updated_at",
+            ]
+        )
+
+        self.assertFalse(
+            _child_has_valid_supervision(
+                child=self.child,
+            )
+        )
+
+    def test_supervision_008_secondary_does_not_replace_primary(self):
+        self.primary_relationship.status = (
+            GuardianRelationshipStatus.REVOKED
+        )
+        self.primary_relationship.revoked_by = self.primary
+        self.primary_relationship.revoked_at = timezone.now()
+        self.primary_relationship.save(
+            update_fields=[
+                "status",
+                "revoked_by",
+                "revoked_at",
+                "updated_at",
+            ]
+        )
+
+        self.assertTrue(
+            GuardianRelationship.objects.filter(
+                pk=self.secondary_relationship.pk,
+                status=GuardianRelationshipStatus.ACTIVE,
+            ).exists()
+        )
+
+        self.assertFalse(
+            _child_has_valid_supervision(
+                child=self.child,
+            )
+        )
+
+    def test_supervision_009_adult_is_never_valid_supervised_child(self):
+        self.assertFalse(
+            _child_has_valid_supervision(
+                child=self.primary,
+            )
+        )
+
+
+class CreateContactRequestByAliasTests(TestCase):
+    def setUp(self):
+        self.primary_a = User.objects.create_adult(
+            email="request-primary-a@example.com",
+            alias="request.primary.a",
+            password="SecurePassword123!",
+        )
+        self.primary_b = User.objects.create_adult(
+            email="request-primary-b@example.com",
+            alias="request.primary.b",
+            password="SecurePassword123!",
+        )
+
+        self.child_a = User.objects.create_child(
+            alias="request.service.a",
+        )
+        self.child_b = User.objects.create_child(
+            alias="request.service.b",
+        )
+
+        self.family_a = Family.objects.create(
+            name="Request Family A",
+            created_by=self.primary_a,
+        )
+        self.family_b = Family.objects.create(
+            name="Request Family B",
+            created_by=self.primary_b,
+        )
+
+        FamilyMembership.objects.create(
+            family=self.family_a,
+            user=self.primary_a,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_a,
+            user=self.child_a,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_b,
+            user=self.primary_b,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_b,
+            user=self.child_b,
+        )
+
+        GuardianRelationship.objects.create(
+            family=self.family_a,
+            guardian=self.primary_a,
+            child=self.child_a,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary_a,
+        )
+        GuardianRelationship.objects.create(
+            family=self.family_b,
+            guardian=self.primary_b,
+            child=self.child_b,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary_b,
+        )
+
+    def test_request_alias_001_creates_pending_request(self):
+        contact_request = create_contact_request_by_alias(
+            requester=self.child_a,
+            alias=self.child_b.alias,
+        )
+
+        self.assertEqual(
+            contact_request.status,
+            ContactRequestStatus.PENDING,
+        )
+        self.assertEqual(
+            contact_request.discovery_method,
+            DiscoveryMethod.ALIAS,
+        )
+        self.assertIsNone(
+            contact_request.discovery_token,
+        )
+
+    def test_request_alias_002_creates_two_pending_approvals(self):
+        contact_request = create_contact_request_by_alias(
+            requester=self.child_a,
+            alias=self.child_b.alias,
+        )
+
+        approvals = ContactApproval.objects.filter(
+            contact_request=contact_request,
+        )
+
+        self.assertEqual(
+            approvals.count(),
+            2,
+        )
+        self.assertSetEqual(
+            set(
+                approvals.values_list(
+                    "child_id",
+                    flat=True,
+                )
+            ),
+            {
+                self.child_a.pk,
+                self.child_b.pk,
+            },
+        )
+
+    def test_request_alias_003_normalizes_exact_alias(self):
+        contact_request = create_contact_request_by_alias(
+            requester=self.child_a,
+            alias="  REQUEST.SERVICE.B  ",
+        )
+
+        self.assertEqual(
+            contact_request.target_id,
+            self.child_b.pk,
+        )
+
+    def test_request_alias_004_rejects_unknown_alias(self):
+        with self.assertRaises(
+            ContactRequestEligibilityError
+        ):
+            create_contact_request_by_alias(
+                requester=self.child_a,
+                alias="does.not.exist",
+            )
+
+        self.assertFalse(
+            ContactRequest.objects.exists()
+        )
+
+    def test_request_alias_005_rejects_self_request(self):
+        with self.assertRaises(
+            ContactRequestEligibilityError
+        ):
+            create_contact_request_by_alias(
+                requester=self.child_a,
+                alias=self.child_a.alias,
+            )
+
+        self.assertFalse(
+            ContactRequest.objects.exists()
+        )
+
+    def test_request_alias_006_requires_requester_supervision(self):
+        self.family_a.status = FamilyStatus.ARCHIVED
+        self.family_a.archived_by = self.primary_a
+        self.family_a.archived_at = timezone.now()
+        self.family_a.save(
+            update_fields=[
+                "status",
+                "archived_by",
+                "archived_at",
+                "updated_at",
+            ]
+        )
+
+        with self.assertRaises(
+            ContactRequestEligibilityError
+        ):
+            create_contact_request_by_alias(
+                requester=self.child_a,
+                alias=self.child_b.alias,
+            )
+
+        self.assertFalse(
+            ContactRequest.objects.exists()
+        )
+
+    def test_request_alias_007_requires_target_supervision(self):
+        self.family_b.status = FamilyStatus.ARCHIVED
+        self.family_b.archived_by = self.primary_b
+        self.family_b.archived_at = timezone.now()
+        self.family_b.save(
+            update_fields=[
+                "status",
+                "archived_by",
+                "archived_at",
+                "updated_at",
+            ]
+        )
+
+        with self.assertRaises(
+            ContactRequestEligibilityError
+        ):
+            create_contact_request_by_alias(
+                requester=self.child_a,
+                alias=self.child_b.alias,
+            )
+
+        self.assertFalse(
+            ContactRequest.objects.exists()
+        )
+
+    def test_request_alias_008_rejects_second_pending_request_same_pair(self):
+        create_contact_request_by_alias(
+            requester=self.child_a,
+            alias=self.child_b.alias,
+        )
+
+        with self.assertRaises(
+            ContactRequestConflictError
+        ):
+            create_contact_request_by_alias(
+                requester=self.child_b,
+                alias=self.child_a.alias,
+            )
+
+        self.assertEqual(
+            ContactRequest.objects.count(),
+            1,
+        )
+
+    def test_request_alias_009_creates_no_relationship_before_approval(self):
+        create_contact_request_by_alias(
+            requester=self.child_a,
+            alias=self.child_b.alias,
+        )
+
+        self.assertFalse(
+            ContactRelationship.objects.exists()
+        )
+
+    def _create_approved_relationship_for_children(self):
+        pair = get_or_create_contact_pair(
+            child_one=self.child_a,
+            child_two=self.child_b,
+        )
+
+        historical_request = ContactRequest.objects.create(
+            pair=pair,
+            requester=self.child_a,
+            target=self.child_b,
+            discovery_method=DiscoveryMethod.ALIAS,
+            status=ContactRequestStatus.APPROVED,
+            resolved_by=self.primary_a,
+            resolved_at=timezone.now(),
+        )
+
+        relationship = ContactRelationship.objects.create(
+            pair=pair,
+            source_request=historical_request,
+        )
+
+        return pair, historical_request, relationship
+
+    def test_request_alias_010_rejects_active_relationship(self):
+        self._create_approved_relationship_for_children()
+
+        with self.assertRaises(
+            ContactRequestConflictError
+        ):
+            create_contact_request_by_alias(
+                requester=self.child_a,
+                alias=self.child_b.alias,
+            )
+
+        self.assertFalse(
+            ContactRequest.objects.filter(
+                status=ContactRequestStatus.PENDING,
+            ).exists()
+        )
+
+    def test_request_alias_011_active_block_prevents_recontact(self):
+        pair, _, relationship = (
+            self._create_approved_relationship_for_children()
+        )
+
+        relationship.status = (
+            ContactRelationshipStatus.REVOKED
+        )
+        relationship.revoked_by = self.primary_a
+        relationship.revoked_at = timezone.now()
+        relationship.save(
+            update_fields=[
+                "status",
+                "revoked_by",
+                "revoked_at",
+                "updated_at",
+            ]
+        )
+
+        block = ContactBlock.objects.create(
+            pair=pair,
+            origin_relationship=relationship,
+            blocker=self.child_a,
+            blocked=self.child_b,
+            reason=ContactBlockReason.NO_LONGER_WANT_CONTACT,
+        )
+
+        with self.assertRaises(
+            ContactRequestConflictError
+        ):
+            create_contact_request_by_alias(
+                requester=self.child_b,
+                alias=self.child_a.alias,
+            )
+
+        self.assertEqual(
+            block.status,
+            ContactBlockStatus.ACTIVE,
+        )
+        self.assertFalse(
+            ContactRequest.objects.filter(
+                status=ContactRequestStatus.PENDING,
+            ).exists()
+        )
+
+    def test_request_alias_012_resolved_block_allows_recontact(self):
+        pair, _, relationship = (
+            self._create_approved_relationship_for_children()
+        )
+
+        relationship.status = (
+            ContactRelationshipStatus.REVOKED
+        )
+        relationship.revoked_by = self.primary_a
+        relationship.revoked_at = timezone.now()
+        relationship.save(
+            update_fields=[
+                "status",
+                "revoked_by",
+                "revoked_at",
+                "updated_at",
+            ]
+        )
+
+        block = ContactBlock.objects.create(
+            pair=pair,
+            origin_relationship=relationship,
+            blocker=self.child_a,
+            blocked=self.child_b,
+            reason=ContactBlockReason.NO_LONGER_WANT_CONTACT,
+        )
+
+        block.status = ContactBlockStatus.RESOLVED
+        block.resolved_by = self.primary_a
+        block.resolved_at = timezone.now()
+        block.save(
+            update_fields=[
+                "status",
+                "resolved_by",
+                "resolved_at",
+                "updated_at",
+            ]
+        )
+
+        contact_request = create_contact_request_by_alias(
+            requester=self.child_b,
+            alias=self.child_a.alias,
+        )
+
+        self.assertEqual(
+            contact_request.status,
+            ContactRequestStatus.PENDING,
+        )
+
+class CreateContactRequestByTokenTests(TestCase):
+    def setUp(self):
+        self.primary_a = User.objects.create_adult(
+            email="qr-primary-a@example.com",
+            alias="qr.primary.a",
+            password="SecurePassword123!",
+        )
+        self.primary_b = User.objects.create_adult(
+            email="qr-primary-b@example.com",
+            alias="qr.primary.b",
+            password="SecurePassword123!",
+        )
+
+        self.child_a = User.objects.create_child(
+            alias="qr.requester.a",
+        )
+        self.child_b = User.objects.create_child(
+            alias="qr.target.b",
+        )
+
+        self.family_a = Family.objects.create(
+            name="QR Family A",
+            created_by=self.primary_a,
+        )
+        self.family_b = Family.objects.create(
+            name="QR Family B",
+            created_by=self.primary_b,
+        )
+
+        FamilyMembership.objects.create(
+            family=self.family_a,
+            user=self.primary_a,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_a,
+            user=self.child_a,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_b,
+            user=self.primary_b,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_b,
+            user=self.child_b,
+        )
+
+        GuardianRelationship.objects.create(
+            family=self.family_a,
+            guardian=self.primary_a,
+            child=self.child_a,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary_a,
+        )
+        GuardianRelationship.objects.create(
+            family=self.family_b,
+            guardian=self.primary_b,
+            child=self.child_b,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary_b,
+        )
+
+    def test_request_qr_001_creates_request_and_consumes_token(self):
+        token, raw_token = generate_discovery_token(
+            child=self.child_b,
+        )
+
+        contact_request = create_contact_request_by_token(
+            requester=self.child_a,
+            raw_token=raw_token,
+        )
+
+        token.refresh_from_db()
+
+        self.assertEqual(
+            contact_request.status,
+            ContactRequestStatus.PENDING,
+        )
+        self.assertEqual(
+            contact_request.discovery_method,
+            DiscoveryMethod.QR,
+        )
+        self.assertEqual(
+            contact_request.discovery_token_id,
+            token.pk,
+        )
+
+        self.assertEqual(
+            token.status,
+            DiscoveryTokenStatus.USED,
+        )
+        self.assertEqual(
+            token.used_by_id,
+            self.child_a.pk,
+        )
+        self.assertIsNotNone(token.used_at)
+
+    def test_request_qr_002_creates_two_pending_approvals(self):
+        _, raw_token = generate_discovery_token(
+            child=self.child_b,
+        )
+
+        contact_request = create_contact_request_by_token(
+            requester=self.child_a,
+            raw_token=raw_token,
+        )
+
+        approvals = ContactApproval.objects.filter(
+            contact_request=contact_request,
+        )
+
+        self.assertEqual(approvals.count(), 2)
+        self.assertSetEqual(
+            set(
+                approvals.values_list(
+                    "child_id",
+                    flat=True,
+                )
+            ),
+            {
+                self.child_a.pk,
+                self.child_b.pk,
+            },
+        )
+
+    def test_request_qr_003_used_token_cannot_be_reused(self):
+        _, raw_token = generate_discovery_token(
+            child=self.child_b,
+        )
+
+        create_contact_request_by_token(
+            requester=self.child_a,
+            raw_token=raw_token,
+        )
+
+        with self.assertRaises(
+            DiscoveryTokenInvalidError
+        ):
+            create_contact_request_by_token(
+                requester=self.child_a,
+                raw_token=raw_token,
+            )
+
+        self.assertEqual(
+            ContactRequest.objects.count(),
+            1,
+        )
+
+    def test_request_qr_004_rejects_unknown_token(self):
+        with self.assertRaises(
+            DiscoveryTokenInvalidError
+        ):
+            create_contact_request_by_token(
+                requester=self.child_a,
+                raw_token="unknown-token",
+            )
+
+        self.assertFalse(
+            ContactRequest.objects.exists()
+        )
+
+    def test_request_qr_005_rejects_self_token(self):
+        _, raw_token = generate_discovery_token(
+            child=self.child_a,
+        )
+
+        with self.assertRaises(
+            ContactRequestEligibilityError
+        ):
+            create_contact_request_by_token(
+                requester=self.child_a,
+                raw_token=raw_token,
+            )
+
+        self.assertFalse(
+            ContactRequest.objects.exists()
+        )
+
+    def test_request_qr_006_requester_without_supervision_keeps_token_issued(
+        self,
+    ):
+        token, raw_token = generate_discovery_token(
+            child=self.child_b,
+        )
+
+        self.family_a.status = FamilyStatus.ARCHIVED
+        self.family_a.archived_by = self.primary_a
+        self.family_a.archived_at = timezone.now()
+        self.family_a.save(
+            update_fields=[
+                "status",
+                "archived_by",
+                "archived_at",
+                "updated_at",
+            ]
+        )
+
+        with self.assertRaises(
+            ContactRequestEligibilityError
+        ):
+            create_contact_request_by_token(
+                requester=self.child_a,
+                raw_token=raw_token,
+            )
+
+        token.refresh_from_db()
+
+        self.assertEqual(
+            token.status,
+            DiscoveryTokenStatus.ISSUED,
+        )
+        self.assertIsNone(token.used_by)
+        self.assertIsNone(token.used_at)
+
+    def test_request_qr_007_target_without_supervision_keeps_token_issued(
+        self,
+    ):
+        token, raw_token = generate_discovery_token(
+            child=self.child_b,
+        )
+
+        self.family_b.status = FamilyStatus.ARCHIVED
+        self.family_b.archived_by = self.primary_b
+        self.family_b.archived_at = timezone.now()
+        self.family_b.save(
+            update_fields=[
+                "status",
+                "archived_by",
+                "archived_at",
+                "updated_at",
+            ]
+        )
+
+        with self.assertRaises(
+            ContactRequestEligibilityError
+        ):
+            create_contact_request_by_token(
+                requester=self.child_a,
+                raw_token=raw_token,
+            )
+
+        token.refresh_from_db()
+
+        self.assertEqual(
+            token.status,
+            DiscoveryTokenStatus.ISSUED,
+        )
+
+    def test_request_qr_008_pending_conflict_does_not_consume_token(self):
+        create_contact_request_by_alias(
+            requester=self.child_a,
+            alias=self.child_b.alias,
+        )
+
+        token, raw_token = generate_discovery_token(
+            child=self.child_b,
+        )
+
+        with self.assertRaises(
+            ContactRequestConflictError
+        ):
+            create_contact_request_by_token(
+                requester=self.child_a,
+                raw_token=raw_token,
+            )
+
+        token.refresh_from_db()
+
+        self.assertEqual(
+            token.status,
+            DiscoveryTokenStatus.ISSUED,
+        )
+        self.assertIsNone(token.used_by)
+        self.assertIsNone(token.used_at)
+
+    def test_request_qr_009_expired_token_is_invalid(self):
+        token, raw_token = generate_discovery_token(
+            child=self.child_b,
+        )
+
+        token.expires_at = (
+            timezone.now() - timedelta(seconds=1)
+        )
+        token.save(
+            update_fields=["expires_at"],
+        )
+
+        with self.assertRaises(
+            DiscoveryTokenInvalidError
+        ):
+            create_contact_request_by_token(
+                requester=self.child_a,
+                raw_token=raw_token,
+            )
+
+        self.assertFalse(
+            ContactRequest.objects.exists()
+        )
+
+    def test_request_qr_010_revoked_token_is_invalid(self):
+        token, raw_token = generate_discovery_token(
+            child=self.child_b,
+        )
+
+        token.status = DiscoveryTokenStatus.REVOKED
+        token.revoked_at = timezone.now()
+        token.save(
+            update_fields=[
+                "status",
+                "revoked_at",
+            ]
+        )
+
+        with self.assertRaises(
+            DiscoveryTokenInvalidError
+        ):
+            create_contact_request_by_token(
+                requester=self.child_a,
+                raw_token=raw_token,
+            )
+
+        self.assertFalse(
+            ContactRequest.objects.exists()
         )
