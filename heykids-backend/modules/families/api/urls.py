@@ -1,0 +1,94 @@
+from django.urls import path
+
+from .views import (
+    ChildGuardianInvitationsView,
+    ChildGuardiansView,
+    FamilyArchiveView,
+    FamilyChildrenView,
+    FamilyDetailView,
+    FamilyLeaveView,
+    FamilyListCreateView,
+    GuardianInvitationAcceptView,
+    GuardianInvitationCancelView,
+    GuardianInvitationRejectView,
+    GuardianRevokeView,
+    ReceivedGuardianInvitationsView,
+    TransferPrimaryView,
+)
+
+app_name = "families"
+
+
+urlpatterns = [
+    path(
+        "",
+        FamilyListCreateView.as_view(),
+        name="family-list-create",
+    ),
+    path(
+        "<uuid:family_id>/",
+        FamilyDetailView.as_view(),
+        name="family-detail",
+    ),
+    path(
+        "<uuid:family_id>/archive/",
+        FamilyArchiveView.as_view(),
+        name="family-archive",
+    ),
+    path(
+        "<uuid:family_id>/leave/",
+        FamilyLeaveView.as_view(),
+        name="family-leave",
+    ),
+    path(
+        "<uuid:family_id>/children/",
+        FamilyChildrenView.as_view(),
+        name="family-children",
+    ),
+    path(
+        "<uuid:family_id>/children/<uuid:child_id>/guardians/",
+        ChildGuardiansView.as_view(),
+        name="child-guardians",
+    ),
+    path(
+        (
+            "<uuid:family_id>/children/<uuid:child_id>/"
+            "guardians/<uuid:relationship_id>/revoke/"
+        ),
+        GuardianRevokeView.as_view(),
+        name="guardian-revoke",
+    ),
+    path(
+        "<uuid:family_id>/children/<uuid:child_id>/transfer-primary/",
+        TransferPrimaryView.as_view(),
+        name="transfer-primary",
+    ),
+    path(
+        (
+            "<uuid:family_id>/children/<uuid:child_id>/"
+            "guardian-invitations/"
+        ),
+        ChildGuardianInvitationsView.as_view(),
+        name="child-guardian-invitations",
+    ),
+    path(
+        "guardian-invitations/",
+        ReceivedGuardianInvitationsView.as_view(),
+        name="received-guardian-invitations",
+    ),
+    path(
+        "guardian-invitations/<uuid:invitation_id>/accept/",
+        GuardianInvitationAcceptView.as_view(),
+        name="guardian-invitation-accept",
+    ),
+    path(
+        "guardian-invitations/<uuid:invitation_id>/reject/",
+        GuardianInvitationRejectView.as_view(),
+        name="guardian-invitation-reject",
+    ),
+    path(
+        "guardian-invitations/<uuid:invitation_id>/cancel/",
+        GuardianInvitationCancelView.as_view(),
+        name="guardian-invitation-cancel",
+    ),
+]

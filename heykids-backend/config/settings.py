@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "rest_framework_simplejwt.token_blacklist",
     "modules.accounts.apps.AccountsConfig",
+    "modules.families.apps.FamiliesConfig",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
