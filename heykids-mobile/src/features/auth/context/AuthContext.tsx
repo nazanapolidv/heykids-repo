@@ -1,9 +1,16 @@
-import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
 
-import { AUTH_TOKEN_KEY } from '@/shared/api/apiClient';
+import { tokenStore } from '@/shared/api/tokenStore';
 import { secureStorage } from '@/shared/storage/secureStorage';
 import type { ChildLoginPayload, ChildSession } from '../types';
 import { authService } from '../api/authService';
+
+// Contrato de sesión M1: el Access Token vive solo en memoria (`tokenStore`)
+// y el Refresh Token es lo único que se persiste en disco. Por ahora NO se
+// intenta recuperar sesión al abrir la app (aunque `/session/refresh/mobile/`
+// ya existe y está documentado) — pendiente de decidir la estrategia
+// (cuándo refrescar, qué hacer si falla) antes de wirearlo.
+const REFRESH_TOKEN_KEY = 'heykids_refresh_token';
 
 interface AuthContextValue {
   session: ChildSession | null;
@@ -16,51 +23,40 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<ChildSession | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-
-  // Al abrir la app, si ya hay un token guardado de una sesión previa,
-  // se intenta restaurarla para no pedir el PIN en cada apertura.
-  useEffect(() => {
-    let cancelled = false;
-
-    async function restoreSession() {
-      const token = await secureStorage.getItem(AUTH_TOKEN_KEY);
-      if (!token) {
-        if (!cancelled) setIsLoading(false);
-        return;
-      }
-
-      try {
-        const result = await authService.getSession();
-        if (!cancelled) setSession(result);
-      } catch {
-        await secureStorage.deleteItem(AUTH_TOKEN_KEY);
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    }
-
-    restoreSession();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const [isLoading, setIsLoading] = useState(false);
 
   const login = useCallback(async (payload: ChildLoginPayload) => {
     setIsLoading(true);
     try {
       const result = await authService.login(payload);
-      await secureStorage.setItem(AUTH_TOKEN_KEY, result.token);
-      setSession(result);
+      tokenStore.set(result.access);
+      await secureStorage.setItem(REFRESH_TOKEN_KEY, result.refresh);
+      setSession({
+        user: {
+          id: result.user.id,
+          alias: result.user.alias,
+          userType: result.user.user_type,
+        },
+      });
     } finally {
       setIsLoading(false);
     }
   }, []);
 
   const logout = useCallback(async () => {
-    await authService.logout();
-    await secureStorage.deleteItem(AUTH_TOKEN_KEY);
+    const refresh = await secureStorage.getItem(REFRESH_TOKEN_KEY);
+    if (refresh) {
+      // Best-effort: si falla (sin red, token ya vencido), igual limpiamos
+      // localmente — M1 §8.11 aclara que un refresh inválido/vencido no
+      // rompe el logout del lado del servidor tampoco.
+      try {
+        await authService.logout(refresh);
+      } catch {
+        // ignorado a propósito
+      }
+    }
+    tokenStore.set(null);
+    await secureStorage.deleteItem(REFRESH_TOKEN_KEY);
     setSession(null);
   }, []);
 

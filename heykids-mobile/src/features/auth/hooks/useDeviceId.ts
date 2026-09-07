@@ -3,10 +3,10 @@ import { useEffect, useState } from 'react';
 
 import { secureStorage } from '@/shared/storage/secureStorage';
 
-// Identificador estable del dispositivo (Manifiesto §16 / v1.docx §14:
-// login infantil = PIN + dispositivo asociado). Se genera una única vez por
-// instalación y se persiste — es lo que el backend usa para reconocer "este
-// es el dispositivo que el tutor asoció al menor".
+// Identificador estable del dispositivo. Se genera una única vez por
+// instalación y se persiste — pero es preparación para un futuro módulo
+// Devices, TODAVÍA no participa del login de `accounts` (M1 solo pide
+// alias + PIN). No enviar este valor al backend hasta que ese contrato exista.
 
 const DEVICE_ID_KEY = 'heykids_device_id';
 

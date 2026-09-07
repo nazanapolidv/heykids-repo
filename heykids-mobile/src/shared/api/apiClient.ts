@@ -2,13 +2,9 @@
 // deben pasar por acá para mantener un único punto de manejo de errores,
 // headers y token de sesión. Espejo de heykids-web/src/shared/api/apiClient.ts.
 
-import { secureStorage } from '@/shared/storage/secureStorage';
+import { tokenStore } from './tokenStore';
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:8000/api';
-
-// Clave de almacenamiento del token de sesión infantil. `features/auth`
-// escribe/borra este valor al hacer login/logout.
-export const AUTH_TOKEN_KEY = 'heykids_token';
 
 export class ApiError extends Error {
   status: number;
@@ -22,17 +18,13 @@ export class ApiError extends Error {
   }
 }
 
-async function getAuthToken(): Promise<string | null> {
-  const token = await secureStorage.getItem(AUTH_TOKEN_KEY);
-  return token ?? null;
-}
-
 interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const token = await getAuthToken();
+  // Access Token en memoria (contrato M1) — nunca se lee de disco acá.
+  const token = tokenStore.get();
 
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
@@ -50,7 +42,12 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const data = isJson ? await response.json() : undefined;
 
   if (!response.ok) {
-    throw new ApiError(response.status, data?.detail ?? response.statusText, data);
+    // El backend (DRF) no siempre usa "detail" — errores de login infantil,
+    // por ejemplo, vienen en "non_field_errors" (ver M1 §9.7: mismo mensaje
+    // genérico "Credenciales inválidas." para alias inexistente, PIN
+    // incorrecto o credencial bloqueada, a propósito, para no revelar cuál).
+    const message = data?.detail ?? data?.non_field_errors?.[0] ?? response.statusText;
+    throw new ApiError(response.status, message, data);
   }
 
   return data as T;

@@ -1,17 +1,33 @@
-import type { User, UserProfile } from '@/shared/types/user';
-
-// Login infantil: PIN + dispositivo asociado (Manifiesto §15, v1.docx §16).
-// Es el único mecanismo de auth que vive en Mobile por ahora — el login de
-// tutor (email + contraseña) queda fuera de este alcance (ver memoria
-// project-mobile-scope: Mobile = solo Hijo por el momento).
+// Login infantil: alias + PIN (contrato real de M1, `accounts`).
+// Es el mecanismo de auth implementado en Mobile hasta ahora — el login de
+// tutor (email + contraseña) todavía está pendiente en este cliente, no es
+// una exclusión permanente: Mobile ADULT sigue en el alcance del producto,
+// solo que Mobile CHILD se implementó primero (ver memoria project-mobile-scope).
 
 export interface ChildLoginPayload {
+  alias: string;
   pin: string;
-  deviceId: string;
 }
 
+// Shape exacto que devuelve `POST /v1/accounts/children/login/mobile/`.
+// `access` se guarda solo en memoria; `refresh` es lo único que persiste
+// (en SecureStore) — ver `tokenStore` y `AuthContext`.
+export interface ChildAuthResponse {
+  access: string;
+  refresh: string;
+  user: {
+    id: string;
+    alias: string;
+    user_type: 'CHILD';
+  };
+}
+
+// Estado de sesión que expone `AuthContext` a la UI — no incluye el token,
+// ese vive únicamente en `tokenStore` (memoria).
 export interface ChildSession {
-  user: User;
-  profile: UserProfile;
-  token: string;
+  user: {
+    id: string;
+    alias: string;
+    userType: 'CHILD';
+  };
 }

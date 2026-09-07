@@ -1,0 +1,62 @@
+@use '../../../../styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+  border-radius: $radius-md;
+  background: $color-bg-alt;
+  border: 1px solid $color-primary;
+  padding: $spacing-lg;
+  margin-bottom: $spacing-md;
+}
+
+.title {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-sm;
+  font-size: 13px;
+}
+
+.actions {
+  display: flex;
+  gap: $spacing-xs;
+  flex-shrink: 0;
+}
+
+.acceptButton {
+  border-radius: $radius-sm;
+  border: none;
+  background: $color-primary;
+  color: white;
+  padding: $spacing-xs $spacing-md;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+
+  &:hover {
+    filter: brightness(1.05);
+  }
+}
+
+.rejectButton {
+  border-radius: $radius-sm;
+  border: 1px solid $color-border;
+  background: transparent;
+  color: $color-text-muted;
+  padding: $spacing-xs $spacing-md;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+
+  &:hover {
+    color: #e74c3c;
+    border-color: #e74c3c;
+  }
+}
