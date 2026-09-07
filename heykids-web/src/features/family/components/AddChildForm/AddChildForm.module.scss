@@ -1,0 +1,69 @@
+@use '../../../../styles/variables' as *;
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+  border-radius: $radius-md;
+  background: $color-bg-alt;
+  border: 1px solid $color-border;
+  padding: $spacing-lg;
+}
+
+.title {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: $color-text;
+
+  input {
+    border-radius: $radius-sm;
+    border: 2px solid $color-bg;
+    padding: $spacing-xs $spacing-sm;
+    font-size: 13px;
+    font-weight: 600;
+    color: $color-text;
+
+    &:focus {
+      outline: none;
+      border-color: $color-primary;
+    }
+  }
+}
+
+.error {
+  color: #e74c3c;
+  font-weight: 600;
+}
+
+.formError {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e74c3c;
+}
+
+.submitButton {
+  align-self: flex-start;
+  border-radius: $radius-sm;
+  border: none;
+  background: $color-primary;
+  color: white;
+  padding: $spacing-xs $spacing-md;
+  font-size: 13px;
+  font-weight: 700;
+
+  &:hover {
+    filter: brightness(1.05);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+  }
+}

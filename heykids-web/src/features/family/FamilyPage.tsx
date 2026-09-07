@@ -1,44 +1,78 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PageHeader } from '../../shared/components/PageHeader';
-import { MOCK_CHILDREN_PROFILES } from '../../shared/mocks/family';
-import { MOCK_SECONDARY_TUTORS } from './mockData';
+import { useAuth } from '../auth/context/AuthContext';
+import { ApiError } from '../../shared/api/apiClient';
+import { familyService } from './api/familyService';
+import { AddChildForm } from './components/AddChildForm';
 import { ChildCard } from './components/ChildCard';
+import type { Child } from './types';
 import styles from './FamilyPage.module.scss';
 
-// Gestión administrativa de relaciones familiares: invitación de Tutores
-// Secundarios por hijo, revocación de relaciones.
-//
-// Usa datos mock (ver mockData.ts) porque familyService todavía no tiene
-// un endpoint real contra el cual pegar (ver memoria project-backend-state).
+// Alta de hijos sobre el contrato real de heykids-backend/modules/families
+// (M2, mergeado a main). No existe un endpoint "family actual del tutor": la
+// primera vez que un tutor entra sin ninguna Family, se le crea una
+// automáticamente y sin nombre visible (decisión del usuario, 2026-09-06) —
+// el tutor nunca ve ni elige un nombre de Family.
 
 export function FamilyPage() {
-  const [secondaryTutors, setSecondaryTutors] = useState(MOCK_SECONDARY_TUTORS);
+  const { session } = useAuth();
+  const [familyId, setFamilyId] = useState<string | null>(null);
+  const [children, setChildren] = useState<Child[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  function invite(childId: string, email: string) {
-    setSecondaryTutors((prev) => [...prev, { relationshipId: `rel-sec-${Date.now()}`, childId, email }]);
-  }
+  useEffect(() => {
+    if (!session) return;
 
-  function revoke(relationshipId: string) {
-    setSecondaryTutors((prev) => prev.filter((tutor) => tutor.relationshipId !== relationshipId));
+    let cancelled = false;
+
+    async function bootstrap() {
+      try {
+        const families = await familyService.listFamilies();
+        const family = families[0] ?? (await familyService.createFamily({ name: `Familia de ${session!.alias}` }));
+        if (cancelled) return;
+        setFamilyId(family.id);
+
+        const familyChildren = await familyService.listChildren(family.id);
+        if (cancelled) return;
+        setChildren(familyChildren);
+      } catch (error) {
+        if (cancelled) return;
+        setLoadError(error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.');
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    }
+
+    bootstrap();
+    return () => {
+      cancelled = true;
+    };
+  }, [session]);
+
+  function handleChildCreated(child: Child) {
+    setChildren((prev) => [...prev, child]);
   }
 
   return (
     <div>
-      <PageHeader title="Familia" subtitle="Gestioná a tus hijos y a los tutores secundarios que invitaste." />
-      <div className={styles.list}>
-        {MOCK_CHILDREN_PROFILES.map((child) => (
-          <ChildCard
-            key={child.userId}
-            childName={child.displayName}
-            alias={child.alias}
-            secondaryTutors={secondaryTutors
-              .filter((tutor) => tutor.childId === child.userId)
-              .map((tutor) => ({ relationshipId: tutor.relationshipId, email: tutor.email }))}
-            onInvite={(email) => invite(child.userId, email)}
-            onRevoke={revoke}
-          />
-        ))}
-      </div>
+      <PageHeader title="Familia" subtitle="Gestioná a tus hijos dentro de HeyKids!." />
+
+      {isLoading && <p>Cargando...</p>}
+      {loadError && <p className={styles.loadError}>{loadError}</p>}
+
+      {!isLoading && !loadError && (
+        <>
+          <div className={styles.list}>
+            {children.length === 0 && <p className={styles.empty}>Todavía no agregaste ningún hijo.</p>}
+            {children.map((child) => (
+              <ChildCard key={child.id} alias={child.alias} birthDate={child.birth_date} />
+            ))}
+          </div>
+
+          {familyId && <AddChildForm familyId={familyId} onChildCreated={handleChildCreated} />}
+        </>
+      )}
     </div>
   );
 }

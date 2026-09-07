@@ -4,4 +4,16 @@
   display: flex;
   flex-direction: column;
   gap: $spacing-md;
+  margin-bottom: $spacing-md;
+}
+
+.empty {
+  font-size: 13px;
+  color: $color-text-muted;
+}
+
+.loadError {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e74c3c;
 }

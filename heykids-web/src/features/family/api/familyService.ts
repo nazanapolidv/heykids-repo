@@ -1,17 +1,18 @@
 import { apiClient } from '../../../shared/api/apiClient';
-import type { GuardianRelationship } from '../../../shared/types/user';
+import type { Child, CreateChildPayload, CreateFamilyPayload, Family } from '../types';
+
+// Contrato real bajo /v1/families/ (módulo families, M2 — mergeado a main).
+// No existe un endpoint "family actual del tutor": FamilyPage resuelve la
+// Family activa listando y, si no hay ninguna, creando una la primera vez.
+const FAMILIES_BASE = '/v1/families';
 
 export const familyService = {
-  listRelationships: () => apiClient.get<GuardianRelationship[]>('/families/relationships'),
+  listFamilies: () => apiClient.get<Family[]>(`${FAMILIES_BASE}/`),
 
-  inviteSecondaryTutor: (childId: string, email: string) =>
-    apiClient.post<void>('/families/invite-tutor', { childId, email }),
+  createFamily: (payload: CreateFamilyPayload) => apiClient.post<Family>(`${FAMILIES_BASE}/`, payload),
 
-  revokeRelationship: (relationshipId: string) =>
-    apiClient.patch<GuardianRelationship>(`/families/relationships/${relationshipId}`, {
-      status: 'REVOKED',
-    }),
+  listChildren: (familyId: string) => apiClient.get<Child[]>(`${FAMILIES_BASE}/${familyId}/children/`),
 
-  createChildProfile: (displayName: string) =>
-    apiClient.post<GuardianRelationship>('/families/children', { displayName }),
+  createChild: (familyId: string, payload: CreateChildPayload) =>
+    apiClient.post<Child>(`${FAMILIES_BASE}/${familyId}/children/`, payload),
 };
