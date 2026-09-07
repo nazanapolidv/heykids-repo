@@ -7,20 +7,26 @@ import { AddChildForm } from './components/AddChildForm';
 import { ChildCard } from './components/ChildCard';
 import { ChildGuardians } from './components/ChildGuardians';
 import { ReceivedInvitations } from './components/ReceivedInvitations';
-import type { Child } from './types';
+import type { Child, Family } from './types';
 import styles from './FamilyPage.module.scss';
 
-// Alta de hijos sobre el contrato real de heykids-backend/modules/families
-// (M2, mergeado a main). No existe un endpoint "family actual del tutor": la
-// primera vez que un tutor entra sin ninguna Family, se le crea una
-// automáticamente y sin nombre visible (decisión del usuario, 2026-09-06) —
-// el tutor nunca ve ni elige un nombre de Family.
+// Alta de hijos y gestión de tutores sobre el contrato real de
+// heykids-backend/modules/families (M2, mergeado a main). No existe un
+// endpoint "family actual del tutor": la primera vez que un tutor entra sin
+// ninguna Family, se le crea una automáticamente y sin nombre visible
+// (decisión del usuario, 2026-09-06) — el tutor nunca ve ni elige un nombre
+// de Family. Un tutor puede terminar perteneciendo a más de una (la propia +
+// las que acepte por invitación) — en ese caso se ofrece un selector con
+// etiquetas genéricas ("Familia 1", "Familia 2"), sin exponer el nombre real
+// (decisión del usuario, 2026-09-07).
 
 export function FamilyPage() {
   const { session } = useAuth();
-  const [familyId, setFamilyId] = useState<string | null>(null);
+  const [families, setFamilies] = useState<Family[]>([]);
+  const [selectedFamilyId, setSelectedFamilyId] = useState<string | null>(null);
   const [children, setChildren] = useState<Child[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingChildren, setIsLoadingChildren] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -30,14 +36,13 @@ export function FamilyPage() {
 
     async function bootstrap() {
       try {
-        const families = await familyService.listFamilies();
-        const family = families[0] ?? (await familyService.createFamily({ name: `Familia de ${session!.alias}` }));
+        let familyList = await familyService.listFamilies();
+        if (familyList.length === 0) {
+          familyList = [await familyService.createFamily({ name: `Familia de ${session!.alias}` })];
+        }
         if (cancelled) return;
-        setFamilyId(family.id);
-
-        const familyChildren = await familyService.listChildren(family.id);
-        if (cancelled) return;
-        setChildren(familyChildren);
+        setFamilies(familyList);
+        setSelectedFamilyId(familyList[0].id);
       } catch (error) {
         if (cancelled) return;
         setLoadError(error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.');
@@ -51,6 +56,29 @@ export function FamilyPage() {
       cancelled = true;
     };
   }, [session]);
+
+  useEffect(() => {
+    if (!selectedFamilyId) return;
+
+    let cancelled = false;
+
+    async function loadChildren() {
+      setIsLoadingChildren(true);
+      try {
+        const familyChildren = await familyService.listChildren(selectedFamilyId!);
+        if (!cancelled) setChildren(familyChildren);
+      } catch (error) {
+        if (!cancelled) setLoadError(error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.');
+      } finally {
+        if (!cancelled) setIsLoadingChildren(false);
+      }
+    }
+
+    loadChildren();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedFamilyId]);
 
   function handleChildCreated(child: Child) {
     setChildren((prev) => [...prev, child]);
@@ -67,16 +95,33 @@ export function FamilyPage() {
 
       {!isLoading && !loadError && (
         <>
-          <div className={styles.list}>
-            {children.length === 0 && <p className={styles.empty}>Todavía no agregaste ningún hijo.</p>}
-            {children.map((child) => (
-              <ChildCard key={child.id} alias={child.alias} birthDate={child.birth_date}>
-                <ChildGuardians familyId={familyId!} childId={child.id} />
-              </ChildCard>
-            ))}
-          </div>
+          {families.length > 1 && (
+            <label className={styles.familySelector}>
+              <span>Viendo:</span>
+              <select value={selectedFamilyId ?? ''} onChange={(e) => setSelectedFamilyId(e.target.value)}>
+                {families.map((family, index) => (
+                  <option key={family.id} value={family.id}>
+                    Familia {index + 1}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
 
-          {familyId && <AddChildForm familyId={familyId} onChildCreated={handleChildCreated} />}
+          {isLoadingChildren && <p>Cargando hijos...</p>}
+
+          {!isLoadingChildren && (
+            <div className={styles.list}>
+              {children.length === 0 && <p className={styles.empty}>Todavía no agregaste ningún hijo.</p>}
+              {children.map((child) => (
+                <ChildCard key={child.id} alias={child.alias} birthDate={child.birth_date}>
+                  <ChildGuardians familyId={selectedFamilyId!} childId={child.id} />
+                </ChildCard>
+              ))}
+            </div>
+          )}
+
+          {selectedFamilyId && <AddChildForm familyId={selectedFamilyId} onChildCreated={handleChildCreated} />}
         </>
       )}
     </div>
