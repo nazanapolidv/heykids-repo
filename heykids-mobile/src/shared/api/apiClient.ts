@@ -42,7 +42,12 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const data = isJson ? await response.json() : undefined;
 
   if (!response.ok) {
-    throw new ApiError(response.status, data?.detail ?? response.statusText, data);
+    // El backend (DRF) no siempre usa "detail" — errores de login infantil,
+    // por ejemplo, vienen en "non_field_errors" (ver M1 §9.7: mismo mensaje
+    // genérico "Credenciales inválidas." para alias inexistente, PIN
+    // incorrecto o credencial bloqueada, a propósito, para no revelar cuál).
+    const message = data?.detail ?? data?.non_field_errors?.[0] ?? response.statusText;
+    throw new ApiError(response.status, message, data);
   }
 
   return data as T;

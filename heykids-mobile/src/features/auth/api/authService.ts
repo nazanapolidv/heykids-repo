@@ -6,7 +6,7 @@ export const authService = {
   login: (payload: ChildLoginPayload) =>
     apiClient.post<ChildAuthResponse>('/v1/accounts/children/login/mobile/', payload),
 
-  // No hay endpoint de logout confirmado en M1 todavía — por ahora el
-  // logout es puramente local (ver AuthContext): se descarta el Access de
-  // memoria y se borra el Refresh de SecureStore, sin llamar al backend.
+  // M1 §8.11: si el refresh ya está vencido/invalidado, el backend igual
+  // responde 204 — no hace falta manejar ese caso especialmente acá.
+  logout: (refresh: string) => apiClient.post<void>('/v1/accounts/session/logout/mobile/', { refresh }),
 };

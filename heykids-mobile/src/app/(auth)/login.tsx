@@ -26,17 +26,26 @@ export default function LoginScreen() {
   const textMuted = useThemeColor({}, 'textMuted');
 
   useEffect(() => {
-    if (pin.length !== PIN_LENGTH || alias.trim().length === 0 || isSubmitting) return;
+    // `session` en las dependencias es lo que corta el loop: sin este check,
+    // una vez logueado `isSubmitting` vuelve a `false` en el `finally` de
+    // abajo, pin/alias siguen completos, y el efecto se re-dispara — se
+    // detectó re-enviando el login cientos de veces antes de que el
+    // <Redirect> llegara a desmontar la pantalla.
+    if (session || pin.length !== PIN_LENGTH || alias.trim().length === 0 || isSubmitting) return;
 
     setError(null);
     setIsSubmitting(true);
     login({ alias: alias.trim(), pin })
       .catch((err) => {
-        setError(err instanceof ApiError ? 'Alias o PIN incorrecto. Probá de nuevo.' : 'No pudimos conectar. Probá de nuevo.');
+        // El backend responde el mismo mensaje genérico ("Credenciales
+        // inválidas.") ante alias inexistente, PIN incorrecto o cuenta
+        // bloqueada — a propósito, para no revelar cuál (M1 §9.7). Se
+        // muestra tal cual viene, no se reinterpreta.
+        setError(err instanceof ApiError ? err.message : 'No pudimos conectar. Probá de nuevo.');
         setPin('');
       })
       .finally(() => setIsSubmitting(false));
-  }, [pin, alias, isSubmitting, login]);
+  }, [pin, alias, isSubmitting, login, session]);
 
   if (isLoading) {
     return (
