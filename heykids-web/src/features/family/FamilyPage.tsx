@@ -5,6 +5,8 @@ import { ApiError } from '../../shared/api/apiClient';
 import { familyService } from './api/familyService';
 import { AddChildForm } from './components/AddChildForm';
 import { ChildCard } from './components/ChildCard';
+import { ChildGuardians } from './components/ChildGuardians';
+import { ReceivedInvitations } from './components/ReceivedInvitations';
 import type { Child } from './types';
 import styles from './FamilyPage.module.scss';
 
@@ -58,6 +60,8 @@ export function FamilyPage() {
     <div>
       <PageHeader title="Familia" subtitle="Gestioná a tus hijos dentro de HeyKids!." />
 
+      <ReceivedInvitations />
+
       {isLoading && <p>Cargando...</p>}
       {loadError && <p className={styles.loadError}>{loadError}</p>}
 
@@ -66,7 +70,9 @@ export function FamilyPage() {
           <div className={styles.list}>
             {children.length === 0 && <p className={styles.empty}>Todavía no agregaste ningún hijo.</p>}
             {children.map((child) => (
-              <ChildCard key={child.id} alias={child.alias} birthDate={child.birth_date} />
+              <ChildCard key={child.id} alias={child.alias} birthDate={child.birth_date}>
+                <ChildGuardians familyId={familyId!} childId={child.id} />
+              </ChildCard>
             ))}
           </div>
 

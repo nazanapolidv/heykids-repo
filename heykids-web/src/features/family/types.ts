@@ -30,3 +30,38 @@ export interface CreateChildPayload {
   birth_date: string;
   pin: string;
 }
+
+export type GuardianRole = 'PRIMARY' | 'SECONDARY';
+
+export type GuardianRelationshipStatus = 'ACTIVE' | 'REVOKED';
+
+export type GuardianInvitationStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
+
+export interface GuardianIdentity {
+  id: string;
+  alias: string;
+}
+
+export interface GuardianRelationship {
+  id: string;
+  guardian: GuardianIdentity;
+  role: GuardianRole;
+  status: GuardianRelationshipStatus;
+  created_at: string;
+}
+
+export interface GuardianInvitation {
+  id: string;
+  family: { id: string; name: string };
+  child: { id: string; alias: string };
+  invited_by: GuardianIdentity;
+  invitee: GuardianIdentity;
+  status: GuardianInvitationStatus;
+  created_at: string;
+  expires_at: string;
+  resolved_at: string | null;
+}
+
+export interface InviteGuardianPayload {
+  invitee_email: string;
+}

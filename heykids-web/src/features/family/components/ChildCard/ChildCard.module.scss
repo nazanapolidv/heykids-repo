@@ -2,12 +2,18 @@
 
 .card {
   display: flex;
-  align-items: baseline;
-  gap: $spacing-sm;
+  flex-direction: column;
+  gap: $spacing-md;
   border-radius: $radius-md;
   background: $color-bg-alt;
   border: 1px solid $color-border;
   padding: $spacing-lg;
+}
+
+.header {
+  display: flex;
+  align-items: baseline;
+  gap: $spacing-sm;
 }
 
 .alias {
