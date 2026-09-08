@@ -28,6 +28,7 @@ from modules.contacts.services import (
     cancel_contact_request,
     revoke_contact_relationship,
     block_contact,
+    resolve_contact_block,
 )
 from modules.contacts.exceptions import (
     ContactDecisionConflictError,
@@ -37,6 +38,7 @@ from modules.contacts.exceptions import (
     ContactDecisionConflictError,
     ContactRevocationConflictError,
     ContactBlockConflictError,
+    ContactBlockResolutionConflictError,
 )
 from modules.families.models import (
     Family,
@@ -1827,3 +1829,260 @@ class ContactBlockConcurrencyTests(TransactionTestCase):
                 relationship_id=self.relationship.pk,
                 reason=ContactBlockReason.OTHER,
             )
+
+
+class ContactBlockResolutionConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        # Reutilizamos el fixture de revocación: dos familias,
+        # dos PRIMARY, dos CHILD y una relación aprobada.
+        ContactRevocationConcurrencyTests.setUp(self)
+
+        self.block = block_contact(
+            blocker=self.child_a,
+            relationship_id=self.relationship.pk,
+            reason=ContactBlockReason.UNCOMFORTABLE,
+        )
+
+    def _resolve_worker(self, *, guardian_id, barrier):
+        close_old_connections()
+
+        try:
+            guardian = User.objects.get(pk=guardian_id)
+            barrier.wait(timeout=10)
+
+            try:
+                block = resolve_contact_block(
+                    guardian=guardian,
+                    block_id=self.block.pk,
+                )
+            except ContactBlockResolutionConflictError:
+                return "conflict", guardian_id, None
+
+            return (
+                "completed",
+                guardian_id,
+                block.resolved_at,
+            )
+        finally:
+            close_old_connections()
+
+    def test_resolve_concurrency_001_same_block_resolves_once(self):
+        barrier = Barrier(2)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_a = executor.submit(
+                self._resolve_worker,
+                guardian_id=self.primary_a.pk,
+                barrier=barrier,
+            )
+            future_b = executor.submit(
+                self._resolve_worker,
+                guardian_id=self.primary_a.pk,
+                barrier=barrier,
+            )
+
+            results = [
+                future_a.result(timeout=20),
+                future_b.result(timeout=20),
+            ]
+
+        self.assertCountEqual(
+            [result[0] for result in results],
+            ["completed", "conflict"],
+        )
+
+        winner = next(
+            result
+            for result in results
+            if result[0] == "completed"
+        )
+
+        self.block.refresh_from_db()
+        self.relationship.refresh_from_db()
+        self.contact_request.refresh_from_db()
+
+        self.assertEqual(
+            self.block.status,
+            ContactBlockStatus.RESOLVED,
+        )
+        self.assertEqual(
+            self.block.resolved_by_id,
+            winner[1],
+        )
+        self.assertEqual(
+            self.block.resolved_at,
+            winner[2],
+        )
+        self.assertIsNotNone(self.block.resolved_at)
+
+        # La resolución conserva el registro y su motivo.
+        self.assertEqual(
+            ContactBlock.objects.filter(
+                pair=self.relationship.pair,
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            self.block.reason,
+            ContactBlockReason.UNCOMFORTABLE,
+        )
+        self.assertEqual(
+            self.block.origin_relationship_id,
+            self.relationship.pk,
+        )
+
+        # No modifica la relación ni la solicitud aprobada.
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.ACTIVE,
+        )
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.APPROVED,
+        )
+
+        # Un intento posterior tampoco puede sobrescribir
+        # los metadatos de la transición ganadora.
+        with self.assertRaises(
+            ContactBlockResolutionConflictError
+        ):
+            resolve_contact_block(
+                guardian=self.primary_a,
+                block_id=self.block.pk,
+            )
+
+        self.block.refresh_from_db()
+
+        self.assertEqual(
+            self.block.resolved_by_id,
+            winner[1],
+        )
+        self.assertEqual(
+            self.block.resolved_at,
+            winner[2],
+        )
+
+    def test_resolve_concurrency_002_resolve_vs_new_block(self):
+        barrier = Barrier(2)
+
+        original_block_id = self.block.pk
+        original_reason = self.block.reason
+        original_created_at = self.block.created_at
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_resolve = executor.submit(
+                self._resolve_worker,
+                guardian_id=self.primary_a.pk,
+                barrier=barrier,
+            )
+            future_block = executor.submit(
+                ContactBlockConcurrencyTests._block_worker,
+                self,
+                blocker_id=self.child_a.pk,
+                reason=ContactBlockReason.NO_LONGER_WANT_CONTACT,
+                barrier=barrier,
+            )
+
+            resolve_result = future_resolve.result(timeout=20)
+            block_result = future_block.result(timeout=20)
+
+        self.block.refresh_from_db()
+        self.relationship.refresh_from_db()
+        self.contact_request.refresh_from_db()
+
+        # La resolución debe completarse en ambos órdenes.
+        self.assertEqual(resolve_result[0], "completed")
+        self.assertEqual(
+            self.block.status,
+            ContactBlockStatus.RESOLVED,
+        )
+        self.assertEqual(
+            self.block.resolved_by_id,
+            self.primary_a.pk,
+        )
+        self.assertEqual(
+            self.block.resolved_at,
+            resolve_result[2],
+        )
+
+        # El bloqueo original conserva su identidad e historial.
+        self.assertEqual(self.block.pk, original_block_id)
+        self.assertEqual(self.block.reason, original_reason)
+        self.assertEqual(
+            self.block.created_at,
+            original_created_at,
+        )
+        self.assertEqual(
+            self.block.origin_relationship_id,
+            self.relationship.pk,
+        )
+
+        active_blocks = ContactBlock.objects.filter(
+            pair=self.relationship.pair,
+            blocker=self.child_a,
+            blocked=self.child_b,
+            status=ContactBlockStatus.ACTIVE,
+        )
+
+        if block_result[0] == "completed":
+            # La resolución ganó primero: el CHILD pudo crear
+            # un nuevo bloqueo, sin reutilizar el registro anterior.
+            self.assertEqual(active_blocks.count(), 1)
+
+            new_block = active_blocks.get()
+
+            self.assertNotEqual(new_block.pk, original_block_id)
+            self.assertEqual(new_block.pk, block_result[2])
+            self.assertEqual(
+                new_block.reason,
+                ContactBlockReason.NO_LONGER_WANT_CONTACT,
+            )
+            self.assertEqual(
+                new_block.origin_relationship_id,
+                self.relationship.pk,
+            )
+            self.assertIsNone(new_block.resolved_by_id)
+            self.assertIsNone(new_block.resolved_at)
+
+            self.assertEqual(
+                ContactBlock.objects.filter(
+                    pair=self.relationship.pair,
+                ).count(),
+                2,
+            )
+
+        else:
+            # El intento de bloqueo ganó el acceso al par
+            # mientras el bloqueo anterior seguía ACTIVE.
+            # Debe recibir conflicto y no crear otro registro.
+            self.assertEqual(block_result[0], "conflict")
+            self.assertFalse(active_blocks.exists())
+
+            self.assertEqual(
+                ContactBlock.objects.filter(
+                    pair=self.relationship.pair,
+                ).count(),
+                1,
+            )
+
+        # Nunca puede haber dos bloqueos activos en la
+        # misma dirección, independientemente del orden.
+        self.assertLessEqual(active_blocks.count(), 1)
+
+        # Resolver o volver a bloquear no altera la relación
+        # ni la solicitud y sus aprobaciones.
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.ACTIVE,
+        )
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.APPROVED,
+        )
+        self.assertEqual(
+            ContactApproval.objects.filter(
+                contact_request=self.contact_request,
+                decision=ContactApprovalDecision.APPROVED,
+            ).count(),
+            2,
+        )

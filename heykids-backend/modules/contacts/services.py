@@ -5,7 +5,6 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
@@ -31,11 +30,15 @@ from modules.contacts.exceptions import (
     ContactBlockEligibilityError,
     ContactBlockNotFoundError,
     ContactBlockReasonInvalidError,
+    ContactBlockResolutionNotFoundError,
+    ContactBlockResolutionEligibilityError,
+    ContactBlockResolutionConflictError,
 )
 from modules.contacts.models import (
     ContactApproval,
     ContactApprovalDecision,
     ContactBlock,
+    ContactBlockReason,
     ContactBlockStatus,
     ContactDiscoveryToken,
     ContactPair,
@@ -45,11 +48,6 @@ from modules.contacts.models import (
     ContactRequestStatus,
     DiscoveryMethod,
     DiscoveryTokenStatus,
-    ContactBlock,
-    ContactBlockReason,
-    ContactBlockStatus,
-    ContactRelationship,
-    ContactRelationshipStatus,
 )
 from modules.contacts.selectors import (
     get_discoverable_child_by_alias,
@@ -211,6 +209,60 @@ def _guardian_can_decide_for_child(
             guardian_id=guardian.pk,
             child_id=child.pk,
             role=GuardianRole.PRIMARY,
+            status=GuardianRelationshipStatus.ACTIVE,
+            family__status=FamilyStatus.ACTIVE,
+        )
+        .annotate(
+            guardian_membership_active=Exists(
+                guardian_membership
+            ),
+            child_membership_active=Exists(
+                child_membership
+            ),
+        )
+        .filter(
+            guardian_membership_active=True,
+            child_membership_active=True,
+        )
+        .exists()
+    )
+
+def _guardian_has_child_scope(
+    *,
+    guardian: User,
+    child: User,
+) -> bool:
+    """
+    Verifica que el adulto conserve una relación de supervisión
+    vigente con el CHILD, sin exigir que sea PRIMARY.
+
+    Permite consultar el alcance histórico de un CHILD inactivo;
+    no concede por sí mismo permisos para realizar acciones.
+    """
+
+    if (
+        guardian.user_type != UserType.ADULT
+        or not guardian.is_active
+        or child.user_type != UserType.CHILD
+    ):
+        return False
+
+    guardian_membership = FamilyMembership.objects.filter(
+        family_id=OuterRef("family_id"),
+        user_id=guardian.pk,
+        status=MembershipStatus.ACTIVE,
+    )
+
+    child_membership = FamilyMembership.objects.filter(
+        family_id=OuterRef("family_id"),
+        user_id=child.pk,
+        status=MembershipStatus.ACTIVE,
+    )
+
+    return (
+        GuardianRelationship.objects.filter(
+            guardian_id=guardian.pk,
+            child_id=child.pk,
             status=GuardianRelationshipStatus.ACTIVE,
             family__status=FamilyStatus.ACTIVE,
         )
@@ -1144,5 +1196,123 @@ def block_contact(
 
         block.full_clean()
         block.save()
+
+        return block
+
+def resolve_contact_block(
+    *,
+    guardian: User,
+    block_id,
+) -> ContactBlock:
+    """
+    Resuelve un bloqueo ACTIVE mediante el PRIMARY vigente
+    del CHILD que lo inició.
+
+    No modifica la relación de contacto, su solicitud de origen
+    ni otros bloqueos. Permite resolver bloqueos históricos
+    aunque la relación de contacto esté REVOKED.
+
+    Locking:
+        ContactPair -> ContactBlock
+    """
+
+    if (
+        not isinstance(guardian, User)
+        or guardian.pk is None
+    ):
+        raise ContactBlockResolutionEligibilityError()
+
+    try:
+        block_uuid = UUID(str(block_id))
+    except (TypeError, ValueError, AttributeError):
+        raise ContactBlockResolutionNotFoundError() from None
+
+    # Lectura inicial únicamente para localizar el par.
+    reference = (
+        ContactBlock.objects
+        .filter(pk=block_uuid)
+        .values("pair_id")
+        .first()
+    )
+
+    if reference is None:
+        raise ContactBlockResolutionNotFoundError()
+
+    with transaction.atomic():
+        try:
+            locked_pair = (
+                ContactPair.objects
+                .select_for_update()
+                .get(pk=reference["pair_id"])
+            )
+        except ContactPair.DoesNotExist:
+            raise ContactBlockResolutionNotFoundError() from None
+
+        try:
+            block = (
+                ContactBlock.objects
+                .select_for_update()
+                .select_related(
+                    "blocker",
+                    "origin_relationship",
+                )
+                .get(
+                    pk=block_uuid,
+                    pair=locked_pair,
+                )
+            )
+        except ContactBlock.DoesNotExist:
+            raise ContactBlockResolutionNotFoundError() from None
+
+        # Releemos el adulto para no confiar en el estado de
+        # una instancia recibida desde fuera del service.
+        current_guardian = (
+            User.objects.filter(
+                pk=guardian.pk,
+                user_type=UserType.ADULT,
+                is_active=True,
+            )
+            .first()
+        )
+
+        if current_guardian is None:
+            raise ContactBlockResolutionEligibilityError()
+
+        blocker = block.blocker
+
+        # El alcance se determina exclusivamente por el lado
+        # que inició el bloqueo, nunca por el destinatario.
+        if not _guardian_has_child_scope(
+            guardian=current_guardian,
+            child=blocker,
+        ):
+            raise ContactBlockResolutionNotFoundError()
+
+        if not _guardian_can_decide_for_child(
+            guardian=current_guardian,
+            child=blocker,
+        ):
+            raise ContactBlockResolutionEligibilityError()
+
+        # La autorización se comprueba antes de revelar
+        # el estado terminal del bloqueo.
+        if block.status != ContactBlockStatus.ACTIVE:
+            raise ContactBlockResolutionConflictError()
+
+        now = timezone.now()
+
+        block.status = ContactBlockStatus.RESOLVED
+        block.resolved_by = current_guardian
+        block.resolved_at = now
+
+        block.full_clean()
+        block.save(
+            update_fields=[
+                "status",
+                "resolved_by",
+                "resolved_at",
+                "updated_at",
+            ]
+        )
 
         return block

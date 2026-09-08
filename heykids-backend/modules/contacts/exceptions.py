@@ -122,3 +122,20 @@ class ContactBlockConflictError(ContactDomainError):
     La relación no está ACTIVE o ya existe un bloqueo activo
     en la misma dirección.
     """
+
+class ContactBlockResolutionNotFoundError(ContactDomainError):
+    """
+    El bloqueo no existe o está fuera del alcance del actor.
+    """
+
+
+class ContactBlockResolutionEligibilityError(ContactDomainError):
+    """
+    El actor no está habilitado para resolver el bloqueo.
+    """
+
+
+class ContactBlockResolutionConflictError(ContactDomainError):
+    """
+    El bloqueo ya no está ACTIVE y no puede volver a resolverse.
+    """
