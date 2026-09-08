@@ -1,5 +1,6 @@
 import hashlib
 import secrets
+from uuid import UUID
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
@@ -20,6 +21,9 @@ from modules.contacts.exceptions import (
     ContactDecisionConflictError,
     ContactDecisionEligibilityError,
     ContactDecisionInvalidError,
+    ContactCancellationConflictError,
+    ContactCancellationEligibilityError,
+    ContactRequestNotFoundError,
 )
 from modules.contacts.models import (
     ContactApproval,
@@ -789,5 +793,101 @@ def decide_contact_request(
         )
         relationship.full_clean()
         relationship.save()
+
+        return contact_request
+
+def cancel_contact_request(
+    *,
+    requester: User,
+    request_id,
+) -> ContactRequest:
+    """
+    Cancela una solicitud PENDING iniciada por el propio CHILD.
+
+    No exige supervisión vigente: cancelar es una operación de salida
+    segura y no habilita nuevas comunicaciones.
+
+    Locking:
+        ContactPair -> ContactRequest
+
+    Las approvals permanecen como historial. Un token QR utilizado
+    no se restaura ni vuelve a estar disponible.
+    """
+
+    # No confiar en el estado de una instancia User posiblemente vieja.
+    if (
+        not isinstance(requester, User)
+        or requester.pk is None
+        or not User.objects.filter(
+            pk=requester.pk,
+            user_type=UserType.CHILD,
+            is_active=True,
+        ).exists()
+    ):
+        raise ContactCancellationEligibilityError()
+
+    try:
+        request_uuid = UUID(str(request_id))
+    except (TypeError, ValueError, AttributeError):
+        raise ContactRequestNotFoundError() from None
+
+    # Lectura sin lock para obtener el ancla de serialización.
+    # El filtro por requester evita revelar solicitudes ajenas.
+    reference = (
+        ContactRequest.objects
+        .filter(
+            pk=request_uuid,
+            requester_id=requester.pk,
+        )
+        .values("pair_id")
+        .first()
+    )
+
+    if reference is None:
+        raise ContactRequestNotFoundError()
+
+    with transaction.atomic():
+        try:
+            ContactPair.objects.select_for_update().get(
+                pk=reference["pair_id"],
+            )
+        except ContactPair.DoesNotExist:
+            raise ContactRequestNotFoundError() from None
+
+        # Releer bajo lock: el estado pudo cambiar desde la referencia.
+        try:
+            contact_request = (
+                ContactRequest.objects
+                .select_for_update()
+                .get(
+                    pk=request_uuid,
+                    pair_id=reference["pair_id"],
+                    requester_id=requester.pk,
+                )
+            )
+        except ContactRequest.DoesNotExist:
+            raise ContactRequestNotFoundError() from None
+
+        if (
+            contact_request.status
+            != ContactRequestStatus.PENDING
+        ):
+            raise ContactCancellationConflictError()
+
+        now = timezone.now()
+
+        contact_request.status = ContactRequestStatus.CANCELLED
+        contact_request.resolved_by_id = requester.pk
+        contact_request.resolved_at = now
+
+        contact_request.full_clean()
+        contact_request.save(
+            update_fields=[
+                "status",
+                "resolved_by",
+                "resolved_at",
+                "updated_at",
+            ]
+        )
 
         return contact_request

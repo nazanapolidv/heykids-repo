@@ -64,3 +64,20 @@ class ContactDecisionConflictError(ContactDomainError):
     La aprobación o la solicitud ya se encuentra en un estado terminal
     incompatible con una nueva decisión.
     """
+
+class ContactRequestNotFoundError(ContactDomainError):
+    """
+    La solicitud no existe o no pertenece al actor que intenta acceder.
+    """
+
+
+class ContactCancellationEligibilityError(ContactDomainError):
+    """
+    El actor no es un CHILD activo habilitado para cancelar.
+    """
+
+
+class ContactCancellationConflictError(ContactDomainError):
+    """
+    La solicitud ya no está PENDING y no puede cancelarse.
+    """

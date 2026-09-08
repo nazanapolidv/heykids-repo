@@ -22,11 +22,14 @@ from modules.contacts.services import (
     generate_discovery_token,
     get_or_create_contact_pair,
     decide_contact_request,
+    cancel_contact_request,
 )
 from modules.contacts.exceptions import (
     ContactDecisionConflictError,
     ContactRequestConflictError,
     DiscoveryTokenInvalidError,
+    ContactCancellationConflictError,
+    ContactDecisionConflictError,
 )
 from modules.families.models import (
     Family,
@@ -1008,3 +1011,300 @@ class ContactApprovalConcurrencyTests(TransactionTestCase):
                 pair=self.contact_request.pair,
             ).exists()
         )
+
+
+class ContactCancellationConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        self.primary_a = User.objects.create_adult(
+            email="cancel-race-a@example.com",
+            alias="cancel.race.primary.a",
+            password="SecurePassword123!",
+        )
+        self.primary_b = User.objects.create_adult(
+            email="cancel-race-b@example.com",
+            alias="cancel.race.primary.b",
+            password="SecurePassword123!",
+        )
+
+        self.child_a = User.objects.create_child(
+            alias="cancel.race.child.a",
+        )
+        self.child_b = User.objects.create_child(
+            alias="cancel.race.child.b",
+        )
+
+        self.family_a = Family.objects.create(
+            name="Cancel Race Family A",
+            created_by=self.primary_a,
+        )
+        self.family_b = Family.objects.create(
+            name="Cancel Race Family B",
+            created_by=self.primary_b,
+        )
+
+        for family, guardian, child in (
+            (self.family_a, self.primary_a, self.child_a),
+            (self.family_b, self.primary_b, self.child_b),
+        ):
+            FamilyMembership.objects.create(
+                family=family,
+                user=guardian,
+            )
+            FamilyMembership.objects.create(
+                family=family,
+                user=child,
+            )
+            GuardianRelationship.objects.create(
+                family=family,
+                guardian=guardian,
+                child=child,
+                role=GuardianRole.PRIMARY,
+                created_by=guardian,
+            )
+
+        self.contact_request = create_contact_request_by_alias(
+            requester=self.child_a,
+            alias=self.child_b.alias,
+        )
+
+        self.approval_a = ContactApproval.objects.get(
+            contact_request=self.contact_request,
+            child=self.child_a,
+        )
+        self.approval_b = ContactApproval.objects.get(
+            contact_request=self.contact_request,
+            child=self.child_b,
+        )
+
+    def _transition_worker(
+        self,
+        *,
+        operation,
+        actor_id,
+        barrier,
+        approval_id=None,
+        decision=None,
+    ):
+        close_old_connections()
+
+        try:
+            actor = User.objects.get(pk=actor_id)
+            barrier.wait(timeout=10)
+
+            try:
+                if operation == "cancel":
+                    cancel_contact_request(
+                        requester=actor,
+                        request_id=self.contact_request.pk,
+                    )
+                else:
+                    decide_contact_request(
+                        guardian=actor,
+                        approval_id=approval_id,
+                        decision=decision,
+                    )
+            except (
+                ContactCancellationConflictError,
+                ContactDecisionConflictError,
+            ):
+                return operation, "conflict"
+
+            return operation, "completed"
+        finally:
+            close_old_connections()
+
+    def _run_race(self, *, approval_id, decision, guardian_id):
+        barrier = Barrier(2)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_cancel = executor.submit(
+                self._transition_worker,
+                operation="cancel",
+                actor_id=self.child_a.pk,
+                barrier=barrier,
+            )
+            future_decision = executor.submit(
+                self._transition_worker,
+                operation="decision",
+                actor_id=guardian_id,
+                approval_id=approval_id,
+                decision=decision,
+                barrier=barrier,
+            )
+
+            return (
+                future_cancel.result(timeout=20),
+                future_decision.result(timeout=20),
+            )
+
+    def test_cancel_concurrency_001_cancel_vs_first_approval(self):
+        results = self._run_race(
+            approval_id=self.approval_a.pk,
+            decision=ContactApprovalDecision.APPROVED,
+            guardian_id=self.primary_a.pk,
+        )
+
+        self.contact_request.refresh_from_db()
+        self.approval_a.refresh_from_db()
+        self.approval_b.refresh_from_db()
+
+        # La primera aprobación no puede finalizar la request.
+        # Por eso la cancelación debe terminar ganando.
+        self.assertIn(
+            ("cancel", "completed"),
+            results,
+        )
+        self.assertIn(
+            results[1],
+            {
+                ("decision", "completed"),
+                ("decision", "conflict"),
+            },
+        )
+
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.CANCELLED,
+        )
+        self.assertEqual(
+            self.contact_request.resolved_by_id,
+            self.child_a.pk,
+        )
+        self.assertEqual(
+            self.approval_b.decision,
+            ContactApprovalDecision.PENDING,
+        )
+        self.assertFalse(
+            ContactRelationship.objects.exists()
+        )
+
+        if results[1] == ("decision", "completed"):
+            self.assertEqual(
+                self.approval_a.decision,
+                ContactApprovalDecision.APPROVED,
+            )
+        else:
+            self.assertEqual(
+                self.approval_a.decision,
+                ContactApprovalDecision.PENDING,
+            )
+
+    def test_cancel_concurrency_002_cancel_vs_final_approval(self):
+        # A ya aprobó. La aprobación de B sería la transición final.
+        decide_contact_request(
+            guardian=self.primary_a,
+            approval_id=self.approval_a.pk,
+            decision=ContactApprovalDecision.APPROVED,
+        )
+
+        results = self._run_race(
+            approval_id=self.approval_b.pk,
+            decision=ContactApprovalDecision.APPROVED,
+            guardian_id=self.primary_b.pk,
+        )
+
+        self.contact_request.refresh_from_db()
+        self.approval_a.refresh_from_db()
+        self.approval_b.refresh_from_db()
+
+        self.assertCountEqual(
+            [result[1] for result in results],
+            ["completed", "conflict"],
+        )
+
+        self.assertEqual(
+            self.approval_a.decision,
+            ContactApprovalDecision.APPROVED,
+        )
+
+        if results[0] == ("cancel", "completed"):
+            # Ganó la cancelación: la aprobación final no puede
+            # crear una relación después de CANCELLED.
+            self.assertEqual(
+                self.contact_request.status,
+                ContactRequestStatus.CANCELLED,
+            )
+            self.assertEqual(
+                self.contact_request.resolved_by_id,
+                self.child_a.pk,
+            )
+            self.assertEqual(
+                self.approval_b.decision,
+                ContactApprovalDecision.PENDING,
+            )
+            self.assertFalse(
+                ContactRelationship.objects.exists()
+            )
+        else:
+            # Ganó la aprobación final: la cancelación posterior
+            # debe fallar porque la request ya es terminal.
+            self.assertEqual(
+                self.contact_request.status,
+                ContactRequestStatus.APPROVED,
+            )
+            self.assertEqual(
+                self.approval_b.decision,
+                ContactApprovalDecision.APPROVED,
+            )
+
+            relationships = ContactRelationship.objects.filter(
+                pair=self.contact_request.pair,
+                status=ContactRelationshipStatus.ACTIVE,
+            )
+
+            self.assertEqual(relationships.count(), 1)
+            self.assertEqual(
+                relationships.get().source_request_id,
+                self.contact_request.pk,
+            )
+
+    def test_cancel_concurrency_003_cancel_vs_reject(self):
+        results = self._run_race(
+            approval_id=self.approval_b.pk,
+            decision=ContactApprovalDecision.REJECTED,
+            guardian_id=self.primary_b.pk,
+        )
+
+        self.contact_request.refresh_from_db()
+        self.approval_a.refresh_from_db()
+        self.approval_b.refresh_from_db()
+
+        self.assertCountEqual(
+            [result[1] for result in results],
+            ["completed", "conflict"],
+        )
+
+        self.assertEqual(
+            self.approval_a.decision,
+            ContactApprovalDecision.PENDING,
+        )
+        self.assertFalse(
+            ContactRelationship.objects.exists()
+        )
+
+        if results[0] == ("cancel", "completed"):
+            self.assertEqual(
+                self.contact_request.status,
+                ContactRequestStatus.CANCELLED,
+            )
+            self.assertEqual(
+                self.contact_request.resolved_by_id,
+                self.child_a.pk,
+            )
+            self.assertEqual(
+                self.approval_b.decision,
+                ContactApprovalDecision.PENDING,
+            )
+        else:
+            self.assertEqual(
+                self.contact_request.status,
+                ContactRequestStatus.REJECTED,
+            )
+            self.assertEqual(
+                self.contact_request.resolved_by_id,
+                self.primary_b.pk,
+            )
+            self.assertEqual(
+                self.approval_b.decision,
+                ContactApprovalDecision.REJECTED,
+            )

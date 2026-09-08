@@ -1,6 +1,7 @@
 import hashlib
 from datetime import timedelta
 from unittest.mock import patch
+from uuid import uuid4
 
 from django.test import TestCase
 from django.utils import timezone
@@ -16,6 +17,9 @@ from modules.contacts.exceptions import (
     ContactDecisionConflictError,
     ContactDecisionEligibilityError,
     ContactDecisionInvalidError,
+    ContactRequestNotFoundError,
+    ContactCancellationEligibilityError,
+    ContactCancellationConflictError,
 )
 from modules.contacts.models import (
     ContactDiscoveryToken,
@@ -42,6 +46,7 @@ from modules.contacts.services import (
     create_contact_request_by_token,
     _guardian_can_decide_for_child,
     decide_contact_request,
+    cancel_contact_request,
 )
 from modules.families.models import (
     Family,
@@ -1914,4 +1919,373 @@ class DecideContactRequestTests(TestCase):
         self.assertEqual(
             self.approval_a.decision,
             ContactApprovalDecision.PENDING,
+        )
+
+class CancelContactRequestTests(TestCase):
+    def setUp(self):
+        self.primary_a = User.objects.create_adult(
+            email="cancel-primary-a@example.com",
+            alias="cancel.primary.a",
+            password="SecurePassword123!",
+        )
+        self.primary_b = User.objects.create_adult(
+            email="cancel-primary-b@example.com",
+            alias="cancel.primary.b",
+            password="SecurePassword123!",
+        )
+
+        self.child_a = User.objects.create_child(
+            alias="cancel.child.a",
+        )
+        self.child_b = User.objects.create_child(
+            alias="cancel.child.b",
+        )
+
+        self.family_a = Family.objects.create(
+            name="Cancel Family A",
+            created_by=self.primary_a,
+        )
+        self.family_b = Family.objects.create(
+            name="Cancel Family B",
+            created_by=self.primary_b,
+        )
+
+        for family, guardian, child in (
+            (self.family_a, self.primary_a, self.child_a),
+            (self.family_b, self.primary_b, self.child_b),
+        ):
+            FamilyMembership.objects.create(
+                family=family,
+                user=guardian,
+            )
+            FamilyMembership.objects.create(
+                family=family,
+                user=child,
+            )
+            GuardianRelationship.objects.create(
+                family=family,
+                guardian=guardian,
+                child=child,
+                role=GuardianRole.PRIMARY,
+                created_by=guardian,
+            )
+
+        self.contact_request = create_contact_request_by_alias(
+            requester=self.child_a,
+            alias=self.child_b.alias,
+        )
+
+        self.approval_a = ContactApproval.objects.get(
+            contact_request=self.contact_request,
+            child=self.child_a,
+        )
+        self.approval_b = ContactApproval.objects.get(
+            contact_request=self.contact_request,
+            child=self.child_b,
+        )
+
+    def test_cancel_001_requester_cancels_pending_request(self):
+        result = cancel_contact_request(
+            requester=self.child_a,
+            request_id=self.contact_request.pk,
+        )
+
+        self.contact_request.refresh_from_db()
+
+        self.assertEqual(
+            result.pk,
+            self.contact_request.pk,
+        )
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.CANCELLED,
+        )
+        self.assertEqual(
+            self.contact_request.resolved_by_id,
+            self.child_a.pk,
+        )
+        self.assertIsNotNone(
+            self.contact_request.resolved_at,
+        )
+
+    def test_cancel_002_preserves_approvals_and_creates_no_relationship(
+        self,
+    ):
+        cancel_contact_request(
+            requester=self.child_a,
+            request_id=self.contact_request.pk,
+        )
+
+        approvals = ContactApproval.objects.filter(
+            contact_request=self.contact_request,
+        )
+
+        self.assertEqual(approvals.count(), 2)
+        self.assertEqual(
+            approvals.filter(
+                decision=ContactApprovalDecision.PENDING,
+            ).count(),
+            2,
+        )
+        self.assertFalse(
+            ContactRelationship.objects.exists()
+        )
+
+    def test_cancel_003_target_cannot_cancel(self):
+        with self.assertRaises(
+            ContactRequestNotFoundError
+        ):
+            cancel_contact_request(
+                requester=self.child_b,
+                request_id=self.contact_request.pk,
+            )
+
+        self.contact_request.refresh_from_db()
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.PENDING,
+        )
+
+    def test_cancel_004_adult_cannot_cancel(self):
+        with self.assertRaises(
+            ContactCancellationEligibilityError
+        ):
+            cancel_contact_request(
+                requester=self.primary_a,
+                request_id=self.contact_request.pk,
+            )
+
+    def test_cancel_005_missing_or_invalid_id_is_not_found(self):
+        for request_id in (
+            uuid4(),
+            "not-a-uuid",
+        ):
+            with self.subTest(request_id=request_id):
+                with self.assertRaises(
+                    ContactRequestNotFoundError
+                ):
+                    cancel_contact_request(
+                        requester=self.child_a,
+                        request_id=request_id,
+                    )
+
+    def test_cancel_006_can_cancel_after_one_parental_approval(self):
+        decide_contact_request(
+            guardian=self.primary_a,
+            approval_id=self.approval_a.pk,
+            decision=ContactApprovalDecision.APPROVED,
+        )
+
+        cancel_contact_request(
+            requester=self.child_a,
+            request_id=self.contact_request.pk,
+        )
+
+        self.contact_request.refresh_from_db()
+        self.approval_a.refresh_from_db()
+        self.approval_b.refresh_from_db()
+
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.CANCELLED,
+        )
+        self.assertEqual(
+            self.approval_a.decision,
+            ContactApprovalDecision.APPROVED,
+        )
+        self.assertEqual(
+            self.approval_b.decision,
+            ContactApprovalDecision.PENDING,
+        )
+        self.assertFalse(
+            ContactRelationship.objects.exists()
+        )
+
+    def test_cancel_007_cancelled_request_is_immutable(self):
+        cancel_contact_request(
+            requester=self.child_a,
+            request_id=self.contact_request.pk,
+        )
+
+        with self.assertRaises(
+            ContactCancellationConflictError
+        ):
+            cancel_contact_request(
+                requester=self.child_a,
+                request_id=self.contact_request.pk,
+            )
+
+        self.contact_request.refresh_from_db()
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.CANCELLED,
+        )
+
+    def test_cancel_008_cannot_cancel_approved_request(self):
+        decide_contact_request(
+            guardian=self.primary_a,
+            approval_id=self.approval_a.pk,
+            decision=ContactApprovalDecision.APPROVED,
+        )
+        decide_contact_request(
+            guardian=self.primary_b,
+            approval_id=self.approval_b.pk,
+            decision=ContactApprovalDecision.APPROVED,
+        )
+
+        with self.assertRaises(
+            ContactCancellationConflictError
+        ):
+            cancel_contact_request(
+                requester=self.child_a,
+                request_id=self.contact_request.pk,
+            )
+
+        self.contact_request.refresh_from_db()
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.APPROVED,
+        )
+        self.assertEqual(
+            ContactRelationship.objects.count(),
+            1,
+        )
+
+    def test_cancel_009_cannot_cancel_rejected_request(self):
+        decide_contact_request(
+            guardian=self.primary_b,
+            approval_id=self.approval_b.pk,
+            decision=ContactApprovalDecision.REJECTED,
+        )
+
+        with self.assertRaises(
+            ContactCancellationConflictError
+        ):
+            cancel_contact_request(
+                requester=self.child_a,
+                request_id=self.contact_request.pk,
+            )
+
+        self.contact_request.refresh_from_db()
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.REJECTED,
+        )
+
+    def test_cancel_010_inactive_requester_cannot_cancel(self):
+        self.child_a.is_active = False
+        self.child_a.save(update_fields=["is_active"])
+
+        with self.assertRaises(
+            ContactCancellationEligibilityError
+        ):
+            cancel_contact_request(
+                requester=self.child_a,
+                request_id=self.contact_request.pk,
+            )
+
+    def test_cancel_011_archived_family_does_not_prevent_cancellation(
+        self,
+    ):
+        self.family_a.status = FamilyStatus.ARCHIVED
+        self.family_a.archived_by = self.primary_a
+        self.family_a.archived_at = timezone.now()
+        self.family_a.save(
+            update_fields=[
+                "status",
+                "archived_by",
+                "archived_at",
+                "updated_at",
+            ]
+        )
+
+        cancel_contact_request(
+            requester=self.child_a,
+            request_id=self.contact_request.pk,
+        )
+
+        self.contact_request.refresh_from_db()
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.CANCELLED,
+        )
+    def test_cancel_012_qr_token_remains_used_after_cancellation(self):
+        # Cerramos la request ALIAS creada por el fixture para que
+        # no exista otro PENDING entre el mismo par.
+        cancel_contact_request(
+            requester=self.child_a,
+            request_id=self.contact_request.pk,
+        )
+
+        token, raw_token = generate_discovery_token(
+            child=self.child_b,
+        )
+
+        qr_request = create_contact_request_by_token(
+            requester=self.child_a,
+            raw_token=raw_token,
+        )
+
+        token.refresh_from_db()
+
+        self.assertEqual(
+            token.status,
+            DiscoveryTokenStatus.USED,
+        )
+        self.assertEqual(
+            token.used_by_id,
+            self.child_a.pk,
+        )
+        self.assertIsNotNone(token.used_at)
+
+        cancel_contact_request(
+            requester=self.child_a,
+            request_id=qr_request.pk,
+        )
+
+        qr_request.refresh_from_db()
+        token.refresh_from_db()
+
+        self.assertEqual(
+            qr_request.status,
+            ContactRequestStatus.CANCELLED,
+        )
+        self.assertEqual(
+            qr_request.resolved_by_id,
+            self.child_a.pk,
+        )
+
+        # La cancelación no restaura ni modifica el consumo.
+        self.assertEqual(
+            token.status,
+            DiscoveryTokenStatus.USED,
+        )
+        self.assertEqual(
+            token.used_by_id,
+            self.child_a.pk,
+        )
+        self.assertIsNotNone(token.used_at)
+
+        # El token sigue asociado a su única request histórica.
+        self.assertEqual(
+            qr_request.discovery_token_id,
+            token.pk,
+        )
+
+        with self.assertRaises(
+            DiscoveryTokenInvalidError
+        ):
+            create_contact_request_by_token(
+                requester=self.child_a,
+                raw_token=raw_token,
+            )
+
+        self.assertEqual(
+            ContactApproval.objects.filter(
+                contact_request=qr_request,
+            ).count(),
+            2,
+        )
+        self.assertFalse(
+            ContactRelationship.objects.exists()
         )
