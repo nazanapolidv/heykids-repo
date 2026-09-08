@@ -5,6 +5,8 @@ from uuid import uuid4
 
 from django.test import TestCase
 from django.utils import timezone
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from modules.accounts.models import User
 from modules.contacts.exceptions import (
@@ -60,6 +62,7 @@ from modules.contacts.services import (
     revoke_contact_relationship,
     block_contact,
     resolve_contact_block,
+    can_communicate,
 )
 from modules.families.models import (
     Family,
@@ -3370,3 +3373,343 @@ class ResolveContactBlockTests(TestCase):
             self.relationship.status,
             ContactRelationshipStatus.ACTIVE,
         )
+
+
+class CanCommunicateTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        BlockContactTests.setUpTestData.__func__(cls)
+
+    def _assert_communication(self, expected):
+        self.assertIs(
+            can_communicate(
+                child_a=self.child_a,
+                child_b=self.child_b,
+            ),
+            expected,
+        )
+        self.assertIs(
+            can_communicate(
+                child_a=self.child_b,
+                child_b=self.child_a,
+            ),
+            expected,
+        )
+
+    def test_communication_001_active_relationship_allows_both_directions(self):
+        self._assert_communication(True)
+
+    def test_communication_002_same_or_invalid_identity_denied(self):
+        self.assertFalse(
+            can_communicate(
+                child_a=self.child_a,
+                child_b=self.child_a,
+            )
+        )
+        self.assertFalse(
+            can_communicate(
+                child_a=self.child_a,
+                child_b=None,
+            )
+        )
+        self.assertFalse(
+            can_communicate(
+                child_a=self.child_a,
+                child_b=User(),
+            )
+        )
+        self.assertFalse(
+            can_communicate(
+                child_a=self.primary_a,
+                child_b=self.child_b,
+            )
+        )
+
+    def test_communication_003_unrelated_child_denied(self):
+        self.assertFalse(
+            can_communicate(
+                child_a=self.child_a,
+                child_b=self.outsider,
+            )
+        )
+
+    def test_communication_004_approved_request_without_relationship_denied(self):
+        # Simulamos una inconsistencia histórica: la solicitud
+        # está aprobada, pero ya no existe su relación.
+        self.relationship.delete()
+
+        self.contact_request.refresh_from_db()
+
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.APPROVED,
+        )
+        self._assert_communication(False)
+
+    def test_communication_005_block_denies_both_directions(self):
+        block_contact(
+            blocker=self.child_a,
+            relationship_id=self.relationship.pk,
+            reason=ContactBlockReason.UNCOMFORTABLE,
+        )
+
+        self._assert_communication(False)
+
+        self.relationship.refresh_from_db()
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.ACTIVE,
+        )
+
+    def test_communication_006_resolving_only_block_restores_authorization(self):
+        block = block_contact(
+            blocker=self.child_a,
+            relationship_id=self.relationship.pk,
+        )
+
+        self._assert_communication(False)
+
+        resolve_contact_block(
+            guardian=self.primary_a,
+            block_id=block.pk,
+        )
+
+        self._assert_communication(True)
+
+    def test_communication_007_reciprocal_block_remains_effective(self):
+        block_a = block_contact(
+            blocker=self.child_a,
+            relationship_id=self.relationship.pk,
+        )
+        block_contact(
+            blocker=self.child_b,
+            relationship_id=self.relationship.pk,
+        )
+
+        resolve_contact_block(
+            guardian=self.primary_a,
+            block_id=block_a.pk,
+        )
+
+        self._assert_communication(False)
+
+    def test_communication_008_revoked_relationship_denied(self):
+        revoke_contact_relationship(
+            guardian=self.primary_a,
+            relationship_id=self.relationship.pk,
+        )
+
+        self._assert_communication(False)
+
+        self.relationship.refresh_from_db()
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.REVOKED,
+        )
+
+    def test_communication_009_inactive_child_a_denied(self):
+        # Actualizamos directamente la DB para comprobar que
+        # can_communicate no confía en la instancia recibida.
+        User.objects.filter(pk=self.child_a.pk).update(
+            is_active=False,
+        )
+
+        self._assert_communication(False)
+
+    def test_communication_010_inactive_child_b_denied(self):
+        User.objects.filter(pk=self.child_b.pk).update(
+            is_active=False,
+        )
+
+        self._assert_communication(False)
+
+    def test_communication_011_archived_family_a_denied(self):
+        self.family_a.status = FamilyStatus.ARCHIVED
+        self.family_a.archived_by = self.primary_a
+        self.family_a.archived_at = timezone.now()
+        self.family_a.save(
+            update_fields=[
+                "status",
+                "archived_by",
+                "archived_at",
+                "updated_at",
+            ]
+        )
+
+        self._assert_communication(False)
+
+    def test_communication_012_archived_family_b_denied(self):
+        self.family_b.status = FamilyStatus.ARCHIVED
+        self.family_b.archived_by = self.primary_b
+        self.family_b.archived_at = timezone.now()
+        self.family_b.save(
+            update_fields=[
+                "status",
+                "archived_by",
+                "archived_at",
+                "updated_at",
+            ]
+        )
+
+        self._assert_communication(False)
+
+    def test_communication_013_inactive_primary_denied(self):
+        User.objects.filter(pk=self.primary_a.pk).update(
+            is_active=False,
+        )
+
+        self._assert_communication(False)
+
+    def test_communication_014_is_read_only(self):
+        # Capturamos el SQL real para comprobar que la consulta
+        # no crea pares ni modifica solicitudes, relaciones
+        # o bloqueos.
+        with CaptureQueriesContext(connection) as queries:
+            self._assert_communication(True)
+
+        write_statements = {
+            "INSERT",
+            "UPDATE",
+            "DELETE",
+            "CREATE",
+            "ALTER",
+            "DROP",
+            "TRUNCATE",
+        }
+
+        for query in queries:
+            sql = query["sql"].lstrip()
+            first_word = sql.split(None, 1)[0].upper()
+
+            self.assertNotIn(
+                first_word,
+                write_statements,
+                msg=f"can_communicate ejecutó una escritura: {sql}",
+            )
+
+        self.assertEqual(ContactPair.objects.count(), 1)
+        self.assertEqual(ContactRequest.objects.count(), 1)
+        self.assertEqual(ContactRelationship.objects.count(), 1)
+        self.assertFalse(ContactBlock.objects.exists())
+
+    def test_communication_015_removed_child_membership_denied(self):
+        FamilyMembership.objects.filter(
+            family=self.family_a,
+            user=self.child_a,
+        ).update(status=MembershipStatus.REMOVED)
+
+        self._assert_communication(False)
+
+    def test_communication_016_removed_primary_membership_denied(self):
+        FamilyMembership.objects.filter(
+            family=self.family_a,
+            user=self.primary_a,
+        ).update(status=MembershipStatus.REMOVED)
+
+        self._assert_communication(False)
+
+    def test_communication_017_revoked_primary_relationship_denied(self):
+        GuardianRelationship.objects.filter(
+            family=self.family_a,
+            guardian=self.primary_a,
+            child=self.child_a,
+            role=GuardianRole.PRIMARY,
+            status=GuardianRelationshipStatus.ACTIVE,
+        ).update(
+            status=GuardianRelationshipStatus.REVOKED,
+            revoked_by=self.primary_a,
+            revoked_at=timezone.now(),
+        )
+
+        self._assert_communication(False)
+
+    def test_communication_018_secondary_without_primary_denied(self):
+        # Simulamos la pérdida del rol PRIMARY. El modelo permite
+        # este estado, aunque el flujo de Families normalmente
+        # debe mantener una supervisión válida.
+        GuardianRelationship.objects.filter(
+            family=self.family_a,
+            guardian=self.primary_a,
+            child=self.child_a,
+            status=GuardianRelationshipStatus.ACTIVE,
+        ).update(role=GuardianRole.SECONDARY)
+
+        self._assert_communication(False)
+
+    def test_communication_019_alternative_valid_supervision_allows(self):
+        alternative_guardian = User.objects.create_adult(
+            email="communication-alternative@example.com",
+            alias="communication.alternative",
+            password="SecurePassword123!",
+        )
+
+        alternative_family = Family.objects.create(
+            name="Communication Alternative Family",
+            created_by=alternative_guardian,
+        )
+
+        FamilyMembership.objects.create(
+            family=alternative_family,
+            user=alternative_guardian,
+        )
+        FamilyMembership.objects.create(
+            family=alternative_family,
+            user=self.child_a,
+        )
+
+        GuardianRelationship.objects.create(
+            family=alternative_family,
+            guardian=alternative_guardian,
+            child=self.child_a,
+            role=GuardianRole.PRIMARY,
+            created_by=alternative_guardian,
+        )
+
+        # La supervisión original deja de estar vigente.
+        GuardianRelationship.objects.filter(
+            family=self.family_a,
+            guardian=self.primary_a,
+            child=self.child_a,
+            role=GuardianRole.PRIMARY,
+            status=GuardianRelationshipStatus.ACTIVE,
+        ).update(
+            status=GuardianRelationshipStatus.REVOKED,
+            revoked_by=self.primary_a,
+            revoked_at=timezone.now(),
+        )
+
+        # La estructura alternativa mantiene la autorización.
+        self._assert_communication(True)
+
+        # Si también se pierde esa estructura, debe denegarse.
+        FamilyMembership.objects.filter(
+            family=alternative_family,
+            user=self.child_a,
+        ).update(status=MembershipStatus.REMOVED)
+
+        self._assert_communication(False)
+
+    def test_communication_020_memberships_must_match_relationship_family(self):
+        # El CHILD y el guardian tienen membresías activas
+        # en otra Family, pero no en la Family de su relación
+        # PRIMARY. Eso no constituye supervisión válida.
+        FamilyMembership.objects.filter(
+            family=self.family_a,
+            user=self.primary_a,
+        ).update(status=MembershipStatus.REMOVED)
+
+        FamilyMembership.objects.filter(
+            family=self.family_a,
+            user=self.child_a,
+        ).update(status=MembershipStatus.REMOVED)
+
+        FamilyMembership.objects.create(
+            family=self.family_b,
+            user=self.primary_a,
+        )
+        FamilyMembership.objects.create(
+            family=self.family_b,
+            user=self.child_a,
+        )
+
+        self._assert_communication(False)

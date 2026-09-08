@@ -1316,3 +1316,90 @@ def resolve_contact_block(
         )
 
         return block
+
+def can_communicate(
+    *,
+    child_a: User,
+    child_b: User,
+) -> bool:
+    """
+    Determina si dos CHILD pueden comunicarse actualmente.
+
+    Requiere:
+    - Dos CHILD distintos y activos.
+    - Supervisión PRIMARY válida de ambos lados.
+    - Una ContactRelationship ACTIVE.
+    - Ausencia de ContactBlock ACTIVE en cualquier dirección.
+
+    Es simétrica y de solo lectura. No crea ContactPair ni
+    modifica solicitudes, relaciones o bloqueos.
+
+    Este predicado no proporciona por sí solo una garantía
+    transaccional frente a bloqueos o revocaciones concurrentes.
+    """
+
+    if (
+        not isinstance(child_a, User)
+        or not isinstance(child_b, User)
+        or child_a.pk is None
+        or child_b.pk is None
+        or child_a.pk == child_b.pk
+    ):
+        return False
+
+    # Releemos ambas identidades: no confiamos en el estado
+    # is_active ni en el tipo de instancias potencialmente viejas.
+    children = {
+        child.pk: child
+        for child in User.objects.filter(
+            pk__in=[child_a.pk, child_b.pk],
+            user_type=UserType.CHILD,
+            is_active=True,
+        )
+    }
+
+    if len(children) != 2:
+        return False
+
+    if not all(
+        _child_has_valid_supervision(child=child)
+        for child in children.values()
+    ):
+        return False
+
+    # Buscamos el par existente en cualquiera de los dos órdenes.
+    # No utilizamos get_or_create_contact_pair(): consultar
+    # autorización nunca debe crear datos.
+    pair_id = (
+        ContactPair.objects
+        .filter(
+            Q(
+                child_a_id=child_a.pk,
+                child_b_id=child_b.pk,
+            )
+            | Q(
+                child_a_id=child_b.pk,
+                child_b_id=child_a.pk,
+            )
+        )
+        .values_list("pk", flat=True)
+        .first()
+    )
+
+    if pair_id is None:
+        return False
+
+    if not ContactRelationship.objects.filter(
+        pair_id=pair_id,
+        status=ContactRelationshipStatus.ACTIVE,
+    ).exists():
+        return False
+
+    # Un bloqueo direccional tiene efecto bilateral.
+    if ContactBlock.objects.filter(
+        pair_id=pair_id,
+        status=ContactBlockStatus.ACTIVE,
+    ).exists():
+        return False
+
+    return True
