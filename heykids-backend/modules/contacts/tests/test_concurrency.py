@@ -23,6 +23,7 @@ from modules.contacts.services import (
     get_or_create_contact_pair,
     decide_contact_request,
     cancel_contact_request,
+    revoke_contact_relationship,
 )
 from modules.contacts.exceptions import (
     ContactDecisionConflictError,
@@ -30,6 +31,7 @@ from modules.contacts.exceptions import (
     DiscoveryTokenInvalidError,
     ContactCancellationConflictError,
     ContactDecisionConflictError,
+    ContactRevocationConflictError,
 )
 from modules.families.models import (
     Family,
@@ -1308,3 +1310,204 @@ class ContactCancellationConcurrencyTests(TransactionTestCase):
                 self.approval_b.decision,
                 ContactApprovalDecision.REJECTED,
             )
+
+
+class ContactRevocationConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        self.primary_a = User.objects.create_adult(
+            email="revoke-race-a@example.com",
+            alias="revoke.race.primary.a",
+            password="SecurePassword123!",
+        )
+        self.primary_b = User.objects.create_adult(
+            email="revoke-race-b@example.com",
+            alias="revoke.race.primary.b",
+            password="SecurePassword123!",
+        )
+
+        self.child_a = User.objects.create_child(
+            alias="revoke.race.child.a",
+        )
+        self.child_b = User.objects.create_child(
+            alias="revoke.race.child.b",
+        )
+
+        self.family_a = Family.objects.create(
+            name="Revoke Race Family A",
+            created_by=self.primary_a,
+        )
+        self.family_b = Family.objects.create(
+            name="Revoke Race Family B",
+            created_by=self.primary_b,
+        )
+
+        for family, guardian, child in (
+            (self.family_a, self.primary_a, self.child_a),
+            (self.family_b, self.primary_b, self.child_b),
+        ):
+            FamilyMembership.objects.create(
+                family=family,
+                user=guardian,
+            )
+            FamilyMembership.objects.create(
+                family=family,
+                user=child,
+            )
+            GuardianRelationship.objects.create(
+                family=family,
+                guardian=guardian,
+                child=child,
+                role=GuardianRole.PRIMARY,
+                created_by=guardian,
+            )
+
+        self.contact_request = create_contact_request_by_alias(
+            requester=self.child_a,
+            alias=self.child_b.alias,
+        )
+
+        for guardian, child in (
+            (self.primary_a, self.child_a),
+            (self.primary_b, self.child_b),
+        ):
+            approval = ContactApproval.objects.get(
+                contact_request=self.contact_request,
+                child=child,
+            )
+            decide_contact_request(
+                guardian=guardian,
+                approval_id=approval.pk,
+                decision=ContactApprovalDecision.APPROVED,
+            )
+
+        self.relationship = ContactRelationship.objects.get(
+            source_request=self.contact_request,
+        )
+
+    def _revoke_worker(
+        self,
+        *,
+        guardian_id,
+        barrier: Barrier,
+    ):
+        close_old_connections()
+
+        try:
+            guardian = User.objects.get(pk=guardian_id)
+
+            barrier.wait(timeout=10)
+
+            try:
+                relationship = revoke_contact_relationship(
+                    guardian=guardian,
+                    relationship_id=self.relationship.pk,
+                )
+            except ContactRevocationConflictError:
+                return "conflict", guardian_id, None
+
+            return (
+                "completed",
+                guardian_id,
+                relationship.revoked_at,
+            )
+        finally:
+            close_old_connections()
+
+    def test_revoke_concurrency_001_two_primaries_revoke_once(self):
+        barrier = Barrier(2)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_a = executor.submit(
+                self._revoke_worker,
+                guardian_id=self.primary_a.pk,
+                barrier=barrier,
+            )
+            future_b = executor.submit(
+                self._revoke_worker,
+                guardian_id=self.primary_b.pk,
+                barrier=barrier,
+            )
+
+            result_a = future_a.result(timeout=20)
+            result_b = future_b.result(timeout=20)
+
+        results = [result_a, result_b]
+
+        self.assertCountEqual(
+            [result[0] for result in results],
+            ["completed", "conflict"],
+        )
+
+        winner = next(
+            result
+            for result in results
+            if result[0] == "completed"
+        )
+
+        self.relationship.refresh_from_db()
+        self.contact_request.refresh_from_db()
+
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.REVOKED,
+        )
+        self.assertEqual(
+            self.relationship.revoked_by_id,
+            winner[1],
+        )
+        self.assertEqual(
+            self.relationship.revoked_at,
+            winner[2],
+        )
+        self.assertIsNotNone(
+            self.relationship.revoked_at,
+        )
+
+        # La relación histórica sigue siendo una sola.
+        relationships = ContactRelationship.objects.filter(
+            pair=self.contact_request.pair,
+        )
+
+        self.assertEqual(relationships.count(), 1)
+        self.assertEqual(
+            relationships.get().source_request_id,
+            self.contact_request.pk,
+        )
+
+        # Revocar no modifica la solicitud que originó la relación.
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.APPROVED,
+        )
+        self.assertEqual(
+            ContactApproval.objects.filter(
+                contact_request=self.contact_request,
+                decision=ContactApprovalDecision.APPROVED,
+            ).count(),
+            2,
+        )
+
+        # Un intento posterior tampoco puede sobrescribir el
+        # actor ni el timestamp de la transición ganadora.
+        loser_id = next(
+            result[1]
+            for result in results
+            if result[0] == "conflict"
+        )
+
+        with self.assertRaises(ContactRevocationConflictError):
+            revoke_contact_relationship(
+                guardian=User.objects.get(pk=loser_id),
+                relationship_id=self.relationship.pk,
+            )
+
+        self.relationship.refresh_from_db()
+
+        self.assertEqual(
+            self.relationship.revoked_by_id,
+            winner[1],
+        )
+        self.assertEqual(
+            self.relationship.revoked_at,
+            winner[2],
+        )

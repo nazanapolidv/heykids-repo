@@ -20,6 +20,9 @@ from modules.contacts.exceptions import (
     ContactRequestNotFoundError,
     ContactCancellationEligibilityError,
     ContactCancellationConflictError,
+    ContactRelationshipNotFoundError,
+    ContactRevocationConflictError,
+    ContactRevocationEligibilityError,
 )
 from modules.contacts.models import (
     ContactDiscoveryToken,
@@ -47,6 +50,7 @@ from modules.contacts.services import (
     _guardian_can_decide_for_child,
     decide_contact_request,
     cancel_contact_request,
+    revoke_contact_relationship,
 )
 from modules.families.models import (
     Family,
@@ -2288,4 +2292,316 @@ class CancelContactRequestTests(TestCase):
         )
         self.assertFalse(
             ContactRelationship.objects.exists()
+        )
+
+
+class RevokeContactRelationshipTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.primary_a = User.objects.create_adult(
+            email="revoke-primary-a@example.com",
+            alias="revoke.primary.a",
+            password="SecurePassword123!",
+        )
+        cls.primary_b = User.objects.create_adult(
+            email="revoke-primary-b@example.com",
+            alias="revoke.primary.b",
+            password="SecurePassword123!",
+        )
+        cls.secondary_a = User.objects.create_adult(
+            email="revoke-secondary@example.com",
+            alias="revoke.secondary",
+            password="SecurePassword123!",
+        )
+        cls.outsider = User.objects.create_adult(
+            email="revoke-outsider@example.com",
+            alias="revoke.outsider",
+            password="SecurePassword123!",
+        )
+
+        cls.child_a = User.objects.create_child(
+            alias="revoke.child.a",
+        )
+        cls.child_b = User.objects.create_child(
+            alias="revoke.child.b",
+        )
+
+        cls.family_a = Family.objects.create(
+            name="Revoke Family A",
+            created_by=cls.primary_a,
+        )
+        cls.family_b = Family.objects.create(
+            name="Revoke Family B",
+            created_by=cls.primary_b,
+        )
+
+        for family, guardian, child in (
+            (cls.family_a, cls.primary_a, cls.child_a),
+            (cls.family_b, cls.primary_b, cls.child_b),
+        ):
+            FamilyMembership.objects.create(
+                family=family,
+                user=guardian,
+            )
+            FamilyMembership.objects.create(
+                family=family,
+                user=child,
+            )
+            GuardianRelationship.objects.create(
+                family=family,
+                guardian=guardian,
+                child=child,
+                role=GuardianRole.PRIMARY,
+                created_by=guardian,
+            )
+
+        FamilyMembership.objects.create(
+            family=cls.family_a,
+            user=cls.secondary_a,
+        )
+        GuardianRelationship.objects.create(
+            family=cls.family_a,
+            guardian=cls.secondary_a,
+            child=cls.child_a,
+            role=GuardianRole.SECONDARY,
+            created_by=cls.primary_a,
+        )
+
+        cls.contact_request = create_contact_request_by_alias(
+            requester=cls.child_a,
+            alias=cls.child_b.alias,
+        )
+
+        for guardian, child in (
+            (cls.primary_a, cls.child_a),
+            (cls.primary_b, cls.child_b),
+        ):
+            approval = ContactApproval.objects.get(
+                contact_request=cls.contact_request,
+                child=child,
+            )
+            decide_contact_request(
+                guardian=guardian,
+                approval_id=approval.pk,
+                decision=ContactApprovalDecision.APPROVED,
+            )
+
+        cls.relationship = ContactRelationship.objects.get(
+            source_request=cls.contact_request,
+        )
+
+    def _revoke(self, guardian=None):
+        return revoke_contact_relationship(
+            guardian=guardian or self.primary_a,
+            relationship_id=self.relationship.pk,
+        )
+
+    def test_revoke_001_primary_a_revokes_relationship(self):
+        result = self._revoke()
+
+        self.relationship.refresh_from_db()
+
+        self.assertEqual(result.pk, self.relationship.pk)
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.REVOKED,
+        )
+        self.assertEqual(
+            self.relationship.revoked_by_id,
+            self.primary_a.pk,
+        )
+        self.assertIsNotNone(self.relationship.revoked_at)
+
+        self.contact_request.refresh_from_db()
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.APPROVED,
+        )
+        self.assertEqual(
+            self.relationship.source_request_id,
+            self.contact_request.pk,
+        )
+
+    def test_revoke_002_primary_b_can_revoke(self):
+        self._revoke(guardian=self.primary_b)
+
+        self.relationship.refresh_from_db()
+        self.assertEqual(
+            self.relationship.revoked_by_id,
+            self.primary_b.pk,
+        )
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.REVOKED,
+        )
+
+    def test_revoke_003_secondary_cannot_revoke(self):
+        with self.assertRaises(ContactRelationshipNotFoundError):
+            self._revoke(guardian=self.secondary_a)
+
+        self.relationship.refresh_from_db()
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.ACTIVE,
+        )
+
+    def test_revoke_004_unrelated_adult_cannot_revoke(self):
+        with self.assertRaises(ContactRelationshipNotFoundError):
+            self._revoke(guardian=self.outsider)
+
+        self.relationship.refresh_from_db()
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.ACTIVE,
+        )
+
+    def test_revoke_005_child_cannot_revoke(self):
+        with self.assertRaises(ContactRevocationEligibilityError):
+            self._revoke(guardian=self.child_a)
+
+    def test_revoke_006_missing_or_invalid_id_is_not_found(self):
+        for relationship_id in (uuid4(), "not-a-uuid"):
+            with self.subTest(relationship_id=relationship_id):
+                with self.assertRaises(
+                    ContactRelationshipNotFoundError
+                ):
+                    revoke_contact_relationship(
+                        guardian=self.primary_a,
+                        relationship_id=relationship_id,
+                    )
+
+    def test_revoke_007_revocation_is_terminal(self):
+        self._revoke()
+        self.relationship.refresh_from_db()
+
+        original_actor = self.relationship.revoked_by_id
+        original_time = self.relationship.revoked_at
+
+        with self.assertRaises(ContactRevocationConflictError):
+            self._revoke(guardian=self.primary_b)
+
+        self.relationship.refresh_from_db()
+        self.assertEqual(
+            self.relationship.revoked_by_id,
+            original_actor,
+        )
+        self.assertEqual(
+            self.relationship.revoked_at,
+            original_time,
+        )
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.REVOKED,
+        )
+
+    def test_revoke_008_inactive_guardian_cannot_revoke(self):
+        self.primary_a.is_active = False
+        self.primary_a.save(update_fields=["is_active"])
+
+        with self.assertRaises(ContactRevocationEligibilityError):
+            self._revoke()
+
+    def test_revoke_009_archived_own_family_denies_revocation(self):
+        self.family_a.status = FamilyStatus.ARCHIVED
+        self.family_a.archived_by = self.primary_a
+        self.family_a.archived_at = timezone.now()
+        self.family_a.save(
+            update_fields=[
+                "status",
+                "archived_by",
+                "archived_at",
+                "updated_at",
+            ]
+        )
+
+        with self.assertRaises(ContactRelationshipNotFoundError):
+            self._revoke()
+
+    def test_revoke_010_other_family_archived_does_not_block_exit(self):
+        self.family_b.status = FamilyStatus.ARCHIVED
+        self.family_b.archived_by = self.primary_b
+        self.family_b.archived_at = timezone.now()
+        self.family_b.save(
+            update_fields=[
+                "status",
+                "archived_by",
+                "archived_at",
+                "updated_at",
+            ]
+        )
+
+        self._revoke()
+
+        self.relationship.refresh_from_db()
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.REVOKED,
+        )
+
+    def test_revoke_011_preserves_active_blocks(self):
+        block_a = ContactBlock.objects.create(
+            pair=self.relationship.pair,
+            origin_relationship=self.relationship,
+            blocker=self.child_a,
+            blocked=self.child_b,
+            reason=ContactBlockReason.NO_LONGER_WANT_CONTACT,
+        )
+
+        block_b = ContactBlock.objects.create(
+            pair=self.relationship.pair,
+            origin_relationship=self.relationship,
+            blocker=self.child_b,
+            blocked=self.child_a,
+            reason=ContactBlockReason.UNCOMFORTABLE,
+        )
+
+        original_blocks = {
+            block.pk: (
+                block.status,
+                block.reason,
+                block.origin_relationship_id,
+                block.resolved_by_id,
+                block.resolved_at,
+            )
+            for block in (block_a, block_b)
+        }
+
+        self._revoke()
+
+        self.relationship.refresh_from_db()
+        block_a.refresh_from_db()
+        block_b.refresh_from_db()
+
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.REVOKED,
+        )
+
+        self.assertEqual(
+            ContactBlock.objects.filter(
+                pair=self.relationship.pair,
+            ).count(),
+            2,
+        )
+
+        for block in (block_a, block_b):
+            self.assertEqual(
+                (
+                    block.status,
+                    block.reason,
+                    block.origin_relationship_id,
+                    block.resolved_by_id,
+                    block.resolved_at,
+                ),
+                original_blocks[block.pk],
+            )
+            self.assertEqual(
+                block.status,
+                ContactBlockStatus.ACTIVE,
+            )
+
+        self.contact_request.refresh_from_db()
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.APPROVED,
         )

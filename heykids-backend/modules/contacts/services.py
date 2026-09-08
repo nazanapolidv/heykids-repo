@@ -24,6 +24,9 @@ from modules.contacts.exceptions import (
     ContactCancellationConflictError,
     ContactCancellationEligibilityError,
     ContactRequestNotFoundError,
+    ContactRelationshipNotFoundError,
+    ContactRevocationEligibilityError,
+    ContactRevocationConflictError,
 )
 from modules.contacts.models import (
     ContactApproval,
@@ -891,3 +894,124 @@ def cancel_contact_request(
         )
 
         return contact_request
+
+def revoke_contact_relationship(
+    *,
+    guardian: User,
+    relationship_id,
+) -> ContactRelationship:
+    """
+    Revoca una relación ACTIVE por decisión del PRIMARY de
+    cualquiera de los dos CHILD.
+
+    No exige supervisión válida del otro lado y no modifica
+    ContactBlock ni el historial de solicitudes.
+
+    Locking:
+        ContactPair -> ContactRelationship
+    """
+
+    if (
+        not isinstance(guardian, User)
+        or guardian.pk is None
+    ):
+        raise ContactRevocationEligibilityError()
+
+    try:
+        relationship_uuid = UUID(str(relationship_id))
+    except (TypeError, ValueError, AttributeError):
+        raise ContactRelationshipNotFoundError() from None
+
+    # Lectura inicial sin lock para localizar el ancla del par.
+    reference = (
+        ContactRelationship.objects
+        .filter(pk=relationship_uuid)
+        .values("pair_id")
+        .first()
+    )
+
+    if reference is None:
+        raise ContactRelationshipNotFoundError()
+
+    with transaction.atomic():
+        # No confiamos en una instancia posiblemente desactualizada.
+        current_guardian = (
+            User.objects.filter(
+                pk=guardian.pk,
+                user_type=UserType.ADULT,
+                is_active=True,
+            )
+            .first()
+        )
+
+        if current_guardian is None:
+            raise ContactRevocationEligibilityError()
+
+        try:
+            locked_pair = (
+                ContactPair.objects
+                .select_for_update()
+                .get(pk=reference["pair_id"])
+            )
+        except ContactPair.DoesNotExist:
+            raise ContactRelationshipNotFoundError() from None
+
+        try:
+            relationship = (
+                ContactRelationship.objects
+                .select_for_update()
+                .select_related("source_request")
+                .get(
+                    pk=relationship_uuid,
+                    pair=locked_pair,
+                )
+            )
+        except ContactRelationship.DoesNotExist:
+            raise ContactRelationshipNotFoundError() from None
+
+        # Releemos ambos CHILD desde la base. El actor debe ser
+        # PRIMARY válido de al menos uno de ellos.
+        children = list(
+            User.objects.filter(
+                pk__in=[
+                    locked_pair.child_a_id,
+                    locked_pair.child_b_id,
+                ],
+            )
+        )
+
+        authorized = any(
+            _guardian_can_decide_for_child(
+                guardian=current_guardian,
+                child=child,
+            )
+            for child in children
+        )
+
+        if not authorized:
+            # No revelamos si la relación existe fuera de su alcance.
+            raise ContactRelationshipNotFoundError()
+
+        if (
+            relationship.status
+            != ContactRelationshipStatus.ACTIVE
+        ):
+            raise ContactRevocationConflictError()
+
+        now = timezone.now()
+
+        relationship.status = ContactRelationshipStatus.REVOKED
+        relationship.revoked_by = current_guardian
+        relationship.revoked_at = now
+
+        relationship.full_clean()
+        relationship.save(
+            update_fields=[
+                "status",
+                "revoked_by",
+                "revoked_at",
+                "updated_at",
+            ]
+        )
+
+        return relationship

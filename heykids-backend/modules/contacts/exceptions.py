@@ -81,3 +81,20 @@ class ContactCancellationConflictError(ContactDomainError):
     """
     La solicitud ya no está PENDING y no puede cancelarse.
     """
+
+class ContactRelationshipNotFoundError(ContactDomainError):
+    """
+    La relación no existe o está fuera del alcance del actor.
+    """
+
+
+class ContactRevocationEligibilityError(ContactDomainError):
+    """
+    El actor no es una cuenta adulta activa habilitada para revocar.
+    """
+
+
+class ContactRevocationConflictError(ContactDomainError):
+    """
+    La relación ya no está ACTIVE y no puede volver a revocarse.
+    """
