@@ -6,7 +6,7 @@ from datetime import timedelta
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from modules.accounts.models import User, UserType
@@ -27,6 +27,10 @@ from modules.contacts.exceptions import (
     ContactRelationshipNotFoundError,
     ContactRevocationEligibilityError,
     ContactRevocationConflictError,
+    ContactBlockConflictError,
+    ContactBlockEligibilityError,
+    ContactBlockNotFoundError,
+    ContactBlockReasonInvalidError,
 )
 from modules.contacts.models import (
     ContactApproval,
@@ -41,6 +45,11 @@ from modules.contacts.models import (
     ContactRequestStatus,
     DiscoveryMethod,
     DiscoveryTokenStatus,
+    ContactBlock,
+    ContactBlockReason,
+    ContactBlockStatus,
+    ContactRelationship,
+    ContactRelationshipStatus,
 )
 from modules.contacts.selectors import (
     get_discoverable_child_by_alias,
@@ -1015,3 +1024,125 @@ def revoke_contact_relationship(
         )
 
         return relationship
+
+def block_contact(
+    *,
+    blocker: User,
+    relationship_id,
+    reason: str = ContactBlockReason.NOT_SPECIFIED,
+) -> ContactBlock:
+    """
+    Permite que un CHILD activo bloquee un contacto propio.
+
+    No exige supervisión vigente ni aprobación parental.
+    El bloqueo no modifica la ContactRelationship ni otros
+    bloqueos existentes.
+
+    Locking:
+        ContactPair -> ContactRelationship
+
+    La unicidad de bloqueos ACTIVE por dirección está respaldada
+    también por una restricción de base de datos.
+    """
+
+    if (
+        not isinstance(blocker, User)
+        or blocker.pk is None
+        or not User.objects.filter(
+            pk=blocker.pk,
+            user_type=UserType.CHILD,
+            is_active=True,
+        ).exists()
+    ):
+        raise ContactBlockEligibilityError()
+
+    try:
+        relationship_uuid = UUID(str(relationship_id))
+    except (TypeError, ValueError, AttributeError):
+        raise ContactBlockNotFoundError() from None
+
+    # La referencia inicial solo permite localizar el par.
+    # El actor debe ser uno de sus participantes.
+    reference = (
+        ContactRelationship.objects
+        .filter(pk=relationship_uuid)
+        .filter(
+            Q(pair__child_a_id=blocker.pk)
+            | Q(pair__child_b_id=blocker.pk)
+        )
+        .values("pair_id")
+        .first()
+    )
+
+    if reference is None:
+        raise ContactBlockNotFoundError()
+
+    with transaction.atomic():
+        locked_pair = (
+            ContactPair.objects
+            .select_for_update()
+            .get(pk=reference["pair_id"])
+        )
+
+        try:
+            relationship = (
+                ContactRelationship.objects
+                .select_for_update()
+                .select_related("source_request")
+                .get(
+                    pk=relationship_uuid,
+                    pair=locked_pair,
+                )
+            )
+        except ContactRelationship.DoesNotExist:
+            raise ContactBlockNotFoundError() from None
+
+        # Revalidamos el estado actual del actor y su pertenencia
+        # al par; no confiamos en una instancia User desactualizada.
+        current_blocker = (
+            User.objects.filter(
+                pk=blocker.pk,
+                user_type=UserType.CHILD,
+                is_active=True,
+            )
+            .first()
+        )
+
+        if current_blocker is None:
+            raise ContactBlockEligibilityError()
+
+        if current_blocker.pk == locked_pair.child_a_id:
+            blocked_id = locked_pair.child_b_id
+        elif current_blocker.pk == locked_pair.child_b_id:
+            blocked_id = locked_pair.child_a_id
+        else:
+            raise ContactBlockNotFoundError()
+
+        if reason not in ContactBlockReason.values:
+            raise ContactBlockReasonInvalidError()
+
+        if (
+            relationship.status
+            != ContactRelationshipStatus.ACTIVE
+        ):
+            raise ContactBlockConflictError()
+
+        if ContactBlock.objects.filter(
+            blocker_id=current_blocker.pk,
+            blocked_id=blocked_id,
+            status=ContactBlockStatus.ACTIVE,
+        ).exists():
+            raise ContactBlockConflictError()
+
+        block = ContactBlock(
+            pair=locked_pair,
+            origin_relationship=relationship,
+            blocker=current_blocker,
+            blocked_id=blocked_id,
+            reason=reason,
+        )
+
+        block.full_clean()
+        block.save()
+
+        return block

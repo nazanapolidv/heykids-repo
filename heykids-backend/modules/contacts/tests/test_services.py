@@ -23,6 +23,10 @@ from modules.contacts.exceptions import (
     ContactRelationshipNotFoundError,
     ContactRevocationConflictError,
     ContactRevocationEligibilityError,
+    ContactBlockNotFoundError,
+    ContactBlockEligibilityError,
+    ContactBlockReasonInvalidError,
+    ContactBlockConflictError,
 )
 from modules.contacts.models import (
     ContactDiscoveryToken,
@@ -51,6 +55,7 @@ from modules.contacts.services import (
     decide_contact_request,
     cancel_contact_request,
     revoke_contact_relationship,
+    block_contact,
 )
 from modules.families.models import (
     Family,
@@ -2604,4 +2609,373 @@ class RevokeContactRelationshipTests(TestCase):
         self.assertEqual(
             self.contact_request.status,
             ContactRequestStatus.APPROVED,
+        )
+
+class BlockContactTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.primary_a = User.objects.create_adult(
+            email="block-primary-a@example.com",
+            alias="block.primary.a",
+            password="SecurePassword123!",
+        )
+        cls.primary_b = User.objects.create_adult(
+            email="block-primary-b@example.com",
+            alias="block.primary.b",
+            password="SecurePassword123!",
+        )
+        cls.child_a = User.objects.create_child(
+            alias="block.child.a",
+        )
+        cls.child_b = User.objects.create_child(
+            alias="block.child.b",
+        )
+        cls.outsider = User.objects.create_child(
+            alias="block.outsider",
+        )
+
+        cls.family_a = Family.objects.create(
+            name="Block Family A",
+            created_by=cls.primary_a,
+        )
+        cls.family_b = Family.objects.create(
+            name="Block Family B",
+            created_by=cls.primary_b,
+        )
+
+        for family, guardian, child in (
+            (cls.family_a, cls.primary_a, cls.child_a),
+            (cls.family_b, cls.primary_b, cls.child_b),
+        ):
+            FamilyMembership.objects.create(
+                family=family,
+                user=guardian,
+            )
+            FamilyMembership.objects.create(
+                family=family,
+                user=child,
+            )
+            GuardianRelationship.objects.create(
+                family=family,
+                guardian=guardian,
+                child=child,
+                role=GuardianRole.PRIMARY,
+                created_by=guardian,
+            )
+
+        cls.contact_request = create_contact_request_by_alias(
+            requester=cls.child_a,
+            alias=cls.child_b.alias,
+        )
+
+        for guardian, child in (
+            (cls.primary_a, cls.child_a),
+            (cls.primary_b, cls.child_b),
+        ):
+            approval = ContactApproval.objects.get(
+                contact_request=cls.contact_request,
+                child=child,
+            )
+            decide_contact_request(
+                guardian=guardian,
+                approval_id=approval.pk,
+                decision=ContactApprovalDecision.APPROVED,
+            )
+
+        cls.relationship = ContactRelationship.objects.get(
+            source_request=cls.contact_request,
+        )
+
+    def _block(self, blocker=None, reason=None):
+        kwargs = {
+            "blocker": blocker or self.child_a,
+            "relationship_id": self.relationship.pk,
+        }
+        if reason is not None:
+            kwargs["reason"] = reason
+        return block_contact(**kwargs)
+
+    def test_block_001_child_creates_active_block(self):
+        block = self._block(
+            reason=ContactBlockReason.UNCOMFORTABLE,
+        )
+
+        self.assertEqual(block.pair_id, self.relationship.pair_id)
+        self.assertEqual(
+            block.origin_relationship_id,
+            self.relationship.pk,
+        )
+        self.assertEqual(block.blocker_id, self.child_a.pk)
+        self.assertEqual(block.blocked_id, self.child_b.pk)
+        self.assertEqual(block.status, ContactBlockStatus.ACTIVE)
+        self.assertEqual(
+            block.reason,
+            ContactBlockReason.UNCOMFORTABLE,
+        )
+        self.assertIsNone(block.resolved_by_id)
+        self.assertIsNone(block.resolved_at)
+
+    def test_block_002_uses_default_reason(self):
+        block = self._block()
+
+        self.assertEqual(
+            block.reason,
+            ContactBlockReason.NOT_SPECIFIED,
+        )
+
+    def test_block_003_rejects_duplicate_active_direction(self):
+        original = self._block(
+            reason=ContactBlockReason.UNCOMFORTABLE,
+        )
+
+        with self.assertRaises(ContactBlockConflictError):
+            self._block(
+                reason=ContactBlockReason.OTHER,
+            )
+
+        original.refresh_from_db()
+
+        self.assertEqual(ContactBlock.objects.count(), 1)
+        self.assertEqual(
+            original.reason,
+            ContactBlockReason.UNCOMFORTABLE,
+        )
+        self.assertEqual(
+            original.status,
+            ContactBlockStatus.ACTIVE,
+        )
+
+    def test_block_004_allows_independent_reciprocal_block(self):
+        block_a = self._block(blocker=self.child_a)
+        block_b = self._block(
+            blocker=self.child_b,
+            reason=ContactBlockReason.NO_LONGER_WANT_CONTACT,
+        )
+
+        self.assertNotEqual(block_a.pk, block_b.pk)
+        self.assertEqual(ContactBlock.objects.count(), 2)
+        self.assertEqual(
+            ContactBlock.objects.filter(
+                status=ContactBlockStatus.ACTIVE,
+            ).count(),
+            2,
+        )
+        self.assertEqual(block_a.blocker_id, block_b.blocked_id)
+        self.assertEqual(block_a.blocked_id, block_b.blocker_id)
+
+    def test_block_005_unrelated_child_cannot_block(self):
+        with self.assertRaises(ContactBlockNotFoundError):
+            self._block(blocker=self.outsider)
+
+        self.assertFalse(ContactBlock.objects.exists())
+
+    def test_block_006_adult_cannot_block(self):
+        with self.assertRaises(ContactBlockEligibilityError):
+            self._block(blocker=self.primary_a)
+
+        self.assertFalse(ContactBlock.objects.exists())
+
+    def test_block_007_inactive_child_cannot_block(self):
+        self.child_a.is_active = False
+        self.child_a.save(update_fields=["is_active"])
+
+        with self.assertRaises(ContactBlockEligibilityError):
+            self._block()
+
+        self.assertFalse(ContactBlock.objects.exists())
+
+    def test_block_008_rejects_invalid_reason(self):
+        with self.assertRaises(ContactBlockReasonInvalidError):
+            self._block(reason="INVALID_REASON")
+
+        self.assertFalse(ContactBlock.objects.exists())
+
+    def test_block_009_revoked_relationship_cannot_be_blocked(self):
+        revoke_contact_relationship(
+            guardian=self.primary_a,
+            relationship_id=self.relationship.pk,
+        )
+
+        with self.assertRaises(ContactBlockConflictError):
+            self._block()
+
+        self.assertFalse(ContactBlock.objects.exists())
+
+    def test_block_010_does_not_modify_relationship_or_request(self):
+        block = self._block()
+
+        self.relationship.refresh_from_db()
+        self.contact_request.refresh_from_db()
+
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.ACTIVE,
+        )
+        self.assertIsNone(self.relationship.revoked_by_id)
+        self.assertIsNone(self.relationship.revoked_at)
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.APPROVED,
+        )
+        self.assertEqual(
+            block.origin_relationship_id,
+            self.relationship.pk,
+        )
+
+    def test_block_011_archived_family_does_not_prevent_blocking(self):
+        self.family_a.status = FamilyStatus.ARCHIVED
+        self.family_a.archived_by = self.primary_a
+        self.family_a.archived_at = timezone.now()
+        self.family_a.save(
+            update_fields=[
+                "status",
+                "archived_by",
+                "archived_at",
+                "updated_at",
+            ]
+        )
+
+        block = self._block()
+
+        self.assertEqual(
+            block.status,
+            ContactBlockStatus.ACTIVE,
+        )
+        self.assertEqual(
+            block.blocker_id,
+            self.child_a.pk,
+        )
+
+    def test_block_012_inactive_target_does_not_prevent_blocking(self):
+        self.child_b.is_active = False
+        self.child_b.save(update_fields=["is_active"])
+
+        block = self._block()
+
+        self.assertEqual(
+            block.status,
+            ContactBlockStatus.ACTIVE,
+        )
+        self.assertEqual(
+            block.blocked_id,
+            self.child_b.pk,
+        )
+
+    def test_block_013_missing_or_invalid_relationship_is_not_found(self):
+        for relationship_id in (
+            uuid4(),
+            "not-a-uuid",
+        ):
+            with self.subTest(relationship_id=relationship_id):
+                with self.assertRaises(
+                    ContactBlockNotFoundError
+                ):
+                    block_contact(
+                        blocker=self.child_a,
+                        relationship_id=relationship_id,
+                    )
+
+        self.assertFalse(ContactBlock.objects.exists())
+
+    def test_block_014_resolved_block_allows_new_block(self):
+        original = self._block(
+            reason=ContactBlockReason.UNCOMFORTABLE,
+        )
+
+        original.status = ContactBlockStatus.RESOLVED
+        original.resolved_by = self.primary_a
+        original.resolved_at = timezone.now()
+        original.save(
+            update_fields=[
+                "status",
+                "resolved_by",
+                "resolved_at",
+                "updated_at",
+            ]
+        )
+
+        original_resolved_at = original.resolved_at
+
+        new_block = self._block(
+            reason=ContactBlockReason.NO_LONGER_WANT_CONTACT,
+        )
+
+        original.refresh_from_db()
+
+        self.assertNotEqual(original.pk, new_block.pk)
+        self.assertEqual(
+            original.status,
+            ContactBlockStatus.RESOLVED,
+        )
+        self.assertEqual(
+            original.reason,
+            ContactBlockReason.UNCOMFORTABLE,
+        )
+        self.assertEqual(
+            original.resolved_by_id,
+            self.primary_a.pk,
+        )
+        self.assertEqual(
+            original.resolved_at,
+            original_resolved_at,
+        )
+
+        self.assertEqual(
+            new_block.status,
+            ContactBlockStatus.ACTIVE,
+        )
+        self.assertEqual(
+            new_block.reason,
+            ContactBlockReason.NO_LONGER_WANT_CONTACT,
+        )
+
+        self.assertEqual(
+            ContactBlock.objects.filter(
+                blocker=self.child_a,
+                blocked=self.child_b,
+            ).count(),
+            2,
+        )
+        self.assertEqual(
+            ContactBlock.objects.filter(
+                blocker=self.child_a,
+                blocked=self.child_b,
+                status=ContactBlockStatus.ACTIVE,
+            ).count(),
+            1,
+        )
+
+    def test_block_015_accepts_every_defined_reason(self):
+        for reason in ContactBlockReason.values:
+            with self.subTest(reason=reason):
+                block = self._block(reason=reason)
+
+                self.assertEqual(block.reason, reason)
+                self.assertEqual(
+                    block.status,
+                    ContactBlockStatus.ACTIVE,
+                )
+
+                # Dejamos el bloqueo como histórico para poder
+                # probar el siguiente motivo dentro del mismo caso.
+                block.status = ContactBlockStatus.RESOLVED
+                block.resolved_by = self.primary_a
+                block.resolved_at = timezone.now()
+                block.save(
+                    update_fields=[
+                        "status",
+                        "resolved_by",
+                        "resolved_at",
+                        "updated_at",
+                    ]
+                )
+
+        self.assertEqual(
+            ContactBlock.objects.count(),
+            len(ContactBlockReason.values),
+        )
+        self.assertFalse(
+            ContactBlock.objects.filter(
+                status=ContactBlockStatus.ACTIVE,
+            ).exists()
         )

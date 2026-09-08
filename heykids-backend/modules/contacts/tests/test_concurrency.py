@@ -15,6 +15,9 @@ from modules.contacts.models import (
     ContactApprovalDecision,
     ContactRelationship,
     ContactRelationshipStatus,
+    ContactBlock,
+    ContactBlockReason,
+    ContactBlockStatus,
 )
 from modules.contacts.services import (
     create_contact_request_by_alias,
@@ -24,6 +27,7 @@ from modules.contacts.services import (
     decide_contact_request,
     cancel_contact_request,
     revoke_contact_relationship,
+    block_contact,
 )
 from modules.contacts.exceptions import (
     ContactDecisionConflictError,
@@ -32,6 +36,7 @@ from modules.contacts.exceptions import (
     ContactCancellationConflictError,
     ContactDecisionConflictError,
     ContactRevocationConflictError,
+    ContactBlockConflictError,
 )
 from modules.families.models import (
     Family,
@@ -1511,3 +1516,314 @@ class ContactRevocationConcurrencyTests(TransactionTestCase):
             self.relationship.revoked_at,
             winner[2],
         )
+
+
+class ContactBlockConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        # Reutilizamos el fixture que crea dos familias, dos PRIMARY,
+        # dos CHILD y una ContactRelationship ACTIVE aprobada.
+        ContactRevocationConcurrencyTests.setUp(self)
+
+    def _block_worker(
+        self,
+        *,
+        blocker_id,
+        reason,
+        barrier,
+    ):
+        close_old_connections()
+
+        try:
+            blocker = User.objects.get(pk=blocker_id)
+            barrier.wait(timeout=10)
+
+            try:
+                block = block_contact(
+                    blocker=blocker,
+                    relationship_id=self.relationship.pk,
+                    reason=reason,
+                )
+            except ContactBlockConflictError:
+                return "conflict", blocker_id, None, None
+
+            return (
+                "completed",
+                blocker_id,
+                block.pk,
+                block.reason,
+            )
+        finally:
+            close_old_connections()
+
+    def test_block_concurrency_001_same_direction_creates_once(self):
+        barrier = Barrier(2)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_a = executor.submit(
+                self._block_worker,
+                blocker_id=self.child_a.pk,
+                reason=ContactBlockReason.UNCOMFORTABLE,
+                barrier=barrier,
+            )
+            future_b = executor.submit(
+                self._block_worker,
+                blocker_id=self.child_a.pk,
+                reason=ContactBlockReason.NO_LONGER_WANT_CONTACT,
+                barrier=barrier,
+            )
+
+            result_a = future_a.result(timeout=20)
+            result_b = future_b.result(timeout=20)
+
+        results = [result_a, result_b]
+
+        self.assertCountEqual(
+            [result[0] for result in results],
+            ["completed", "conflict"],
+        )
+
+        winner = next(
+            result
+            for result in results
+            if result[0] == "completed"
+        )
+
+        blocks = ContactBlock.objects.filter(
+            pair=self.relationship.pair,
+            blocker=self.child_a,
+            blocked=self.child_b,
+            status=ContactBlockStatus.ACTIVE,
+        )
+
+        self.assertEqual(blocks.count(), 1)
+
+        block = blocks.get()
+
+        self.assertEqual(block.pk, winner[2])
+        self.assertEqual(block.reason, winner[3])
+        self.assertEqual(
+            block.origin_relationship_id,
+            self.relationship.pk,
+        )
+        self.assertIsNone(block.resolved_by_id)
+        self.assertIsNone(block.resolved_at)
+
+        # La operación perdedora no debe sobrescribir el motivo.
+        self.assertIn(
+            block.reason,
+            {
+                ContactBlockReason.UNCOMFORTABLE,
+                ContactBlockReason.NO_LONGER_WANT_CONTACT,
+            },
+        )
+
+        self.relationship.refresh_from_db()
+        self.contact_request.refresh_from_db()
+
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.ACTIVE,
+        )
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.APPROVED,
+        )
+
+    def test_block_concurrency_002_reciprocal_blocks_both_succeed(self):
+        barrier = Barrier(2)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_a = executor.submit(
+                self._block_worker,
+                blocker_id=self.child_a.pk,
+                reason=ContactBlockReason.UNCOMFORTABLE,
+                barrier=barrier,
+            )
+            future_b = executor.submit(
+                self._block_worker,
+                blocker_id=self.child_b.pk,
+                reason=ContactBlockReason.NO_LONGER_WANT_CONTACT,
+                barrier=barrier,
+            )
+
+            result_a = future_a.result(timeout=20)
+            result_b = future_b.result(timeout=20)
+
+        self.assertEqual(result_a[0], "completed")
+        self.assertEqual(result_b[0], "completed")
+
+        blocks = ContactBlock.objects.filter(
+            pair=self.relationship.pair,
+            status=ContactBlockStatus.ACTIVE,
+        )
+
+        self.assertEqual(blocks.count(), 2)
+
+        block_a = blocks.get(
+            blocker=self.child_a,
+            blocked=self.child_b,
+        )
+        block_b = blocks.get(
+            blocker=self.child_b,
+            blocked=self.child_a,
+        )
+
+        self.assertNotEqual(block_a.pk, block_b.pk)
+        self.assertEqual(block_a.pk, result_a[2])
+        self.assertEqual(block_b.pk, result_b[2])
+
+        self.assertEqual(
+            block_a.reason,
+            ContactBlockReason.UNCOMFORTABLE,
+        )
+        self.assertEqual(
+            block_b.reason,
+            ContactBlockReason.NO_LONGER_WANT_CONTACT,
+        )
+
+        for block in (block_a, block_b):
+            self.assertEqual(
+                block.origin_relationship_id,
+                self.relationship.pk,
+            )
+            self.assertIsNone(block.resolved_by_id)
+            self.assertIsNone(block.resolved_at)
+
+        self.relationship.refresh_from_db()
+        self.contact_request.refresh_from_db()
+
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.ACTIVE,
+        )
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.APPROVED,
+        )
+
+    def _revoke_during_block_worker(
+        self,
+        *,
+        guardian_id,
+        barrier,
+    ):
+        close_old_connections()
+
+        try:
+            guardian = User.objects.get(pk=guardian_id)
+            barrier.wait(timeout=10)
+
+            relationship = revoke_contact_relationship(
+                guardian=guardian,
+                relationship_id=self.relationship.pk,
+            )
+
+            return (
+                "completed",
+                guardian_id,
+                relationship.revoked_at,
+            )
+        finally:
+            close_old_connections()
+
+    def test_block_concurrency_003_block_vs_revoke(self):
+        barrier = Barrier(2)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_block = executor.submit(
+                self._block_worker,
+                blocker_id=self.child_a.pk,
+                reason=ContactBlockReason.UNCOMFORTABLE,
+                barrier=barrier,
+            )
+            future_revoke = executor.submit(
+                self._revoke_during_block_worker,
+                guardian_id=self.primary_b.pk,
+                barrier=barrier,
+            )
+
+            block_result = future_block.result(timeout=20)
+            revoke_result = future_revoke.result(timeout=20)
+
+        self.relationship.refresh_from_db()
+        self.contact_request.refresh_from_db()
+
+        # La revocación debe completarse en cualquiera de los
+        # dos órdenes posibles.
+        self.assertEqual(revoke_result[0], "completed")
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.REVOKED,
+        )
+        self.assertEqual(
+            self.relationship.revoked_by_id,
+            self.primary_b.pk,
+        )
+        self.assertEqual(
+            self.relationship.revoked_at,
+            revoke_result[2],
+        )
+
+        blocks = ContactBlock.objects.filter(
+            pair=self.relationship.pair,
+        )
+
+        if block_result[0] == "completed":
+            # El bloqueo ganó primero. La revocación posterior
+            # debe conservarlo como medida de protección.
+            self.assertEqual(blocks.count(), 1)
+
+            block = blocks.get()
+
+            self.assertEqual(block.pk, block_result[2])
+            self.assertEqual(
+                block.status,
+                ContactBlockStatus.ACTIVE,
+            )
+            self.assertEqual(
+                block.blocker_id,
+                self.child_a.pk,
+            )
+            self.assertEqual(
+                block.blocked_id,
+                self.child_b.pk,
+            )
+            self.assertEqual(
+                block.origin_relationship_id,
+                self.relationship.pk,
+            )
+            self.assertEqual(
+                block.reason,
+                ContactBlockReason.UNCOMFORTABLE,
+            )
+            self.assertIsNone(block.resolved_by_id)
+            self.assertIsNone(block.resolved_at)
+
+        else:
+            # La revocación ganó primero. No se puede crear
+            # un bloqueo nuevo sobre una relación REVOKED.
+            self.assertEqual(block_result[0], "conflict")
+            self.assertFalse(blocks.exists())
+
+        # Ninguna transición modifica la solicitud aprobada
+        # ni sus dos decisiones parentales.
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.APPROVED,
+        )
+        self.assertEqual(
+            ContactApproval.objects.filter(
+                contact_request=self.contact_request,
+                decision=ContactApprovalDecision.APPROVED,
+            ).count(),
+            2,
+        )
+
+        # Una vez revocada, la relación no admite un bloqueo
+        # nuevo, independientemente de quién ganó la carrera.
+        with self.assertRaises(ContactBlockConflictError):
+            block_contact(
+                blocker=User.objects.get(pk=self.child_b.pk),
+                relationship_id=self.relationship.pk,
+                reason=ContactBlockReason.OTHER,
+            )

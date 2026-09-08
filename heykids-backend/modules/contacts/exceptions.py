@@ -98,3 +98,27 @@ class ContactRevocationConflictError(ContactDomainError):
     """
     La relación ya no está ACTIVE y no puede volver a revocarse.
     """
+
+class ContactBlockNotFoundError(ContactDomainError):
+    """
+    La relación no existe o no pertenece al CHILD que intenta bloquear.
+    """
+
+
+class ContactBlockEligibilityError(ContactDomainError):
+    """
+    El actor no es un CHILD activo habilitado para bloquear.
+    """
+
+
+class ContactBlockReasonInvalidError(ContactDomainError):
+    """
+    El motivo de bloqueo no pertenece al catálogo permitido.
+    """
+
+
+class ContactBlockConflictError(ContactDomainError):
+    """
+    La relación no está ACTIVE o ya existe un bloqueo activo
+    en la misma dirección.
+    """
