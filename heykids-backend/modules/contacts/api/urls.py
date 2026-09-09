@@ -12,6 +12,8 @@ from .views import (
     ContactApprovalApproveView,
     ContactApprovalRejectView,
     ContactApprovalsPendingView,
+    ContactListView,
+    ContactRelationshipBlockView,
 )
 
 
@@ -73,5 +75,15 @@ urlpatterns = [
         "approvals/<uuid:approval_id>/reject/",
         ContactApprovalRejectView.as_view(),
         name="approval-reject",
+    ),
+    path(
+        "",
+        ContactListView.as_view(),
+        name="contact-list",
+    ),
+    path(
+        "relationships/<uuid:relationship_id>/block/",
+        ContactRelationshipBlockView.as_view(),
+        name="relationship-block",
     ),
 ]

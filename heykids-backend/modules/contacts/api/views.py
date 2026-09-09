@@ -24,12 +24,14 @@ from modules.contacts.services import (
     create_contact_request_by_token,
     cancel_contact_request,
     decide_contact_request,
+    block_contact,
 )
 from modules.contacts.selectors import (
     list_received_contact_requests,
     list_sent_contact_requests,
     get_contact_approval_for_guardian,
     list_pending_contact_approvals_for_guardian,
+    list_contacts_for_child,
 )
 from .exceptions import translate_contact_error
 from .serializers import (
@@ -42,6 +44,9 @@ from .serializers import (
     ContactRequestCreationOutputSerializer,
     ContactRequestHistoryOutputSerializer,
     ContactApprovalOutputSerializer,
+    ContactBlockInputSerializer,
+    ContactBlockOutputSerializer,
+    ContactRelationshipOutputSerializer,
 )
 from .throttling import ContactsRateThrottle
 
@@ -517,3 +522,83 @@ class ContactApprovalRejectView(
     ContactApprovalDecisionBaseView
 ):
     decision = ContactApprovalDecision.REJECTED
+
+class ContactListView(ContactsAPIView):
+    """
+    Lista las relaciones de contacto ACTIVE del CHILD.
+
+    Una relación puede continuar visible aunque exista un
+    bloqueo. communication_enabled refleja la autorización
+    efectiva actual sin revelar la causa.
+    """
+
+    permission_classes = (
+        IsAuthenticated,
+        IsActiveAccount,
+        IsChild,
+    )
+    throttle_classes = (ContactsRateThrottle,)
+    contact_rate_scope = "read"
+    pagination_class = ContactRequestPagination
+
+    def get(self, request):
+        queryset = (
+            list_contacts_for_child(
+                child=request.user,
+            )
+            .order_by("-created_at", "-pk")
+        )
+
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(
+            queryset,
+            request,
+            view=self,
+        )
+
+        serializer = ContactRelationshipOutputSerializer(
+            page,
+            many=True,
+            context={"child": request.user},
+        )
+
+        return paginator.get_paginated_response(
+            serializer.data
+        )
+
+
+class ContactRelationshipBlockView(ContactsAPIView):
+    """
+    Permite al CHILD bloquear inmediatamente una relación propia.
+
+    La relación permanece ACTIVE; el bloqueo impide
+    bilateralmente la comunicación.
+    """
+
+    permission_classes = (
+        IsAuthenticated,
+        IsActiveAccount,
+        IsChild,
+    )
+    throttle_classes = (ContactsRateThrottle,)
+    contact_rate_scope = "mutation"
+
+    def post(self, request, relationship_id):
+        serializer = ContactBlockInputSerializer(
+            data=request.data,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            block = block_contact(
+                blocker=request.user,
+                relationship_id=relationship_id,
+                reason=serializer.validated_data["reason"],
+            )
+        except ContactDomainError as exc:
+            raise translate_contact_error(exc) from exc
+
+        return Response(
+            ContactBlockOutputSerializer(block).data,
+            status=status.HTTP_201_CREATED,
+        )

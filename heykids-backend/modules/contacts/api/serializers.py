@@ -169,3 +169,58 @@ class ContactApprovalOutputSerializer(serializers.Serializer):
             return "SENT"
 
         return "RECEIVED"
+
+class ContactRelationshipOutputSerializer(serializers.Serializer):
+    """
+    Relación activa visible para el CHILD autenticado.
+
+    No revela qué lado originó un eventual bloqueo.
+    """
+
+    id = serializers.UUIDField(read_only=True)
+    alias = serializers.SerializerMethodField()
+    status = serializers.CharField(read_only=True)
+    communication_enabled = serializers.SerializerMethodField()
+    created_at = serializers.DateTimeField(read_only=True)
+
+    def get_alias(self, obj):
+        child = self.context["child"]
+
+        if obj.pair.child_a_id == child.pk:
+            return obj.pair.child_b.alias
+
+        return obj.pair.child_a.alias
+
+    def get_communication_enabled(self, obj):
+        from modules.contacts.services import can_communicate
+
+        child = self.context["child"]
+
+        if obj.pair.child_a_id == child.pk:
+            other = obj.pair.child_b
+        else:
+            other = obj.pair.child_a
+
+        return can_communicate(
+            child_a=child,
+            child_b=other,
+        )
+
+
+class ContactBlockOutputSerializer(serializers.Serializer):
+    """
+    Bloqueo creado por el CHILD autenticado.
+    """
+
+    id = serializers.UUIDField(read_only=True)
+    relationship_id = serializers.UUIDField(
+        source="origin_relationship_id",
+        read_only=True,
+    )
+    blocked_alias = serializers.CharField(
+        source="blocked.alias",
+        read_only=True,
+    )
+    reason = serializers.CharField(read_only=True)
+    status = serializers.CharField(read_only=True)
+    created_at = serializers.DateTimeField(read_only=True)
