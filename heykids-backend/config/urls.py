@@ -15,4 +15,8 @@ urlpatterns = [
         "api/v1/families/",
         include("modules.families.api.urls"),
     ),
+    path(
+    "api/v1/contacts/",
+    include("modules.contacts.api.urls"),
+),
 ]

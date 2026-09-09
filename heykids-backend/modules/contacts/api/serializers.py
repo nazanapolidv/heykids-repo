@@ -2,8 +2,10 @@ from collections.abc import Mapping
 
 from rest_framework import serializers
 
-from modules.contacts.models import ContactBlockReason
-
+from modules.contacts.models import (
+    ContactBlockReason, 
+    ContactRequestStatus,
+)
 
 class StrictInputSerializer(serializers.Serializer):
     """
@@ -84,3 +86,44 @@ class ContactDiscoveryOutputSerializer(serializers.Serializer):
     """
 
     alias = serializers.CharField(read_only=True)
+
+class ContactRequestCreationOutputSerializer(serializers.Serializer):
+    """
+    Respuesta mínima de una solicitud creada.
+
+    El ID identifica la solicitud propia y permite cancelarla
+    posteriormente. No se exponen IDs de niños, familias,
+    pares, aprobaciones ni tokens de discovery.
+    """
+
+    id = serializers.UUIDField(read_only=True)
+    target_alias = serializers.CharField(
+        source="target.alias",
+        read_only=True,
+    )
+    status = serializers.CharField(read_only=True)
+    created_at = serializers.DateTimeField(read_only=True)
+
+class ContactRequestHistoryOutputSerializer(serializers.Serializer):
+    """
+    Representación de una solicitud dentro del alcance propio.
+
+    La dirección se recibe desde la view, nunca desde el cliente.
+    No expone identidades internas ni decisiones parentales.
+    """
+
+    id = serializers.UUIDField(read_only=True)
+    other_alias = serializers.SerializerMethodField()
+    direction = serializers.SerializerMethodField()
+    status = serializers.CharField(read_only=True)
+    created_at = serializers.DateTimeField(read_only=True)
+    updated_at = serializers.DateTimeField(read_only=True)
+    resolved_at = serializers.DateTimeField(read_only=True)
+
+    def get_other_alias(self, obj):
+        if self.context["direction"] == "SENT":
+            return obj.target.alias
+        return obj.requester.alias
+
+    def get_direction(self, obj):
+        return self.context["direction"]
