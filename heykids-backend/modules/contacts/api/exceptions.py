@@ -30,6 +30,7 @@ from modules.contacts.exceptions import (
     ContactBlockResolutionNotFoundError,
     ContactBlockResolutionEligibilityError,
     ContactBlockResolutionConflictError,
+    ContactDiscoveryNotFoundError
 )
 
 
@@ -46,6 +47,7 @@ class DiscoveryUnavailableError(APIException):
 
 
 _NOT_FOUND_ERRORS = (
+    ContactDiscoveryNotFoundError,
     ContactApprovalNotFoundError,
     ContactRequestNotFoundError,
     ContactRelationshipNotFoundError,

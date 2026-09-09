@@ -139,3 +139,9 @@ class ContactBlockResolutionConflictError(ContactDomainError):
     """
     El bloqueo ya no está ACTIVE y no puede volver a resolverse.
     """
+
+class ContactDiscoveryNotFoundError(ContactDomainError):
+    """
+    El CHILD no está disponible para discovery dentro del
+    alcance autorizado del solicitante.
+    """

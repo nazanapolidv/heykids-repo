@@ -77,3 +77,10 @@ class EmptyInputSerializer(StrictInputSerializer):
     """
 
     pass
+
+class ContactDiscoveryOutputSerializer(serializers.Serializer):
+    """
+    Representación mínima de un CHILD disponible para discovery.
+    """
+
+    alias = serializers.CharField(read_only=True)

@@ -33,6 +33,7 @@ from modules.contacts.exceptions import (
     ContactBlockResolutionNotFoundError,
     ContactBlockResolutionEligibilityError,
     ContactBlockResolutionConflictError,
+    ContactDiscoveryNotFoundError
 )
 from modules.contacts.models import (
     ContactApproval,
@@ -1403,3 +1404,141 @@ def can_communicate(
         return False
 
     return True
+
+def _get_discovery_requester(*, requester: User) -> User:
+    """
+    Obtiene el CHILD solicitante desde la DB y verifica
+    que conserve supervisión válida.
+    """
+
+    if (
+        not isinstance(requester, User)
+        or requester.pk is None
+    ):
+        raise ContactRequestEligibilityError()
+
+    current = User.objects.filter(
+        pk=requester.pk,
+        user_type=UserType.CHILD,
+        is_active=True,
+    ).first()
+
+    if (
+        current is None
+        or not _child_has_valid_supervision(child=current)
+    ):
+        raise ContactRequestEligibilityError()
+
+    return current
+
+
+def _get_available_discovery_target(
+    *,
+    requester: User,
+    target: User,
+) -> User:
+    """
+    Comprueba disponibilidad sin crear ContactPair.
+
+    Un target inexistente, inactivo, sin supervisión, igual
+    al solicitante o bloqueado produce el mismo error.
+    """
+
+    if (
+        not isinstance(target, User)
+        or target.pk is None
+        or target.pk == requester.pk
+    ):
+        raise ContactDiscoveryNotFoundError()
+
+    current_target = User.objects.filter(
+        pk=target.pk,
+        user_type=UserType.CHILD,
+        is_active=True,
+    ).first()
+
+    if (
+        current_target is None
+        or not _child_has_valid_supervision(
+            child=current_target
+        )
+    ):
+        raise ContactDiscoveryNotFoundError()
+
+    # No creamos el par: discovery es una consulta.
+    # Un bloqueo histórico ACTIVE continúa ocultando al
+    # contacto aunque su Relationship haya sido revocada.
+    blocked = ContactBlock.objects.filter(
+        status=ContactBlockStatus.ACTIVE,
+    ).filter(
+        Q(
+            pair__child_a_id=requester.pk,
+            pair__child_b_id=current_target.pk,
+        )
+        | Q(
+            pair__child_a_id=current_target.pk,
+            pair__child_b_id=requester.pk,
+        )
+    ).exists()
+
+    if blocked:
+        raise ContactDiscoveryNotFoundError()
+
+    return current_target
+
+
+def discover_contact_by_alias(
+    *,
+    requester: User,
+    alias: str,
+) -> User:
+    """
+    Discovery exacto y autorizado por alias.
+
+    No crea solicitudes ni relaciones. El caller HTTP solo
+    debe exponer la representación mínima del target.
+    """
+
+    current_requester = _get_discovery_requester(
+        requester=requester,
+    )
+
+    if not isinstance(alias, str) or not alias.strip():
+        raise ContactDiscoveryNotFoundError()
+
+    target = get_discoverable_child_by_alias(alias=alias)
+
+    return _get_available_discovery_target(
+        requester=current_requester,
+        target=target,
+    )
+
+
+def discover_contact_by_token(
+    *,
+    requester: User,
+    raw_token: str,
+) -> User:
+    """
+    Discovery autorizado mediante QR.
+
+    No consume el token. El token solo pasa a USED cuando
+    create_contact_request_by_token() completa exitosamente.
+    """
+
+    current_requester = _get_discovery_requester(
+        requester=requester,
+    )
+
+    # Reutilizamos la validación de hash, estado y vencimiento.
+    target = resolve_discovery_token(raw_token=raw_token)
+
+    try:
+        return _get_available_discovery_target(
+            requester=current_requester,
+            target=target,
+        )
+    except ContactDiscoveryNotFoundError:
+        # Self-discovery, bloqueo y falta de supervisión del
+        # target no deben distinguirse de un QR no disponible.
+        raise DiscoveryTokenInvalidError() from None

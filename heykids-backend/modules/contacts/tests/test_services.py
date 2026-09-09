@@ -32,6 +32,7 @@ from modules.contacts.exceptions import (
     ContactBlockResolutionNotFoundError,
     ContactBlockResolutionEligibilityError,
     ContactBlockResolutionConflictError,
+    ContactDiscoveryNotFoundError,
 )
 from modules.contacts.models import (
     ContactDiscoveryToken,
@@ -63,6 +64,8 @@ from modules.contacts.services import (
     block_contact,
     resolve_contact_block,
     can_communicate,
+    discover_contact_by_alias,
+    discover_contact_by_token,
 )
 from modules.families.models import (
     Family,
@@ -3713,3 +3716,218 @@ class CanCommunicateTests(TestCase):
         )
 
         self._assert_communication(False)
+
+
+class AuthorizedDiscoveryTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        BlockContactTests.setUpTestData.__func__(cls)
+
+    def test_discovery_001_alias_exact_and_normalized(self):
+        target = discover_contact_by_alias(
+            requester=self.child_a,
+            alias=f"  {self.child_b.alias.upper()}  ",
+        )
+
+        self.assertEqual(target.pk, self.child_b.pk)
+
+        with self.assertRaises(ContactDiscoveryNotFoundError):
+            discover_contact_by_alias(
+                requester=self.child_a,
+                alias=self.child_b.alias[:5],
+            )
+
+    def test_discovery_002_unavailable_targets_are_neutral(self):
+        cases = (
+            "alias.inexistente",
+            self.primary_b.alias,
+            self.outsider.alias,
+            self.child_a.alias,
+        )
+
+        for alias in cases:
+            with self.subTest(alias=alias):
+                with self.assertRaises(
+                    ContactDiscoveryNotFoundError
+                ):
+                    discover_contact_by_alias(
+                        requester=self.child_a,
+                        alias=alias,
+                    )
+
+    def test_discovery_003_inactive_target_is_unavailable(self):
+        User.objects.filter(pk=self.child_b.pk).update(
+            is_active=False,
+        )
+
+        with self.assertRaises(ContactDiscoveryNotFoundError):
+            discover_contact_by_alias(
+                requester=self.child_a,
+                alias=self.child_b.alias,
+            )
+
+    def test_discovery_004_requester_requires_valid_supervision(self):
+        User.objects.filter(pk=self.child_a.pk).update(
+            is_active=False,
+        )
+
+        with self.assertRaises(ContactRequestEligibilityError):
+            discover_contact_by_alias(
+                requester=self.child_a,
+                alias=self.child_b.alias,
+            )
+
+    def test_discovery_005_archived_requester_family_denied(self):
+        self.family_a.status = FamilyStatus.ARCHIVED
+        self.family_a.archived_by = self.primary_a
+        self.family_a.archived_at = timezone.now()
+        self.family_a.save(
+            update_fields=[
+                "status",
+                "archived_by",
+                "archived_at",
+                "updated_at",
+            ]
+        )
+
+        with self.assertRaises(ContactRequestEligibilityError):
+            discover_contact_by_alias(
+                requester=self.child_a,
+                alias=self.child_b.alias,
+            )
+
+    def test_discovery_006_block_hides_both_directions(self):
+        block_contact(
+            blocker=self.child_a,
+            relationship_id=self.relationship.pk,
+            reason=ContactBlockReason.UNCOMFORTABLE,
+        )
+
+        for requester, alias in (
+            (self.child_a, self.child_b.alias),
+            (self.child_b, self.child_a.alias),
+        ):
+            with self.subTest(requester=requester.pk):
+                with self.assertRaises(
+                    ContactDiscoveryNotFoundError
+                ):
+                    discover_contact_by_alias(
+                        requester=requester,
+                        alias=alias,
+                    )
+
+    def test_discovery_007_revocation_does_not_remove_block(self):
+        block_contact(
+            blocker=self.child_a,
+            relationship_id=self.relationship.pk,
+        )
+
+        revoke_contact_relationship(
+            guardian=self.primary_a,
+            relationship_id=self.relationship.pk,
+        )
+
+        with self.assertRaises(ContactDiscoveryNotFoundError):
+            discover_contact_by_alias(
+                requester=self.child_b,
+                alias=self.child_a.alias,
+            )
+
+    def test_discovery_008_qr_resolution_does_not_consume_token(self):
+        token, raw_token = generate_discovery_token(
+            child=self.child_b,
+        )
+
+        target = discover_contact_by_token(
+            requester=self.child_a,
+            raw_token=raw_token,
+        )
+
+        self.assertEqual(target.pk, self.child_b.pk)
+
+        token.refresh_from_db()
+        self.assertEqual(
+            token.status,
+            DiscoveryTokenStatus.ISSUED,
+        )
+        self.assertIsNone(token.used_by_id)
+        self.assertIsNone(token.used_at)
+
+        # Resolver varias veces no consume el QR.
+        second = discover_contact_by_token(
+            requester=self.child_a,
+            raw_token=raw_token,
+        )
+        self.assertEqual(second.pk, self.child_b.pk)
+
+        token.refresh_from_db()
+        self.assertEqual(
+            token.status,
+            DiscoveryTokenStatus.ISSUED,
+        )
+
+    def test_discovery_009_qr_self_and_block_are_neutral(self):
+        token, raw_token = generate_discovery_token(
+            child=self.child_b,
+        )
+
+        with self.assertRaises(DiscoveryTokenInvalidError):
+            discover_contact_by_token(
+                requester=self.child_b,
+                raw_token=raw_token,
+            )
+
+        block_contact(
+            blocker=self.child_a,
+            relationship_id=self.relationship.pk,
+        )
+
+        with self.assertRaises(DiscoveryTokenInvalidError):
+            discover_contact_by_token(
+                requester=self.child_a,
+                raw_token=raw_token,
+            )
+
+        # El rechazo de discovery no consume ni revoca el token.
+        token.refresh_from_db()
+        self.assertEqual(
+            token.status,
+            DiscoveryTokenStatus.ISSUED,
+        )
+        self.assertIsNone(token.used_by_id)
+        self.assertIsNone(token.used_at)
+
+    def test_discovery_010_queries_do_not_create_contact_data(self):
+        initial_pairs = ContactPair.objects.count()
+        initial_requests = ContactRequest.objects.count()
+        initial_blocks = ContactBlock.objects.count()
+
+        discover_contact_by_alias(
+            requester=self.child_a,
+            alias=self.child_b.alias,
+        )
+
+        token, raw_token = generate_discovery_token(
+            child=self.child_b,
+        )
+
+        discover_contact_by_token(
+            requester=self.child_a,
+            raw_token=raw_token,
+        )
+
+        self.assertEqual(ContactPair.objects.count(), initial_pairs)
+        self.assertEqual(
+            ContactRequest.objects.count(),
+            initial_requests,
+        )
+        self.assertEqual(
+            ContactBlock.objects.count(),
+            initial_blocks,
+        )
+
+        token.refresh_from_db()
+        self.assertEqual(
+            token.status,
+            DiscoveryTokenStatus.ISSUED,
+        )
