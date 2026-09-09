@@ -1,6 +1,8 @@
 from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
+from uuid import UUID
+
 from modules.accounts.models import User, UserType
 from modules.accounts.validators import normalize_alias
 from modules.contacts.models import (
@@ -428,4 +430,46 @@ def list_contact_blocks_for_guardian(
             "resolved_by",
         )
         .order_by("-created_at")
+    )
+
+def get_contact_approval_for_guardian(
+    *,
+    guardian: User,
+    approval_id,
+) -> ContactApproval | None:
+    """
+    Obtiene una aprobación dentro del alcance familiar vigente
+    del adulto, sin exigir autoridad PRIMARY.
+
+    Este selector determina visibilidad, no autorización para decidir.
+    """
+
+    if (
+        not isinstance(guardian, User)
+        or guardian.pk is None
+    ):
+        return None
+
+    try:
+        approval_uuid = UUID(str(approval_id))
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+    child_ids = _get_supervised_child_ids_for_guardian(
+        guardian=guardian,
+        primary_only=False,
+    )
+
+    return (
+        ContactApproval.objects.filter(
+            pk=approval_uuid,
+            child_id__in=child_ids,
+        )
+        .select_related(
+            "child",
+            "contact_request",
+            "contact_request__requester",
+            "contact_request__target",
+        )
+        .first()
     )

@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from rest_framework import serializers
 
 from modules.contacts.models import (
-    ContactBlockReason, 
+    ContactBlockReason,
     ContactRequestStatus,
 )
 
@@ -127,3 +127,45 @@ class ContactRequestHistoryOutputSerializer(serializers.Serializer):
 
     def get_direction(self, obj):
         return self.context["direction"]
+
+class ContactApprovalOutputSerializer(serializers.Serializer):
+    """
+    Representación mínima de una aprobación dentro
+    del alcance parental.
+
+    No expone IDs de CHILD, familias, pares ni datos
+    de responsables de la otra familia.
+    """
+
+    id = serializers.UUIDField(read_only=True)
+    request_id = serializers.UUIDField(
+        source="contact_request_id",
+        read_only=True,
+    )
+    child_alias = serializers.CharField(
+        source="child.alias",
+        read_only=True,
+    )
+    other_alias = serializers.SerializerMethodField()
+    direction = serializers.SerializerMethodField()
+    decision = serializers.CharField(read_only=True)
+    request_status = serializers.CharField(
+        source="contact_request.status",
+        read_only=True,
+    )
+    created_at = serializers.DateTimeField(read_only=True)
+    decided_at = serializers.DateTimeField(read_only=True)
+
+    def get_other_alias(self, obj):
+        contact_request = obj.contact_request
+
+        if obj.child_id == contact_request.requester_id:
+            return contact_request.target.alias
+
+        return contact_request.requester.alias
+
+    def get_direction(self, obj):
+        if obj.child_id == obj.contact_request.requester_id:
+            return "SENT"
+
+        return "RECEIVED"

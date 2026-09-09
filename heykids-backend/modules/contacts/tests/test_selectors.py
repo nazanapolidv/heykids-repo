@@ -30,6 +30,7 @@ from modules.contacts.selectors import (
     list_contacts_for_child,
     list_received_contact_requests,
     list_sent_contact_requests,
+    get_contact_approval_for_guardian,
 )
 
 
@@ -857,6 +858,101 @@ class PendingContactApprovalGuardianSelectorTests(TestCase):
                 ).exists()
             )
 
+    def test_guardian_013_primary_can_resolve_approval_in_scope(self):
+        result = get_contact_approval_for_guardian(
+            guardian=self.primary,
+            approval_id=self.approval_a.pk,
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result.pk, self.approval_a.pk)
+        self.assertEqual(result.child_id, self.child_a.pk)
+
+    def test_guardian_014_secondary_can_read_approval_in_scope(self):
+        result = get_contact_approval_for_guardian(
+            guardian=self.secondary,
+            approval_id=self.approval_a.pk,
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result.pk, self.approval_a.pk)
+
+    def test_guardian_015_does_not_expose_other_child_side(self):
+        for guardian in (
+            self.primary,
+            self.secondary,
+        ):
+            with self.subTest(guardian=guardian.pk):
+                result = get_contact_approval_for_guardian(
+                    guardian=guardian,
+                    approval_id=self.approval_b.pk,
+                )
+
+                self.assertIsNone(result)
+
+    def test_guardian_016_unrelated_adult_cannot_resolve_approval(self):
+        result = get_contact_approval_for_guardian(
+            guardian=self.outsider,
+            approval_id=self.approval_a.pk,
+        )
+
+        self.assertIsNone(result)
+
+    def test_guardian_017_unknown_or_invalid_id_returns_none(self):
+        from uuid import uuid4
+
+        for approval_id in (
+            uuid4(),
+            "not-a-uuid",
+            "",
+            None,
+        ):
+            with self.subTest(approval_id=approval_id):
+                result = get_contact_approval_for_guardian(
+                    guardian=self.primary,
+                    approval_id=approval_id,
+                )
+
+                self.assertIsNone(result)
+
+    def test_guardian_018_revoked_relationship_removes_scope(self):
+        self.primary_relationship.status = (
+            GuardianRelationshipStatus.REVOKED
+        )
+        self.primary_relationship.revoked_by = self.primary
+        self.primary_relationship.revoked_at = timezone.now()
+        self.primary_relationship.save(
+            update_fields=[
+                "status",
+                "revoked_by",
+                "revoked_at",
+                "updated_at",
+            ]
+        )
+
+        result = get_contact_approval_for_guardian(
+            guardian=self.primary,
+            approval_id=self.approval_a.pk,
+        )
+
+        self.assertIsNone(result)
+
+    def test_guardian_019_secondary_scope_does_not_make_it_actionable(self):
+        visible = get_contact_approval_for_guardian(
+            guardian=self.secondary,
+            approval_id=self.approval_a.pk,
+        )
+
+        actionable = list_pending_contact_approvals_for_guardian(
+            guardian=self.secondary,
+        )
+
+        self.assertIsNotNone(visible)
+        self.assertFalse(
+            actionable.filter(
+                pk=self.approval_a.pk,
+            ).exists()
+        )
 
 class ContactActivityGuardianSelectorTests(TestCase):
     def setUp(self):

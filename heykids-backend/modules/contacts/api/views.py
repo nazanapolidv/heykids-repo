@@ -1,10 +1,12 @@
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.pagination import PageNumberPagination
 
-from modules.accounts.permissions import IsChild
+from modules.contacts.models import ContactApprovalDecision
+from modules.accounts.permissions import IsAdult, IsChild
 from modules.contacts.exceptions import (
     ContactPairEligibilityError,
     ContactRequestConflictError,
@@ -21,10 +23,13 @@ from modules.contacts.services import (
     create_contact_request_by_alias,
     create_contact_request_by_token,
     cancel_contact_request,
+    decide_contact_request,
 )
 from modules.contacts.selectors import (
     list_received_contact_requests,
     list_sent_contact_requests,
+    get_contact_approval_for_guardian,
+    list_pending_contact_approvals_for_guardian,
 )
 from .exceptions import translate_contact_error
 from .serializers import (
@@ -36,6 +41,7 @@ from .serializers import (
     ContactRequestByQRInputSerializer,
     ContactRequestCreationOutputSerializer,
     ContactRequestHistoryOutputSerializer,
+    ContactApprovalOutputSerializer,
 )
 from .throttling import ContactsRateThrottle
 
@@ -408,3 +414,106 @@ class ContactRequestCancelView(ContactsAPIView):
             ).data,
             status=status.HTTP_200_OK,
         )
+
+class ContactApprovalsPendingView(ContactsAPIView):
+    """
+    Lista las aprobaciones pendientes actualmente visibles
+    y accionables por el PRIMARY autenticado.
+    """
+
+    permission_classes = (
+        IsAuthenticated,
+        IsActiveAccount,
+        IsAdult,
+    )
+    throttle_classes = (ContactsRateThrottle,)
+    contact_rate_scope = "read"
+    pagination_class = ContactRequestPagination
+
+    def get(self, request):
+        queryset = (
+            list_pending_contact_approvals_for_guardian(
+                guardian=request.user,
+            )
+            .order_by("created_at", "pk")
+        )
+
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(
+            queryset,
+            request,
+            view=self,
+        )
+
+        serializer = ContactApprovalOutputSerializer(
+            page,
+            many=True,
+        )
+
+        return paginator.get_paginated_response(
+            serializer.data
+        )
+
+
+class ContactApprovalDecisionBaseView(ContactsAPIView):
+    """
+    Base para aprobar o rechazar una ContactApproval.
+
+    El selector comprueba alcance de lectura.
+    El service realiza la autorización PRIMARY definitiva
+    y toda la transición transaccional.
+    """
+
+    permission_classes = (
+        IsAuthenticated,
+        IsActiveAccount,
+        IsAdult,
+    )
+    throttle_classes = (ContactsRateThrottle,)
+    contact_rate_scope = "decision"
+
+    decision = None
+
+    def post(self, request, approval_id):
+        serializer = EmptyInputSerializer(
+            data=request.data,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        approval = get_contact_approval_for_guardian(
+            guardian=request.user,
+            approval_id=approval_id,
+        )
+
+        if approval is None:
+            raise NotFound("Recurso no encontrado.")
+
+        try:
+            decide_contact_request(
+                guardian=request.user,
+                approval_id=approval.pk,
+                decision=self.decision,
+            )
+        except ContactDomainError as exc:
+            raise translate_contact_error(exc) from exc
+
+        approval.refresh_from_db()
+
+        return Response(
+            ContactApprovalOutputSerializer(
+                approval
+            ).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ContactApprovalApproveView(
+    ContactApprovalDecisionBaseView
+):
+    decision = ContactApprovalDecision.APPROVED
+
+
+class ContactApprovalRejectView(
+    ContactApprovalDecisionBaseView
+):
+    decision = ContactApprovalDecision.REJECTED

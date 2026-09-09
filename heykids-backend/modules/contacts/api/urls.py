@@ -9,6 +9,9 @@ from .views import (
     DiscoveryAliasView,
     DiscoveryQRResolveView,
     DiscoveryQRView,
+    ContactApprovalApproveView,
+    ContactApprovalRejectView,
+    ContactApprovalsPendingView,
 )
 
 
@@ -55,5 +58,20 @@ urlpatterns = [
         "requests/<uuid:request_id>/cancel/",
         ContactRequestCancelView.as_view(),
         name="request-cancel",
+    ),
+    path(
+        "approvals/pending/",
+        ContactApprovalsPendingView.as_view(),
+        name="approvals-pending",
+    ),
+    path(
+        "approvals/<uuid:approval_id>/approve/",
+        ContactApprovalApproveView.as_view(),
+        name="approval-approve",
+    ),
+    path(
+        "approvals/<uuid:approval_id>/reject/",
+        ContactApprovalRejectView.as_view(),
+        name="approval-reject",
     ),
 ]
