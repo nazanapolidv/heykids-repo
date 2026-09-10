@@ -408,6 +408,91 @@ class ContactRequestConcurrencyTests(TransactionTestCase):
             },
         )
 
+    def test_request_concurrency_002_same_direction_creates_one_pending_request(
+        self,
+    ):
+        barrier = Barrier(2)
+
+        with ThreadPoolExecutor(
+            max_workers=2
+        ) as executor:
+            future_1 = executor.submit(
+                self._request_worker,
+                requester_id=self.child_a.pk,
+                target_alias=self.child_b.alias,
+                barrier=barrier,
+            )
+            future_2 = executor.submit(
+                self._request_worker,
+                requester_id=self.child_a.pk,
+                target_alias=self.child_b.alias,
+                barrier=barrier,
+            )
+
+            result_1 = future_1.result(timeout=10)
+            result_2 = future_2.result(timeout=10)
+
+        outcomes = [
+            result_1[0],
+            result_2[0],
+        ]
+
+        self.assertEqual(
+            outcomes.count("created"),
+            1,
+        )
+        self.assertEqual(
+            outcomes.count("conflict"),
+            1,
+        )
+
+        self.assertEqual(
+            ContactPair.objects.count(),
+            1,
+        )
+
+        pending_requests = ContactRequest.objects.filter(
+            status=ContactRequestStatus.PENDING,
+        )
+
+        self.assertEqual(
+            pending_requests.count(),
+            1,
+        )
+
+        contact_request = pending_requests.get()
+
+        self.assertEqual(
+            contact_request.requester_id,
+            self.child_a.pk,
+        )
+        self.assertEqual(
+            contact_request.target_id,
+            self.child_b.pk,
+        )
+
+        approvals = ContactApproval.objects.filter(
+            contact_request=contact_request,
+        )
+
+        self.assertEqual(
+            approvals.count(),
+            2,
+        )
+
+        self.assertSetEqual(
+            set(
+                approvals.values_list(
+                    "child_id",
+                    flat=True,
+                )
+            ),
+            {
+                self.child_a.pk,
+                self.child_b.pk,
+            },
+        )
+
 class DiscoveryTokenConsumptionConcurrencyTests(
     TransactionTestCase
 ):
@@ -800,116 +885,6 @@ class ContactApprovalConcurrencyTests(TransactionTestCase):
             self.contact_request.pk,
         )
 
-        def _decision_worker(
-            self,
-            *,
-            guardian_id,
-            approval_id,
-            decision,
-            barrier: Barrier,
-        ):
-            close_old_connections()
-
-            try:
-                guardian = User.objects.get(
-                    pk=guardian_id,
-                )
-
-                barrier.wait(timeout=5)
-
-                try:
-                    decide_contact_request(
-                        guardian=guardian,
-                        approval_id=approval_id,
-                        decision=decision,
-                    )
-                except ContactDecisionConflictError:
-                    return "conflict"
-
-                return "decided"
-            finally:
-                close_old_connections()
-
-        def test_approval_concurrency_003_approve_vs_reject_never_creates_relationship(
-            self,
-        ):
-            barrier = Barrier(2)
-
-            with ThreadPoolExecutor(
-                max_workers=2
-            ) as executor:
-                future_approve = executor.submit(
-                    self._decision_worker,
-                    guardian_id=self.primary_a.pk,
-                    approval_id=self.approval_a.pk,
-                    decision=ContactApprovalDecision.APPROVED,
-                    barrier=barrier,
-                )
-
-                future_reject = executor.submit(
-                    self._decision_worker,
-                    guardian_id=self.primary_b.pk,
-                    approval_id=self.approval_b.pk,
-                    decision=ContactApprovalDecision.REJECTED,
-                    barrier=barrier,
-                )
-
-                result_approve = future_approve.result(
-                    timeout=10
-                )
-                result_reject = future_reject.result(
-                    timeout=10
-                )
-
-            self.contact_request.refresh_from_db()
-            self.approval_a.refresh_from_db()
-            self.approval_b.refresh_from_db()
-
-            self.assertEqual(
-                result_reject,
-                "decided",
-            )
-
-            self.assertIn(
-                result_approve,
-                {
-                    "decided",
-                    "conflict",
-                },
-            )
-
-            self.assertEqual(
-                self.approval_b.decision,
-                ContactApprovalDecision.REJECTED,
-            )
-
-            self.assertIn(
-                self.approval_a.decision,
-                {
-                    ContactApprovalDecision.PENDING,
-                    ContactApprovalDecision.APPROVED,
-                },
-            )
-
-            self.assertEqual(
-                self.contact_request.status,
-                ContactRequestStatus.REJECTED,
-            )
-
-            self.assertEqual(
-                self.contact_request.resolved_by_id,
-                self.primary_b.pk,
-            )
-
-            self.assertIsNotNone(
-                self.contact_request.resolved_at,
-            )
-
-            self.assertFalse(
-                ContactRelationship.objects.filter(
-                    pair=self.contact_request.pair,
-                ).exists()
-            )
     def _decision_worker(
         self,
         *,
@@ -1013,6 +988,75 @@ class ContactApprovalConcurrencyTests(TransactionTestCase):
 
         self.assertIsNotNone(
             self.contact_request.resolved_at,
+        )
+
+        self.assertFalse(
+            ContactRelationship.objects.filter(
+                pair=self.contact_request.pair,
+            ).exists()
+        )
+
+    def test_approval_concurrency_004_same_approval_is_decided_once(
+        self,
+    ):
+        barrier = Barrier(2)
+
+        with ThreadPoolExecutor(
+            max_workers=2
+        ) as executor:
+            future_1 = executor.submit(
+                self._decision_worker,
+                guardian_id=self.primary_a.pk,
+                approval_id=self.approval_a.pk,
+                decision=ContactApprovalDecision.APPROVED,
+                barrier=barrier,
+            )
+            future_2 = executor.submit(
+                self._decision_worker,
+                guardian_id=self.primary_a.pk,
+                approval_id=self.approval_a.pk,
+                decision=ContactApprovalDecision.APPROVED,
+                barrier=barrier,
+            )
+
+            result_1 = future_1.result(timeout=10)
+            result_2 = future_2.result(timeout=10)
+
+        outcomes = [
+            result_1,
+            result_2,
+        ]
+
+        self.assertEqual(
+            outcomes.count("decided"),
+            1,
+        )
+        self.assertEqual(
+            outcomes.count("conflict"),
+            1,
+        )
+
+        self.contact_request.refresh_from_db()
+        self.approval_a.refresh_from_db()
+        self.approval_b.refresh_from_db()
+
+        self.assertEqual(
+            self.approval_a.decision,
+            ContactApprovalDecision.APPROVED,
+        )
+        self.assertEqual(
+            self.approval_a.decided_by_id,
+            self.primary_a.pk,
+        )
+
+        self.assertEqual(
+            self.approval_b.decision,
+            ContactApprovalDecision.PENDING,
+        )
+
+        self.assertEqual(
+            self.contact_request.status,
+            ContactRequestStatus.PENDING,
         )
 
         self.assertFalse(
