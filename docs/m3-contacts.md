@@ -2,14 +2,15 @@
 
 ## Estado
 
-**IMPLEMENTADO Y VALIDADO EN STAGING — cierre Git pendiente.**
+**CERRADO — implementado, validado en staging e integrado a `main`.**
 
 Fecha de definición inicial: 06/09/2026.
 Fecha de validación operativa: 09/09/2026.
+Fecha de cierre: 09/09/2026.
 
 Este documento constituye la fuente de verdad técnica y operativa del milestone **M3 — Contacts & Authorization** de HeyKids!.
 
-El candidato funcional validado y desplegado en staging es `cf3ae9c` (`merge: integrar cambios recientes de main en M3 contacts`). La validación funcional y operativa del milestone está completa; resta consolidar este documento en el repositorio y efectuar el merge final de `feat/m3-contacts` a `main`.
+El candidato funcional validado y desplegado en staging fue `cf3ae9c` (`merge: integrar cambios recientes de main en M3 contacts`). La consolidación documental quedó registrada en `ea70860` y fue integrada a `main` mediante `f2ea85a` (`merge: integrar M3 contacts con main`).
 
 M3 responde a la pregunta:
 
@@ -1666,7 +1667,7 @@ Secuencia efectivamente ejecutada:
 28. Commit documental y merge a main
 ```
 
-Los pasos 1–27 están completados en contenido/validación. El paso 28 corresponde al cierre Git posterior a esta consolidación.
+Los pasos 1–28 fueron completados. La implementación, validación, consolidación documental y merge a `main` quedaron finalizados.
 
 ---
 
@@ -1687,7 +1688,7 @@ M3.9 Smoke local                  VALIDADO
 M3.10 Staging / Migraciones       VALIDADO
 M3.11 Reboot / Persistencia       VALIDADO
 M3.12 Documentación               CONSOLIDADA EN ESTE DOCUMENTO
-M3.13 Merge final a main          PENDIENTE
+M3.13 Merge final a main          COMPLETADO
 ```
 
 Candidato funcional validado:
@@ -1698,8 +1699,8 @@ cf3ae9c2919b6acc3d3ac92ccb6dd5cc4ffc35c1
 
 Resultado:
 
-> **M3 — Contacts & Authorization está funcional y operativamente completo.**
+> **M3 — Contacts & Authorization está CERRADO: implementado, validado, documentado e integrado a `main`.**
 
-El cierre administrativo del milestone requiere únicamente incorporar esta consolidación documental al repositorio, realizar el merge final de `feat/m3-contacts` a `main` y retirar de forma controlada los fixtures de smoke.
+El cierre administrativo del milestone fue completado. La documentación quedó consolidada, M3 fue integrado a `main` y los fixtures de smoke fueron retirados de forma controlada tanto en local como en staging.
 
 La frontera técnica siguiente es **M4 — Messaging 1:1**, que deberá consumir la autorización de Contacts de forma transaccional antes de persistir o entregar mensajes.
