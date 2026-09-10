@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt.token_blacklist",
     "modules.accounts.apps.AccountsConfig",
     "modules.families.apps.FamiliesConfig",
+    "modules.contacts.apps.ContactsConfig",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -194,3 +195,10 @@ AUTH_REFRESH_COOKIE_PATH = "/api/v1/accounts/session/"
 
 CSRF_COOKIE_SECURE = AUTH_REFRESH_COOKIE_SECURE
 CSRF_COOKIE_SAMESITE = AUTH_REFRESH_COOKIE_SAMESITE
+
+# Contacts — rate limiting compartido entre procesos.
+# La base 1 se reserva para estos contadores.
+CONTACTS_RATE_LIMIT_REDIS_URL = os.environ.get(
+    "CONTACTS_RATE_LIMIT_REDIS_URL",
+    "redis://redis:6379/1",
+)
