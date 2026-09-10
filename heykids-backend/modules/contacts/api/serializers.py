@@ -302,3 +302,24 @@ class GuardianContactBlockOutputSerializer(serializers.Serializer):
     created_at = serializers.DateTimeField(read_only=True)
     updated_at = serializers.DateTimeField(read_only=True)
     resolved_at = serializers.DateTimeField(read_only=True)
+
+class ContactBlockManagementOutputSerializer(serializers.Serializer):
+    """
+    Resultado mínimo de resolver un bloqueo.
+    """
+
+    id = serializers.UUIDField(read_only=True)
+    status = serializers.CharField(read_only=True)
+    resolved_at = serializers.DateTimeField(read_only=True)
+
+
+class ContactRelationshipManagementOutputSerializer(
+    serializers.Serializer
+):
+    """
+    Resultado mínimo de revocar una relación.
+    """
+
+    id = serializers.UUIDField(read_only=True)
+    status = serializers.CharField(read_only=True)
+    revoked_at = serializers.DateTimeField(read_only=True)

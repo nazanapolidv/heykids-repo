@@ -17,6 +17,8 @@ from .views import (
     GuardianChildBlocksView,
     GuardianChildRelationshipsView,
     GuardianChildRequestsView,
+    ContactBlockResolveView,
+    ContactRelationshipRevokeView,
 )
 
 
@@ -103,5 +105,15 @@ urlpatterns = [
         "children/<uuid:child_id>/blocks/",
         GuardianChildBlocksView.as_view(),
         name="child-blocks",
+    ),
+    path(
+        "blocks/<uuid:block_id>/resolve/",
+        ContactBlockResolveView.as_view(),
+        name="block-resolve",
+    ),
+    path(
+        "relationships/<uuid:relationship_id>/revoke/",
+        ContactRelationshipRevokeView.as_view(),
+        name="relationship-revoke",
     ),
 ]

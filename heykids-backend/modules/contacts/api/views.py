@@ -25,6 +25,8 @@ from modules.contacts.services import (
     cancel_contact_request,
     decide_contact_request,
     block_contact,
+    resolve_contact_block,
+    revoke_contact_relationship,
 )
 from modules.contacts.selectors import (
     list_received_contact_requests,
@@ -54,6 +56,8 @@ from .serializers import (
     GuardianContactBlockOutputSerializer,
     GuardianContactRelationshipOutputSerializer,
     GuardianContactRequestOutputSerializer,
+    ContactBlockManagementOutputSerializer,
+    ContactRelationshipManagementOutputSerializer,
 )
 from .throttling import ContactsRateThrottle
 
@@ -722,4 +726,69 @@ class GuardianChildBlocksView(
             queryset,
             GuardianContactBlockOutputSerializer,
             child=child,
+        )
+
+class ContactBlockResolveView(ContactsAPIView):
+    """
+    Resuelve un bloqueo mediante el PRIMARY vigente
+    del CHILD que lo originó.
+    """
+
+    permission_classes = (
+        IsAuthenticated,
+        IsActiveAccount,
+        IsAdult,
+    )
+    throttle_classes = (ContactsRateThrottle,)
+    contact_rate_scope = "mutation"
+
+    def post(self, request, block_id):
+        serializer = EmptyInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            block = resolve_contact_block(
+                guardian=request.user,
+                block_id=block_id,
+            )
+        except ContactDomainError as exc:
+            raise translate_contact_error(exc) from exc
+
+        return Response(
+            ContactBlockManagementOutputSerializer(block).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ContactRelationshipRevokeView(ContactsAPIView):
+    """
+    Revoca una relación ACTIVE mediante el PRIMARY
+    vigente de cualquiera de sus dos CHILD.
+    """
+
+    permission_classes = (
+        IsAuthenticated,
+        IsActiveAccount,
+        IsAdult,
+    )
+    throttle_classes = (ContactsRateThrottle,)
+    contact_rate_scope = "mutation"
+
+    def post(self, request, relationship_id):
+        serializer = EmptyInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            relationship = revoke_contact_relationship(
+                guardian=request.user,
+                relationship_id=relationship_id,
+            )
+        except ContactDomainError as exc:
+            raise translate_contact_error(exc) from exc
+
+        return Response(
+            ContactRelationshipManagementOutputSerializer(
+                relationship
+            ).data,
+            status=status.HTTP_200_OK,
         )
