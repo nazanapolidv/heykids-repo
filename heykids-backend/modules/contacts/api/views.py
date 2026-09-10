@@ -32,6 +32,10 @@ from modules.contacts.selectors import (
     get_contact_approval_for_guardian,
     list_pending_contact_approvals_for_guardian,
     list_contacts_for_child,
+    get_child_for_guardian_supervision,
+    list_contact_blocks_for_guardian,
+    list_contact_relationships_for_guardian,
+    list_contact_requests_for_guardian,
 )
 from .exceptions import translate_contact_error
 from .serializers import (
@@ -47,6 +51,9 @@ from .serializers import (
     ContactBlockInputSerializer,
     ContactBlockOutputSerializer,
     ContactRelationshipOutputSerializer,
+    GuardianContactBlockOutputSerializer,
+    GuardianContactRelationshipOutputSerializer,
+    GuardianContactRequestOutputSerializer,
 )
 from .throttling import ContactsRateThrottle
 
@@ -601,4 +608,118 @@ class ContactRelationshipBlockView(ContactsAPIView):
         return Response(
             ContactBlockOutputSerializer(block).data,
             status=status.HTTP_201_CREATED,
+        )
+
+class GuardianChildSupervisionBaseView(ContactsAPIView):
+    """
+    Base para consultar historial de un CHILD supervisado.
+    """
+
+    permission_classes = (
+        IsAuthenticated,
+        IsActiveAccount,
+        IsAdult,
+    )
+    throttle_classes = (ContactsRateThrottle,)
+    contact_rate_scope = "read"
+    pagination_class = ContactRequestPagination
+
+    def get_child(self, request, child_id):
+        child = get_child_for_guardian_supervision(
+            guardian=request.user,
+            child_id=child_id,
+        )
+
+        if child is None:
+            raise NotFound("Recurso no encontrado.")
+
+        return child
+
+    def paginate(self, request, queryset, serializer_class, *, child):
+        queryset = queryset.order_by(
+            "-created_at",
+            "-pk",
+        )
+
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(
+            queryset,
+            request,
+            view=self,
+        )
+
+        serializer = serializer_class(
+            page,
+            many=True,
+            context={"child": child},
+        )
+
+        return paginator.get_paginated_response(
+            serializer.data
+        )
+
+
+class GuardianChildRequestsView(
+    GuardianChildSupervisionBaseView
+):
+    def get(self, request, child_id):
+        child = self.get_child(
+            request,
+            child_id,
+        )
+
+        queryset = list_contact_requests_for_guardian(
+            guardian=request.user,
+            child=child,
+        )
+
+        return self.paginate(
+            request,
+            queryset,
+            GuardianContactRequestOutputSerializer,
+            child=child,
+        )
+
+
+class GuardianChildRelationshipsView(
+    GuardianChildSupervisionBaseView
+):
+    def get(self, request, child_id):
+        child = self.get_child(
+            request,
+            child_id,
+        )
+
+        queryset = list_contact_relationships_for_guardian(
+            guardian=request.user,
+            child=child,
+        )
+
+        return self.paginate(
+            request,
+            queryset,
+            GuardianContactRelationshipOutputSerializer,
+            child=child,
+        )
+
+
+class GuardianChildBlocksView(
+    GuardianChildSupervisionBaseView
+):
+    def get(self, request, child_id):
+        child = self.get_child(
+            request,
+            child_id,
+        )
+
+        queryset = list_contact_blocks_for_guardian(
+            guardian=request.user,
+            child=child,
+        )
+
+        return self.paginate(
+            request,
+            queryset,
+            GuardianContactBlockOutputSerializer,
+            child=child,
         )

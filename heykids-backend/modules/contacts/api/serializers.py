@@ -224,3 +224,81 @@ class ContactBlockOutputSerializer(serializers.Serializer):
     reason = serializers.CharField(read_only=True)
     status = serializers.CharField(read_only=True)
     created_at = serializers.DateTimeField(read_only=True)
+
+class GuardianContactRequestOutputSerializer(serializers.Serializer):
+    """
+    Historial de solicitudes visible por el responsable.
+    """
+
+    id = serializers.UUIDField(read_only=True)
+    other_alias = serializers.SerializerMethodField()
+    direction = serializers.SerializerMethodField()
+    status = serializers.CharField(read_only=True)
+    created_at = serializers.DateTimeField(read_only=True)
+    updated_at = serializers.DateTimeField(read_only=True)
+    resolved_at = serializers.DateTimeField(read_only=True)
+
+    def get_other_alias(self, obj):
+        child = self.context["child"]
+
+        if obj.requester_id == child.pk:
+            return obj.target.alias
+
+        return obj.requester.alias
+
+    def get_direction(self, obj):
+        child = self.context["child"]
+
+        if obj.requester_id == child.pk:
+            return "SENT"
+
+        return "RECEIVED"
+
+
+class GuardianContactRelationshipOutputSerializer(
+    serializers.Serializer
+):
+    """
+    Historial de relaciones del CHILD supervisado.
+
+    Incluye relaciones ACTIVE y REVOKED.
+    """
+
+    id = serializers.UUIDField(read_only=True)
+    other_alias = serializers.SerializerMethodField()
+    status = serializers.CharField(read_only=True)
+    created_at = serializers.DateTimeField(read_only=True)
+    updated_at = serializers.DateTimeField(read_only=True)
+    revoked_at = serializers.DateTimeField(read_only=True)
+
+    def get_other_alias(self, obj):
+        child = self.context["child"]
+
+        if obj.pair.child_a_id == child.pk:
+            return obj.pair.child_b.alias
+
+        return obj.pair.child_a.alias
+
+
+class GuardianContactBlockOutputSerializer(serializers.Serializer):
+    """
+    Historial de bloqueos iniciados por el CHILD supervisado.
+
+    El selector garantiza que no se expongan motivos de
+    bloqueos iniciados por la otra familia.
+    """
+
+    id = serializers.UUIDField(read_only=True)
+    relationship_id = serializers.UUIDField(
+        source="origin_relationship_id",
+        read_only=True,
+    )
+    blocked_alias = serializers.CharField(
+        source="blocked.alias",
+        read_only=True,
+    )
+    reason = serializers.CharField(read_only=True)
+    status = serializers.CharField(read_only=True)
+    created_at = serializers.DateTimeField(read_only=True)
+    updated_at = serializers.DateTimeField(read_only=True)
+    resolved_at = serializers.DateTimeField(read_only=True)

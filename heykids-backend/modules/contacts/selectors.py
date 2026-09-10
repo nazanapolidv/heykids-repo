@@ -473,3 +473,47 @@ def get_contact_approval_for_guardian(
         )
         .first()
     )
+
+def get_child_for_guardian_supervision(
+    *,
+    guardian: User,
+    child_id,
+) -> User | None:
+    """
+    Resuelve un CHILD únicamente si pertenece al alcance
+    actual de supervisión del adulto.
+
+    No exige que el CHILD esté activo: la supervisión
+    conserva acceso al historial mientras la relación
+    familiar vigente autorice esa visibilidad.
+    """
+
+    if (
+        not isinstance(guardian, User)
+        or guardian.pk is None
+    ):
+        return None
+
+    try:
+        child_uuid = UUID(str(child_id))
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+    child = (
+        User.objects.filter(
+            pk=child_uuid,
+            user_type=UserType.CHILD,
+        )
+        .first()
+    )
+
+    if child is None:
+        return None
+
+    if not _can_guardian_supervise_child(
+        guardian=guardian,
+        child=child,
+    ):
+        return None
+
+    return child
