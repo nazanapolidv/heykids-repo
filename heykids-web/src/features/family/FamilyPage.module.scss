@@ -1,7 +1,43 @@
 @use '../../styles/variables' as *;
 
+.familySelector {
+  display: flex;
+  align-items: center;
+  gap: $spacing-xs;
+  margin-bottom: $spacing-md;
+  font-size: 13px;
+  font-weight: 600;
+  color: $color-text-muted;
+
+  select {
+    border-radius: $radius-sm;
+    border: 2px solid $color-border;
+    padding: $spacing-xs $spacing-sm;
+    font-size: 13px;
+    font-weight: 700;
+    color: $color-text;
+
+    &:focus {
+      outline: none;
+      border-color: $color-primary;
+    }
+  }
+}
+
 .list {
   display: flex;
   flex-direction: column;
   gap: $spacing-md;
+  margin-bottom: $spacing-md;
+}
+
+.empty {
+  font-size: 13px;
+  color: $color-text-muted;
+}
+
+.loadError {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e74c3c;
 }

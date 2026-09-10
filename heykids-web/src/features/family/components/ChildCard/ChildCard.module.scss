@@ -1,6 +1,9 @@
 @use '../../../../styles/variables' as *;
 
 .card {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-md;
   border-radius: $radius-md;
   background: $color-bg-alt;
   border: 1px solid $color-border;
@@ -13,89 +16,12 @@
   gap: $spacing-sm;
 }
 
-.name {
+.alias {
   font-size: 16px;
   font-weight: 800;
 }
 
-.alias {
+.birthDate {
   font-size: 13px;
   color: $color-text-muted;
-}
-
-.tutors {
-  margin-top: $spacing-md;
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-xs;
-}
-
-.empty {
-  font-size: 13px;
-  color: $color-text-muted;
-}
-
-.tutorRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-radius: $radius-sm;
-  background: $color-bg;
-  padding: $spacing-xs $spacing-sm;
-  font-size: 13px;
-}
-
-.revokeButton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: $color-text-muted;
-  border-radius: 50%;
-  padding: 2px;
-  background: transparent;
-  border: none;
-
-  &:hover {
-    color: #e74c3c;
-    background: white;
-  }
-}
-
-.inviteForm {
-  margin-top: $spacing-md;
-  display: flex;
-  gap: $spacing-xs;
-}
-
-.input {
-  flex: 1;
-  border-radius: $radius-sm;
-  border: 2px solid $color-bg;
-  padding: $spacing-xs $spacing-sm;
-  font-size: 13px;
-  font-weight: 600;
-  color: $color-text;
-
-  &:focus {
-    outline: none;
-    border-color: $color-primary;
-  }
-}
-
-.inviteButton {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border-radius: $radius-sm;
-  border: none;
-  background: $color-primary;
-  color: white;
-  padding: $spacing-xs $spacing-md;
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-
-  &:hover {
-    filter: brightness(1.05);
-  }
 }

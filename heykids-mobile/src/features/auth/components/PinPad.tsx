@@ -4,11 +4,10 @@ import { ThemedText } from '@/shared/components/themed-text';
 import { BrandColors, Radius, Spacing } from '@/shared/constants/theme';
 import { useThemeColor } from '@/shared/hooks/use-theme-color';
 
-// Teclado numérico para el login infantil (PIN + dispositivo asociado).
-// El Manifiesto/v1.docx no especifican una longitud de PIN exacta — 4
-// dígitos es un valor por defecto razonable, no un dato confirmado en la
-// documentación.
-export const PIN_LENGTH = 4;
+// Teclado numérico para el login infantil (alias + PIN).
+// Longitud confirmada por el backend de M1: valida exactamente
+// `[0-9]{6}` — no es un valor a criterio del cliente.
+export const PIN_LENGTH = 6;
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'] as const;
 

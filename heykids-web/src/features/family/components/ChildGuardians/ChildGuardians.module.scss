@@ -1,0 +1,107 @@
+@use '../../../../styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+  border-top: 1px solid $color-border;
+  padding-top: $spacing-md;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: $spacing-sm;
+  border-radius: $radius-sm;
+  background: $color-bg;
+  padding: $spacing-xs $spacing-sm;
+  font-size: 13px;
+}
+
+.alias {
+  font-weight: 700;
+}
+
+.role {
+  color: $color-text-muted;
+  flex: 1;
+}
+
+.pending {
+  flex: 1;
+  color: $color-text-muted;
+  font-style: italic;
+}
+
+.iconButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: $color-text-muted;
+  border-radius: 50%;
+  padding: 2px;
+  background: transparent;
+  border: none;
+
+  &:hover {
+    color: #e74c3c;
+    background: white;
+  }
+}
+
+.inviteForm {
+  display: flex;
+  gap: $spacing-xs;
+  margin-top: $spacing-xs;
+}
+
+.input {
+  flex: 1;
+  border-radius: $radius-sm;
+  border: 2px solid $color-bg;
+  padding: $spacing-xs $spacing-sm;
+  font-size: 13px;
+  font-weight: 600;
+  color: $color-text;
+
+  &:focus {
+    outline: none;
+    border-color: $color-primary;
+  }
+}
+
+.inviteButton {
+  border-radius: $radius-sm;
+  border: none;
+  background: $color-primary;
+  color: white;
+  padding: $spacing-xs $spacing-md;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+
+  &:hover {
+    filter: brightness(1.05);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+  }
+}
+
+.status {
+  font-size: 13px;
+  color: $color-text-muted;
+}
+
+.errorText {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e74c3c;
+}

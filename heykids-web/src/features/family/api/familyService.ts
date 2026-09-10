@@ -1,17 +1,56 @@
 import { apiClient } from '../../../shared/api/apiClient';
-import type { GuardianRelationship } from '../../../shared/types/user';
+import type {
+  Child,
+  CreateChildPayload,
+  CreateFamilyPayload,
+  Family,
+  GuardianInvitation,
+  GuardianRelationship,
+  InviteGuardianPayload,
+} from '../types';
+
+// Contrato real bajo /v1/families/ (módulo families, M2 — mergeado a main).
+// No existe un endpoint "family actual del tutor": FamilyPage resuelve la
+// Family activa listando y, si no hay ninguna, creando una la primera vez.
+const FAMILIES_BASE = '/v1/families';
 
 export const familyService = {
-  listRelationships: () => apiClient.get<GuardianRelationship[]>('/families/relationships'),
+  listFamilies: () => apiClient.get<Family[]>(`${FAMILIES_BASE}/`),
 
-  inviteSecondaryTutor: (childId: string, email: string) =>
-    apiClient.post<void>('/families/invite-tutor', { childId, email }),
+  createFamily: (payload: CreateFamilyPayload) => apiClient.post<Family>(`${FAMILIES_BASE}/`, payload),
 
-  revokeRelationship: (relationshipId: string) =>
-    apiClient.patch<GuardianRelationship>(`/families/relationships/${relationshipId}`, {
-      status: 'REVOKED',
-    }),
+  listChildren: (familyId: string) => apiClient.get<Child[]>(`${FAMILIES_BASE}/${familyId}/children/`),
 
-  createChildProfile: (displayName: string) =>
-    apiClient.post<GuardianRelationship>('/families/children', { displayName }),
+  createChild: (familyId: string, payload: CreateChildPayload) =>
+    apiClient.post<Child>(`${FAMILIES_BASE}/${familyId}/children/`, payload),
+
+  listGuardians: (familyId: string, childId: string) =>
+    apiClient.get<GuardianRelationship[]>(`${FAMILIES_BASE}/${familyId}/children/${childId}/guardians/`),
+
+  revokeGuardian: (familyId: string, childId: string, relationshipId: string) =>
+    apiClient.post<GuardianRelationship>(
+      `${FAMILIES_BASE}/${familyId}/children/${childId}/guardians/${relationshipId}/revoke/`,
+    ),
+
+  // Solo el PRIMARY actual del hijo puede ver/crear estas invitaciones — el
+  // backend devuelve 403 si se llama sin serlo (ver ChildGuardians).
+  listChildInvitations: (familyId: string, childId: string) =>
+    apiClient.get<GuardianInvitation[]>(`${FAMILIES_BASE}/${familyId}/children/${childId}/guardian-invitations/`),
+
+  inviteGuardian: (familyId: string, childId: string, payload: InviteGuardianPayload) =>
+    apiClient.post<GuardianInvitation>(
+      `${FAMILIES_BASE}/${familyId}/children/${childId}/guardian-invitations/`,
+      payload,
+    ),
+
+  cancelInvitation: (invitationId: string) =>
+    apiClient.post<GuardianInvitation>(`${FAMILIES_BASE}/guardian-invitations/${invitationId}/cancel/`),
+
+  listReceivedInvitations: () => apiClient.get<GuardianInvitation[]>(`${FAMILIES_BASE}/guardian-invitations/`),
+
+  acceptInvitation: (invitationId: string) =>
+    apiClient.post<GuardianRelationship>(`${FAMILIES_BASE}/guardian-invitations/${invitationId}/accept/`),
+
+  rejectInvitation: (invitationId: string) =>
+    apiClient.post<GuardianInvitation>(`${FAMILIES_BASE}/guardian-invitations/${invitationId}/reject/`),
 };
