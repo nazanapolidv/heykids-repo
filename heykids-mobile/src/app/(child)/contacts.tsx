@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { contactsService } from '@/features/contacts/api/contactsService';
+import { usePaginatedList } from '@/features/contacts/hooks/usePaginatedList';
 import type { Contact, ContactRequestHistoryItem, ContactRequestStatus } from '@/features/contacts/types';
 import { ApiError } from '@/shared/api/apiClient';
 import { ThemedText } from '@/shared/components/themed-text';
@@ -31,34 +32,14 @@ export default function ContactsScreen() {
   const [requestError, setRequestError] = useState<string | null>(null);
   const [requestSuccess, setRequestSuccess] = useState<string | null>(null);
 
-  const [contacts, setContacts] = useState<Contact[]>([]);
-  const [sent, setSent] = useState<ContactRequestHistoryItem[]>([]);
-  const [received, setReceived] = useState<ContactRequestHistoryItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const contactsList = usePaginatedList<Contact>((page) => contactsService.listContacts(page));
+  const sentList = usePaginatedList<ContactRequestHistoryItem>((page) => contactsService.listSentRequests(page));
+  const receivedList = usePaginatedList<ContactRequestHistoryItem>((page) =>
+    contactsService.listReceivedRequests(page)
+  );
 
-  const loadAll = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError(null);
-    try {
-      const [contactsPage, sentPage, receivedPage] = await Promise.all([
-        contactsService.listContacts(),
-        contactsService.listSentRequests(),
-        contactsService.listReceivedRequests(),
-      ]);
-      setContacts(contactsPage.results);
-      setSent(sentPage.results);
-      setReceived(receivedPage.results);
-    } catch (err) {
-      setLoadError(err instanceof ApiError ? err.message : 'No pudimos conectar. Probá de nuevo.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+  const isLoading = contactsList.isLoading || sentList.isLoading || receivedList.isLoading;
+  const loadError = contactsList.error ?? sentList.error ?? receivedList.error;
 
   async function handleSendRequest() {
     // El alias no lleva "@" — es solo una convención visual al mostrarlo.
@@ -72,7 +53,7 @@ export default function ContactsScreen() {
       const created = await contactsService.requestByAlias(target);
       setRequestSuccess(`Solicitud enviada a @${created.targetAlias}.`);
       setAlias('');
-      await loadAll();
+      await sentList.reload();
     } catch (err) {
       setRequestError(err instanceof ApiError ? err.message : 'No pudimos conectar. Probá de nuevo.');
     } finally {
@@ -83,7 +64,7 @@ export default function ContactsScreen() {
   async function handleCancel(requestId: string) {
     try {
       await contactsService.cancelRequest(requestId);
-      await loadAll();
+      await sentList.reload();
     } catch (err) {
       Alert.alert('No se pudo cancelar', err instanceof ApiError ? err.message : 'Probá de nuevo.');
     }
@@ -98,7 +79,7 @@ export default function ContactsScreen() {
         onPress: async () => {
           try {
             await contactsService.blockContact(contact.id, 'NOT_SPECIFIED');
-            await loadAll();
+            await contactsList.reload();
           } catch (err) {
             Alert.alert('No se pudo bloquear', err instanceof ApiError ? err.message : 'Probá de nuevo.');
           }
@@ -148,10 +129,10 @@ export default function ContactsScreen() {
         <>
           <View style={styles.section}>
             <ThemedText type="defaultSemiBold">Mis contactos</ThemedText>
-            {contacts.length === 0 ? (
+            {contactsList.items.length === 0 ? (
               <ThemedText style={{ color: textMuted }}>Todavía no tenés contactos.</ThemedText>
             ) : (
-              contacts.map((contact) => (
+              contactsList.items.map((contact) => (
                 <View key={contact.id} style={[styles.row, { borderColor: border }]}>
                   <View style={{ flex: 1 }}>
                     <ThemedText type="defaultSemiBold">@{contact.alias}</ThemedText>
@@ -165,14 +146,15 @@ export default function ContactsScreen() {
                 </View>
               ))
             )}
+            <LoadMoreButton list={contactsList} textMuted={textMuted} />
           </View>
 
           <View style={styles.section}>
             <ThemedText type="defaultSemiBold">Solicitudes enviadas</ThemedText>
-            {sent.length === 0 ? (
+            {sentList.items.length === 0 ? (
               <ThemedText style={{ color: textMuted }}>No enviaste solicitudes.</ThemedText>
             ) : (
-              sent.map((req) => (
+              sentList.items.map((req) => (
                 <View key={req.id} style={[styles.row, { borderColor: border }]}>
                   <View style={{ flex: 1 }}>
                     <ThemedText type="defaultSemiBold">@{req.otherAlias}</ThemedText>
@@ -186,14 +168,15 @@ export default function ContactsScreen() {
                 </View>
               ))
             )}
+            <LoadMoreButton list={sentList} textMuted={textMuted} />
           </View>
 
           <View style={styles.section}>
             <ThemedText type="defaultSemiBold">Solicitudes recibidas</ThemedText>
-            {received.length === 0 ? (
+            {receivedList.items.length === 0 ? (
               <ThemedText style={{ color: textMuted }}>No recibiste solicitudes.</ThemedText>
             ) : (
-              received.map((req) => (
+              receivedList.items.map((req) => (
                 <View key={req.id} style={[styles.row, { borderColor: border }]}>
                   <View style={{ flex: 1 }}>
                     <ThemedText type="defaultSemiBold">@{req.otherAlias}</ThemedText>
@@ -204,10 +187,30 @@ export default function ContactsScreen() {
                 </View>
               ))
             )}
+            <LoadMoreButton list={receivedList} textMuted={textMuted} />
           </View>
         </>
       )}
     </ScrollView>
+  );
+}
+
+interface LoadMoreButtonProps {
+  list: { hasMore: boolean; isLoadingMore: boolean; loadMore: () => Promise<void> };
+  textMuted: string;
+}
+
+function LoadMoreButton({ list, textMuted }: LoadMoreButtonProps) {
+  if (!list.hasMore) return null;
+
+  return (
+    <Pressable onPress={list.loadMore} disabled={list.isLoadingMore} style={styles.loadMore}>
+      {list.isLoadingMore ? (
+        <ActivityIndicator color={BrandColors.primary} />
+      ) : (
+        <ThemedText style={{ color: textMuted }}>Cargar más</ThemedText>
+      )}
+    </Pressable>
   );
 }
 
@@ -252,6 +255,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: Spacing.sm,
     borderBottomWidth: 1,
+  },
+  loadMore: {
+    alignItems: 'center',
+    paddingVertical: Spacing.sm,
   },
   errorText: {
     color: RiskColors.red,

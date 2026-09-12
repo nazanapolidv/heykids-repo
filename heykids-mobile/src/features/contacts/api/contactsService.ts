@@ -107,22 +107,22 @@ export const contactsService = {
       .post<ContactRequestCreatedDTO>('/v1/contacts/requests/by-qr/', { raw_token: rawToken })
       .then(mapRequestCreated),
 
-  listSentRequests: () =>
+  listSentRequests: (page = 1) =>
     apiClient
-      .get<PaginatedResponse<ContactRequestHistoryItemDTO>>('/v1/contacts/requests/sent/')
+      .get<PaginatedResponse<ContactRequestHistoryItemDTO>>(`/v1/contacts/requests/sent/?page=${page}`)
       .then((dto) => mapPaginated(dto, mapRequestHistoryItem)),
 
-  listReceivedRequests: () =>
+  listReceivedRequests: (page = 1) =>
     apiClient
-      .get<PaginatedResponse<ContactRequestHistoryItemDTO>>('/v1/contacts/requests/received/')
+      .get<PaginatedResponse<ContactRequestHistoryItemDTO>>(`/v1/contacts/requests/received/?page=${page}`)
       .then((dto) => mapPaginated(dto, mapRequestHistoryItem)),
 
   cancelRequest: (requestId: string) =>
     apiClient.post<void>(`/v1/contacts/requests/${requestId}/cancel/`, {}),
 
-  listContacts: () =>
+  listContacts: (page = 1) =>
     apiClient
-      .get<PaginatedResponse<ContactDTO>>('/v1/contacts/')
+      .get<PaginatedResponse<ContactDTO>>(`/v1/contacts/?page=${page}`)
       .then((dto) => mapPaginated(dto, mapContact)),
 
   blockContact: (relationshipId: string, reason: ContactBlockReason) =>
