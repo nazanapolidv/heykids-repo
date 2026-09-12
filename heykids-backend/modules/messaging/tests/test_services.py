@@ -1,0 +1,759 @@
+import uuid
+from unittest.mock import patch
+
+from django.test import TestCase
+from django.utils import timezone
+
+from modules.accounts.models import User
+from modules.contacts.models import (
+    ContactApproval,
+    ContactApprovalDecision,
+    ContactRelationship,
+)
+from modules.contacts.services import (
+    block_contact,
+    create_contact_request_by_alias,
+    decide_contact_request,
+    revoke_contact_relationship,
+)
+from modules.families.models import (
+    Family,
+    FamilyMembership,
+    GuardianRelationship,
+    GuardianRole,
+)
+from modules.messaging.crypto import (
+    EnvKeyProvider,
+    decrypt_message,
+    unwrap_dek,
+)
+from modules.messaging.exceptions import (
+    CommunicationUnavailableError,
+    IdempotencyConflictError,
+)
+from modules.messaging.models import (
+    Conversation,
+    ConversationKey,
+    ConversationKeyStatus,
+    Message,
+)
+from modules.messaging.services import (
+    resolve_conversation,
+    send_message,
+)
+
+
+class MessagingServiceTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.primary_a = User.objects.create_adult(
+            email="m4-service-primary-a@example.com",
+            alias="m4.service.primary.a",
+            password="SecurePassword123!",
+        )
+        cls.primary_b = User.objects.create_adult(
+            email="m4-service-primary-b@example.com",
+            alias="m4.service.primary.b",
+            password="SecurePassword123!",
+        )
+
+        cls.child_a = User.objects.create_child(
+            alias="m4.service.child.a",
+        )
+        cls.child_b = User.objects.create_child(
+            alias="m4.service.child.b",
+        )
+
+        cls.family_a = Family.objects.create(
+            name="M4 Service Family A",
+            created_by=cls.primary_a,
+        )
+        cls.family_b = Family.objects.create(
+            name="M4 Service Family B",
+            created_by=cls.primary_b,
+        )
+
+        for family, guardian, child in (
+            (
+                cls.family_a,
+                cls.primary_a,
+                cls.child_a,
+            ),
+            (
+                cls.family_b,
+                cls.primary_b,
+                cls.child_b,
+            ),
+        ):
+            FamilyMembership.objects.create(
+                family=family,
+                user=guardian,
+            )
+            FamilyMembership.objects.create(
+                family=family,
+                user=child,
+            )
+
+            GuardianRelationship.objects.create(
+                family=family,
+                guardian=guardian,
+                child=child,
+                role=GuardianRole.PRIMARY,
+                created_by=guardian,
+            )
+
+        contact_request = create_contact_request_by_alias(
+            requester=cls.child_a,
+            alias=cls.child_b.alias,
+        )
+
+        approval_a = ContactApproval.objects.get(
+            contact_request=contact_request,
+            child=cls.child_a,
+        )
+        approval_b = ContactApproval.objects.get(
+            contact_request=contact_request,
+            child=cls.child_b,
+        )
+
+        decide_contact_request(
+            guardian=cls.primary_a,
+            approval_id=approval_a.pk,
+            decision=ContactApprovalDecision.APPROVED,
+        )
+        decide_contact_request(
+            guardian=cls.primary_b,
+            approval_id=approval_b.pk,
+            decision=ContactApprovalDecision.APPROVED,
+        )
+
+        cls.relationship = ContactRelationship.objects.get(
+            source_request=contact_request,
+        )
+
+    def setUp(self):
+        self.provider = EnvKeyProvider()
+
+    def _resolve(self):
+        return resolve_conversation(
+            child_a=self.child_a,
+            child_b=self.child_b,
+            key_provider=self.provider,
+        )
+
+    def _send(
+        self,
+        *,
+        conversation,
+        body="Hola desde M4",
+        client_message_id=None,
+        sender=None,
+    ):
+        return send_message(
+            conversation_id=conversation.pk,
+            sender=sender or self.child_a,
+            body=body,
+            client_message_id=(
+                client_message_id or uuid.uuid4()
+            ),
+            key_provider=self.provider,
+        )
+
+    def _decrypt_message(self, message):
+        message.refresh_from_db()
+
+        key = ConversationKey.objects.get(
+            pk=message.conversation_key_id,
+        )
+
+        dek = unwrap_dek(
+            wrapped_dek=bytes(key.wrapped_dek),
+            nonce=bytes(key.wrap_nonce),
+            conversation_key_id=key.pk,
+            conversation_id=key.conversation_id,
+            key_version=key.version,
+            kek_version=key.kek_version,
+            key_provider=self.provider,
+        )
+
+        return decrypt_message(
+            ciphertext=bytes(message.ciphertext),
+            nonce=bytes(message.nonce),
+            dek=dek,
+            message_id=message.pk,
+            conversation_id=message.conversation_id,
+            sender_id=message.sender_id,
+            authorization_relationship_id=(
+                message.authorization_relationship_id
+            ),
+            client_message_id=message.client_message_id,
+            conversation_key_id=message.conversation_key_id,
+        )
+
+    def _create_second_relationship(self):
+        child_c = User.objects.create_child(
+            alias=f"m4.service.child.c.{uuid.uuid4().hex[:8]}",
+        )
+
+        FamilyMembership.objects.create(
+            family=self.family_a,
+            user=child_c,
+        )
+
+        GuardianRelationship.objects.create(
+            family=self.family_a,
+            guardian=self.primary_a,
+            child=child_c,
+            role=GuardianRole.PRIMARY,
+            created_by=self.primary_a,
+        )
+
+        request = create_contact_request_by_alias(
+            requester=self.child_a,
+            alias=child_c.alias,
+        )
+
+        approval_a = ContactApproval.objects.get(
+            contact_request=request,
+            child=self.child_a,
+        )
+        approval_c = ContactApproval.objects.get(
+            contact_request=request,
+            child=child_c,
+        )
+
+        decide_contact_request(
+            guardian=self.primary_a,
+            approval_id=approval_a.pk,
+            decision=ContactApprovalDecision.APPROVED,
+        )
+        decide_contact_request(
+            guardian=self.primary_a,
+            approval_id=approval_c.pk,
+            decision=ContactApprovalDecision.APPROVED,
+        )
+
+        relationship = ContactRelationship.objects.get(
+            source_request=request,
+        )
+
+        return child_c, relationship
+
+    def test_service_001_resolve_creates_conversation_and_initial_key(
+        self,
+    ):
+        conversation = self._resolve()
+
+        self.assertEqual(
+            Conversation.objects.count(),
+            1,
+        )
+        self.assertEqual(
+            conversation.pair_id,
+            self.relationship.pair_id,
+        )
+        self.assertEqual(
+            conversation.next_message_sequence,
+            1,
+        )
+
+        key = ConversationKey.objects.get(
+            conversation=conversation,
+        )
+
+        self.assertEqual(key.version, 1)
+        self.assertEqual(
+            key.status,
+            ConversationKeyStatus.ACTIVE,
+        )
+        self.assertIsNone(key.retired_at)
+        self.assertEqual(key.kek_version, "local-v1")
+        self.assertEqual(len(bytes(key.wrap_nonce)), 12)
+        self.assertEqual(len(bytes(key.wrapped_dek)), 48)
+
+    def test_service_002_resolve_is_lazy_and_reuses_existing_conversation(
+        self,
+    ):
+        first = self._resolve()
+        first_key = ConversationKey.objects.get(
+            conversation=first,
+        )
+
+        second = self._resolve()
+        second_key = ConversationKey.objects.get(
+            conversation=second,
+        )
+
+        self.assertEqual(first.pk, second.pk)
+        self.assertEqual(first_key.pk, second_key.pk)
+        self.assertEqual(
+            Conversation.objects.count(),
+            1,
+        )
+        self.assertEqual(
+            ConversationKey.objects.count(),
+            1,
+        )
+
+    def test_service_003_first_message_gets_sequence_one(self):
+        conversation = self._resolve()
+
+        result = self._send(
+            conversation=conversation,
+        )
+
+        self.assertTrue(result.created)
+        self.assertEqual(result.message.sequence, 1)
+
+        conversation.refresh_from_db()
+
+        self.assertEqual(
+            conversation.next_message_sequence,
+            2,
+        )
+
+    def test_service_004_sequences_are_contiguous(self):
+        conversation = self._resolve()
+
+        first = self._send(
+            conversation=conversation,
+            body="Primero",
+        )
+        second = self._send(
+            conversation=conversation,
+            body="Segundo",
+        )
+        third = self._send(
+            conversation=conversation,
+            body="Tercero",
+        )
+
+        self.assertEqual(
+            [
+                first.message.sequence,
+                second.message.sequence,
+                third.message.sequence,
+            ],
+            [1, 2, 3],
+        )
+
+        conversation.refresh_from_db()
+
+        self.assertEqual(
+            conversation.next_message_sequence,
+            4,
+        )
+
+    def test_service_005_message_persists_ciphertext_and_decrypts(
+        self,
+    ):
+        conversation = self._resolve()
+        body = "Mensaje secreto M4 🔐"
+
+        result = self._send(
+            conversation=conversation,
+            body=body,
+        )
+
+        message = Message.objects.get(
+            pk=result.message.pk,
+        )
+
+        self.assertNotEqual(
+            bytes(message.ciphertext),
+            body.encode("utf-8"),
+        )
+        self.assertEqual(
+            len(bytes(message.nonce)),
+            12,
+        )
+        self.assertEqual(
+            self._decrypt_message(message),
+            body,
+        )
+
+    def test_service_006_message_preserves_exact_authorization_relationship(
+        self,
+    ):
+        conversation = self._resolve()
+
+        result = self._send(
+            conversation=conversation,
+        )
+
+        self.assertEqual(
+            result.message.authorization_relationship_id,
+            self.relationship.pk,
+        )
+
+    def test_service_007_identical_retry_returns_same_message(
+        self,
+    ):
+        conversation = self._resolve()
+        client_id = uuid.uuid4()
+
+        first = self._send(
+            conversation=conversation,
+            body="Mensaje idempotente",
+            client_message_id=client_id,
+        )
+
+        second = self._send(
+            conversation=conversation,
+            body="Mensaje idempotente",
+            client_message_id=client_id,
+        )
+
+        self.assertTrue(first.created)
+        self.assertFalse(second.created)
+        self.assertEqual(
+            first.message.pk,
+            second.message.pk,
+        )
+        self.assertEqual(
+            Message.objects.count(),
+            1,
+        )
+
+        conversation.refresh_from_db()
+
+        self.assertEqual(
+            conversation.next_message_sequence,
+            2,
+        )
+
+    def test_service_008_idempotency_compares_normalized_body(
+        self,
+    ):
+        conversation = self._resolve()
+        client_id = uuid.uuid4()
+
+        first = self._send(
+            conversation=conversation,
+            body="Cafe\u0301\r\nlínea 2",
+            client_message_id=client_id,
+        )
+
+        second = self._send(
+            conversation=conversation,
+            body="Café\nlínea 2",
+            client_message_id=client_id,
+        )
+
+        self.assertTrue(first.created)
+        self.assertFalse(second.created)
+        self.assertEqual(
+            first.message.pk,
+            second.message.pk,
+        )
+        self.assertEqual(
+            self._decrypt_message(first.message),
+            "Café\nlínea 2",
+        )
+
+    def test_service_009_same_client_id_with_different_body_conflicts(
+        self,
+    ):
+        conversation = self._resolve()
+        client_id = uuid.uuid4()
+
+        first = self._send(
+            conversation=conversation,
+            body="Original",
+            client_message_id=client_id,
+        )
+
+        with self.assertRaises(
+            IdempotencyConflictError
+        ):
+            self._send(
+                conversation=conversation,
+                body="Distinto",
+                client_message_id=client_id,
+            )
+
+        self.assertEqual(
+            Message.objects.count(),
+            1,
+        )
+
+        conversation.refresh_from_db()
+
+        self.assertEqual(
+            conversation.next_message_sequence,
+            2,
+        )
+        self.assertEqual(first.message.sequence, 1)
+
+    def test_service_010_same_client_id_on_other_target_conflicts(
+        self,
+    ):
+        first_conversation = self._resolve()
+
+        child_c, _ = self._create_second_relationship()
+
+        second_conversation = resolve_conversation(
+            child_a=self.child_a,
+            child_b=child_c,
+            key_provider=self.provider,
+        )
+
+        client_id = uuid.uuid4()
+
+        self._send(
+            conversation=first_conversation,
+            body="Mismo identificador",
+            client_message_id=client_id,
+        )
+
+        with self.assertRaises(
+            IdempotencyConflictError
+        ):
+            self._send(
+                conversation=second_conversation,
+                body="Mismo identificador",
+                client_message_id=client_id,
+            )
+
+        self.assertEqual(
+            Message.objects.filter(
+                sender=self.child_a,
+                client_message_id=client_id,
+            ).count(),
+            1,
+        )
+
+    def test_service_011_revocation_blocks_new_message(self):
+        conversation = self._resolve()
+
+        revoke_contact_relationship(
+            guardian=self.primary_a,
+            relationship_id=self.relationship.pk,
+        )
+
+        with self.assertRaises(
+            CommunicationUnavailableError
+        ):
+            self._send(
+                conversation=conversation,
+                body="No debe enviarse",
+            )
+
+        self.assertEqual(
+            Message.objects.count(),
+            0,
+        )
+
+        conversation.refresh_from_db()
+
+        self.assertEqual(
+            conversation.next_message_sequence,
+            1,
+        )
+
+    def test_service_012_retry_survives_later_revocation(self):
+        conversation = self._resolve()
+        client_id = uuid.uuid4()
+
+        first = self._send(
+            conversation=conversation,
+            body="Ya confirmado",
+            client_message_id=client_id,
+        )
+
+        revoke_contact_relationship(
+            guardian=self.primary_a,
+            relationship_id=self.relationship.pk,
+        )
+
+        replay = self._send(
+            conversation=conversation,
+            body="Ya confirmado",
+            client_message_id=client_id,
+        )
+
+        self.assertFalse(replay.created)
+        self.assertEqual(
+            replay.message.pk,
+            first.message.pk,
+        )
+        self.assertEqual(
+            Message.objects.count(),
+            1,
+        )
+
+        conversation.refresh_from_db()
+
+        self.assertEqual(
+            conversation.next_message_sequence,
+            2,
+        )
+
+    def test_service_013_revoked_retry_with_changed_body_conflicts(
+        self,
+    ):
+        conversation = self._resolve()
+        client_id = uuid.uuid4()
+
+        self._send(
+            conversation=conversation,
+            body="Original",
+            client_message_id=client_id,
+        )
+
+        revoke_contact_relationship(
+            guardian=self.primary_a,
+            relationship_id=self.relationship.pk,
+        )
+
+        with self.assertRaises(
+            IdempotencyConflictError
+        ):
+            self._send(
+                conversation=conversation,
+                body="Modificado",
+                client_message_id=client_id,
+            )
+
+        self.assertEqual(
+            Message.objects.count(),
+            1,
+        )
+
+    def test_service_014_transaction_rollback_does_not_consume_sequence(
+        self,
+    ):
+        conversation = self._resolve()
+
+        original_save = Conversation.save
+
+        def fail_after_message_insert(instance, *args, **kwargs):
+            if (
+                instance.pk == conversation.pk
+                and instance.next_message_sequence == 2
+            ):
+                raise RuntimeError(
+                    "fallo simulado antes del commit"
+                )
+
+            return original_save(
+                instance,
+                *args,
+                **kwargs,
+            )
+
+        with patch.object(
+            Conversation,
+            "save",
+            new=fail_after_message_insert,
+        ):
+            with self.assertRaises(RuntimeError):
+                self._send(
+                    conversation=conversation,
+                    body="Debe hacer rollback",
+                )
+
+        conversation.refresh_from_db()
+
+        self.assertEqual(
+            conversation.next_message_sequence,
+            1,
+        )
+        self.assertEqual(
+            Message.objects.count(),
+            0,
+        )
+
+    def test_service_015_historical_message_survives_relationship_revocation(
+        self,
+    ):
+        conversation = self._resolve()
+
+        result = self._send(
+            conversation=conversation,
+            body="Histórico",
+        )
+
+        revoke_contact_relationship(
+            guardian=self.primary_a,
+            relationship_id=self.relationship.pk,
+        )
+
+        result.message.refresh_from_db()
+        self.relationship.refresh_from_db()
+
+        self.assertEqual(
+            result.message.authorization_relationship_id,
+            self.relationship.pk,
+        )
+        self.assertEqual(
+            self._decrypt_message(result.message),
+            "Histórico",
+        )
+
+    def test_service_016_block_blocks_new_message(self):
+        conversation = self._resolve()
+
+        block_contact(
+            blocker=self.child_a,
+            relationship_id=self.relationship.pk,
+        )
+
+        with self.assertRaises(
+            CommunicationUnavailableError
+        ):
+            self._send(
+                conversation=conversation,
+                body="No debe enviarse tras bloqueo",
+            )
+
+        self.assertEqual(
+            Message.objects.count(),
+            0,
+        )
+
+        conversation.refresh_from_db()
+
+        self.assertEqual(
+            conversation.next_message_sequence,
+            1,
+        )
+
+    def test_service_017_retry_survives_later_block(self):
+        conversation = self._resolve()
+        client_id = uuid.uuid4()
+
+        first = self._send(
+            conversation=conversation,
+            body="Confirmado antes del bloqueo",
+            client_message_id=client_id,
+        )
+
+        block_contact(
+            blocker=self.child_a,
+            relationship_id=self.relationship.pk,
+        )
+
+        replay = self._send(
+            conversation=conversation,
+            body="Confirmado antes del bloqueo",
+            client_message_id=client_id,
+        )
+
+        self.assertFalse(replay.created)
+        self.assertEqual(
+            replay.message.pk,
+            first.message.pk,
+        )
+        self.assertEqual(
+            Message.objects.count(),
+            1,
+        )
+
+        conversation.refresh_from_db()
+
+        self.assertEqual(
+            conversation.next_message_sequence,
+            2,
+        )
+
