@@ -203,3 +203,13 @@ CONTACTS_RATE_LIMIT_REDIS_URL = os.environ.get(
     "CONTACTS_RATE_LIMIT_REDIS_URL",
     "redis://redis:6379/1",
 )
+
+# Messaging cryptography
+MESSAGING_KEK_VERSION = os.environ.get(
+    "MESSAGING_KEK_VERSION",
+    "",
+)
+MESSAGING_KEK_B64 = os.environ.get(
+    "MESSAGING_KEK_B64",
+    "",
+)
