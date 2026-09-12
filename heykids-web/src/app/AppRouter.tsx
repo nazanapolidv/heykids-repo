@@ -11,12 +11,13 @@ import { LogoutButton } from '../features/auth/components/LogoutButton';
 import { DashboardOverviewPage } from '../features/dashboard/DashboardOverviewPage';
 import { SupervisionPage } from '../features/supervision/SupervisionPage';
 import { AlertsPage } from '../features/alerts/AlertsPage';
+import { ContactsPage } from '../features/contacts/ContactsPage';
 import { FamilyPage } from '../features/family/FamilyPage';
 import { DevicesPage } from '../features/devices/DevicesPage';
 
-// Alcance de Web = Centro de Control Parental. Solo 4 áreas:
-// landing pública, auth de tutor, dashboard de supervisión, gestión
-// administrativa de familia/dispositivos. No hay rutas de hijo ni de chat.
+// Alcance de Web = Centro de Control Parental: landing pública, auth de
+// tutor, dashboard de supervisión, gestión administrativa de familia/
+// contactos/dispositivos. No hay rutas de hijo ni de chat.
 //
 // La landing y las páginas de auth traen su propio header/layout (ver
 // features/landing y features/auth), por eso quedan fuera del AppLayout
@@ -67,6 +68,14 @@ export function AppRouter() {
               element={
                 <DashboardLayout>
                   <AlertsPage />
+                </DashboardLayout>
+              }
+            />
+            <Route
+              path="/dashboard/contacts"
+              element={
+                <DashboardLayout>
+                  <ContactsPage />
                 </DashboardLayout>
               }
             />

@@ -1,0 +1,18 @@
+@use '../../styles/variables' as *;
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+}
+
+.empty {
+  font-size: 13px;
+  color: $color-text-muted;
+}
+
+.error {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e74c3c;
+}

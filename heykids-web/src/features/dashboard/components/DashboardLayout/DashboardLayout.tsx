@@ -6,6 +6,7 @@ const NAV_ITEMS = [
   { to: '/dashboard', label: 'Resumen', end: true },
   { to: '/dashboard/supervision', label: 'Supervisión' },
   { to: '/dashboard/alerts', label: 'Alertas' },
+  { to: '/dashboard/contacts', label: 'Contactos' },
   { to: '/dashboard/family', label: 'Familia' },
   { to: '/dashboard/devices', label: 'Dispositivos' },
 ];
