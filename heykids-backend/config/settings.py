@@ -204,6 +204,15 @@ CONTACTS_RATE_LIMIT_REDIS_URL = os.environ.get(
     "redis://redis:6379/1",
 )
 
+
+# Messaging — rate limiting REST.
+# Comparte Redis DB1 con otros datos efímeros de aplicación,
+# pero utiliza un namespace independiente.
+MESSAGING_RATE_LIMIT_REDIS_URL = os.environ.get(
+    "MESSAGING_RATE_LIMIT_REDIS_URL",
+    "redis://redis:6379/1",
+)
+
 # Messaging cryptography
 MESSAGING_KEK_VERSION = os.environ.get(
     "MESSAGING_KEK_VERSION",

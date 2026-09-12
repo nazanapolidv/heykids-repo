@@ -415,6 +415,7 @@ def send_message(
     body,
     client_message_id,
     key_provider=None,
+    before_create=None,
 ) -> SendMessageResult:
     """
     Crea un Message o resuelve un replay idempotente.
@@ -451,6 +452,15 @@ def send_message(
             normalized_body=normalized_body,
             key_provider=provider,
         )
+
+    # Admission control operacional para una creación
+    # aparentemente nueva.
+    #
+    # Se ejecuta deliberadamente antes del authorization gate:
+    # nunca mantenemos el advisory lock global de PostgreSQL
+    # mientras esperamos una dependencia de red como Redis.
+    if before_create is not None:
+        before_create()
 
     with authorization_transaction():
         # Orden de locks M4:

@@ -1,8 +1,10 @@
 import uuid
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.urls import reverse
 
+from rest_framework.exceptions import Throttled
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -22,6 +24,9 @@ from modules.families.models import (
     FamilyMembership,
     GuardianRelationship,
     GuardianRole,
+)
+from modules.messaging.api.throttling import (
+    MessagingRateLimitUnavailable,
 )
 from modules.messaging.models import (
     Conversation,
@@ -121,6 +126,15 @@ class MessagingAPITests(TestCase):
 
     def setUp(self):
         self.client = APIClient()
+
+        # Los tests generales de API validan el contrato HTTP,
+        # no las propiedades distribuidas del rate limiter.
+        # M4-RL posee suites dedicadas con Redis real.
+        patcher = patch(
+            "modules.messaging.api.throttling._consume"
+        )
+        self.consume_rate_limit = patcher.start()
+        self.addCleanup(patcher.stop)
 
         self.resolve_url = reverse(
             "messaging:conversation-resolve"
@@ -969,4 +983,264 @@ class MessagingAPITests(TestCase):
             response,
             status_code=400,
             code="invalid_request",
+        )
+    def test_api_024_resolve_consumes_operation_and_global(
+        self,
+    ):
+        response = self._resolve()
+
+        self.assertEqual(
+            response.status_code,
+            201,
+        )
+
+        quota_sets = (
+            self.consume_rate_limit
+            .call_args.kwargs["quota_sets"]
+        )
+
+        self.assertEqual(
+            [item[0] for item in quota_sets],
+            [
+                "conversation_resolve",
+                "global",
+            ],
+        )
+
+    def test_api_025_read_consumes_operation_and_global(
+        self,
+    ):
+        self._authenticate(
+            self.child_a
+        )
+
+        response = self.client.get(
+            self.list_url
+        )
+
+        self.assertEqual(
+            response.status_code,
+            200,
+        )
+
+        quota_sets = (
+            self.consume_rate_limit
+            .call_args.kwargs["quota_sets"]
+        )
+
+        self.assertEqual(
+            [item[0] for item in quota_sets],
+            ["read", "global"],
+        )
+
+    def test_api_026_new_send_consumes_global_then_create(
+        self,
+    ):
+        resolved = self._resolve()
+        self.consume_rate_limit.reset_mock()
+
+        response = self._send(
+            conversation_id=resolved.data["id"],
+            body="Mensaje nuevo",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            201,
+        )
+
+        calls = (
+            self.consume_rate_limit
+            .call_args_list
+        )
+
+        self.assertEqual(
+            len(calls),
+            2,
+        )
+
+        scopes = [
+            [
+                item[0]
+                for item in call.kwargs[
+                    "quota_sets"
+                ]
+            ]
+            for call in calls
+        ]
+
+        self.assertEqual(
+            scopes,
+            [
+                ["global"],
+                ["message_create"],
+            ],
+        )
+
+    def test_api_027_replay_consumes_global_only(
+        self,
+    ):
+        resolved = self._resolve()
+        conversation_id = resolved.data["id"]
+        client_id = uuid.uuid4()
+
+        first = self._send(
+            conversation_id=conversation_id,
+            body="Replay",
+            client_message_id=client_id,
+        )
+
+        self.assertEqual(
+            first.status_code,
+            201,
+        )
+
+        self.consume_rate_limit.reset_mock()
+
+        replay = self._send(
+            conversation_id=conversation_id,
+            body="Replay",
+            client_message_id=client_id,
+        )
+
+        self.assertEqual(
+            replay.status_code,
+            200,
+        )
+
+        calls = (
+            self.consume_rate_limit
+            .call_args_list
+        )
+
+        self.assertEqual(
+            len(calls),
+            1,
+        )
+
+        self.assertEqual(
+            [
+                item[0]
+                for item in calls[
+                    0
+                ].kwargs["quota_sets"]
+            ],
+            ["global"],
+        )
+
+    def test_api_028_idempotency_conflict_consumes_global_only(
+        self,
+    ):
+        resolved = self._resolve()
+        conversation_id = resolved.data["id"]
+        client_id = uuid.uuid4()
+
+        created = self._send(
+            conversation_id=conversation_id,
+            body="Original",
+            client_message_id=client_id,
+        )
+
+        self.assertEqual(
+            created.status_code,
+            201,
+        )
+
+        self.consume_rate_limit.reset_mock()
+
+        conflict = self._send(
+            conversation_id=conversation_id,
+            body="Distinto",
+            client_message_id=client_id,
+        )
+
+        self.assertEqual(
+            conflict.status_code,
+            409,
+        )
+
+        calls = (
+            self.consume_rate_limit
+            .call_args_list
+        )
+
+        self.assertEqual(
+            len(calls),
+            1,
+        )
+
+        self.assertEqual(
+            [
+                item[0]
+                for item in calls[
+                    0
+                ].kwargs["quota_sets"]
+            ],
+            ["global"],
+        )
+
+    def test_api_029_create_quota_429_does_not_persist_message(
+        self,
+    ):
+        resolved = self._resolve()
+        conversation_id = resolved.data["id"]
+
+        self.consume_rate_limit.reset_mock()
+
+        self.consume_rate_limit.side_effect = [
+            None,
+            Throttled(wait=7),
+        ]
+
+        response = self._send(
+            conversation_id=conversation_id,
+            body="Debe limitarse",
+        )
+
+        self._assert_error(
+            response,
+            status_code=429,
+            code="rate_limited",
+        )
+
+        self.assertEqual(
+            response["Retry-After"],
+            "7",
+        )
+
+        self.assertEqual(
+            Message.objects.count(),
+            0,
+        )
+
+        conversation = (
+            Conversation.objects.get(
+                pk=conversation_id
+            )
+        )
+
+        self.assertEqual(
+            conversation.next_message_sequence,
+            1,
+        )
+
+    def test_api_030_redis_failure_returns_safe_503(
+        self,
+    ):
+        self._authenticate(
+            self.child_a
+        )
+
+        self.consume_rate_limit.side_effect = (
+            MessagingRateLimitUnavailable()
+        )
+
+        response = self.client.get(
+            self.list_url
+        )
+
+        self._assert_error(
+            response,
+            status_code=503,
+            code="service_unavailable",
         )

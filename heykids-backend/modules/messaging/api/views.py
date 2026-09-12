@@ -5,6 +5,7 @@ from rest_framework.exceptions import (
     NotAuthenticated,
     NotFound,
     PermissionDenied,
+    Throttled,
     ValidationError,
 )
 from rest_framework.permissions import IsAuthenticated
@@ -36,6 +37,11 @@ from .exceptions import (
     MessagingAPIException,
     translate_messaging_error,
 )
+from .throttling import (
+    MessagingRateThrottle,
+    consume_messaging_operation_quota,
+)
+
 from .serializers import (
     ConversationListQuerySerializer,
     ConversationOutputSerializer,
@@ -60,6 +66,22 @@ class MessagingAPIView(APIView):
         IsActiveAccount,
         IsChild,
     )
+    throttle_classes = (
+        MessagingRateThrottle,
+    )
+
+    messaging_rate_scope = None
+
+    def get_messaging_rate_scope(
+        self,
+        request,
+    ):
+        if self.messaging_rate_scope is None:
+            raise RuntimeError(
+                "La view no declaró messaging_rate_scope."
+            )
+
+        return self.messaging_rate_scope
 
     def finalize_response(
         self,
@@ -126,6 +148,13 @@ class MessagingAPIView(APIView):
             code = "role_not_allowed"
             detail = "La operación no está habilitada."
 
+        elif isinstance(exc, Throttled):
+            code = "rate_limited"
+            detail = (
+                "Demasiadas solicitudes. "
+                "Intentá nuevamente más tarde."
+            )
+
         elif isinstance(exc, NotFound):
             code = "resource_not_found"
             detail = "Recurso no encontrado."
@@ -171,6 +200,7 @@ def _translate_domain_call(callable_, *args, **kwargs):
 class ConversationResolveView(
     MessagingAPIView
 ):
+    messaging_rate_scope = "conversation_resolve"
     def post(self, request):
         serializer = (
             ResolveConversationInputSerializer(
@@ -212,6 +242,7 @@ class ConversationResolveView(
 class ConversationListView(
     MessagingAPIView
 ):
+    messaging_rate_scope = "read"
     def get(self, request):
         query = ConversationListQuerySerializer(
             data=request.query_params
@@ -246,6 +277,7 @@ class ConversationListView(
 class ConversationDetailView(
     MessagingAPIView
 ):
+    messaging_rate_scope = "read"
     def get(
         self,
         request,
@@ -275,6 +307,19 @@ class ConversationDetailView(
 class ConversationMessagesView(
     MessagingAPIView
 ):
+    def get_messaging_rate_scope(
+        self,
+        request,
+    ):
+        if request.method == "GET":
+            return "read"
+
+        if request.method == "POST":
+            return "message_create"
+
+        raise RuntimeError(
+            "Método HTTP sin scope de Messaging."
+        )
     def get(
         self,
         request,
@@ -328,6 +373,17 @@ class ConversationMessagesView(
             raise_exception=True
         )
 
+        def consume_create_quota():
+            consume_messaging_operation_quota(
+                scope="message_create",
+                user_id=request.user.pk,
+                origin=request.META.get(
+                    "REMOTE_ADDR",
+                    "",
+                ),
+                include_global=False,
+            )
+
         result = _translate_domain_call(
             send_message,
             conversation_id=conversation_id,
@@ -340,6 +396,7 @@ class ConversationMessagesView(
                     "client_message_id"
                 ]
             ),
+            before_create=consume_create_quota,
         )
 
         view = _translate_domain_call(
