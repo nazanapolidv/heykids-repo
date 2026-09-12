@@ -15,6 +15,7 @@ import 'react-native-reanimated';
 import { AuthProvider } from '@/features/auth/context/AuthContext';
 import { Colors } from '@/shared/constants/theme';
 import { useColorScheme } from '@/shared/hooks/use-color-scheme';
+import { ThemeModeProvider } from '@/shared/theme/ThemeModeContext';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -43,7 +44,6 @@ const HeyKidsDarkTheme = {
 };
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
   const [fontsLoaded] = useFonts({
     Nunito_400Regular,
     Nunito_600SemiBold,
@@ -62,13 +62,23 @@ export default function RootLayout() {
   }
 
   return (
+    <ThemeModeProvider>
+      <RootLayoutNav />
+    </ThemeModeProvider>
+  );
+}
+
+function RootLayoutNav() {
+  const colorScheme = useColorScheme();
+
+  return (
     <AuthProvider>
       <ThemeProvider value={colorScheme === 'dark' ? HeyKidsDarkTheme : HeyKidsLightTheme}>
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="(auth)" />
           <Stack.Screen name="(child)" />
         </Stack>
-        <StatusBar style="auto" />
+        <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       </ThemeProvider>
     </AuthProvider>
   );

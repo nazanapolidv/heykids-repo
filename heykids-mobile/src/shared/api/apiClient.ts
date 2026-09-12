@@ -42,11 +42,14 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const data = isJson ? await response.json() : undefined;
 
   if (!response.ok) {
-    // El backend (DRF) no siempre usa "detail" — errores de login infantil,
-    // por ejemplo, vienen en "non_field_errors" (ver M1 §9.7: mismo mensaje
-    // genérico "Credenciales inválidas." para alias inexistente, PIN
-    // incorrecto o credencial bloqueada, a propósito, para no revelar cuál).
-    const message = data?.detail ?? data?.non_field_errors?.[0] ?? response.statusText;
+    // El backend (DRF) no siempre usa el mismo shape de error:
+    // - "detail" como string (la mayoría de accounts/contacts, ej. 403/404/409);
+    // - "detail" como array (algunos 400 de validación en contacts, ej.
+    //   ValidationError({"detail": [...]}) en translate_contact_error);
+    // - "non_field_errors" (login infantil — M1 §9.7: mismo mensaje genérico
+    //   "Credenciales inválidas." ante alias/PIN/bloqueo, a propósito).
+    const detail = Array.isArray(data?.detail) ? data.detail[0] : data?.detail;
+    const message = detail ?? data?.non_field_errors?.[0] ?? response.statusText;
     throw new ApiError(response.status, message, data);
   }
 

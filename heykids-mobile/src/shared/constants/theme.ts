@@ -65,10 +65,12 @@ export const Spacing = {
 };
 
 // El logo es circular/orgánico — la UI sigue esa lógica en los radios.
+// `xl` coincide con el radio de tarjeta que ya usa heykids-web (AuthForm .card).
 export const Radius = {
   sm: 8,
   md: 16,
   lg: 24,
+  xl: 32,
   full: 999,
 };
 
@@ -76,4 +78,26 @@ export const Breakpoints = {
   mobile: 480,
   tablet: 768,
   desktop: 1024,
+};
+
+// Sombras — RN no soporta box-shadow con spread negativo como CSS, así que
+// esto es una aproximación visual de los mismos valores que usa Web
+// (AuthForm.module.scss), no una conversión exacta.
+export const Shadows = {
+  // Espejo de `.card { box-shadow: 0 20px 60px -25px rgba(14,26,43,.25) }`
+  card: {
+    shadowColor: '#0e1a2b',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.2,
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  // Espejo de `.submitButton { box-shadow: 0 10px 25px -8px rgba(245,166,35,.6) }`
+  ctaGlow: {
+    shadowColor: BrandColors.brandOrange,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.45,
+    shadowRadius: 14,
+    elevation: 6,
+  },
 };
