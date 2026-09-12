@@ -24,17 +24,23 @@ from modules.messaging.exceptions import (
     MessagingStateError,
 )
 from modules.messaging.pagination import (
+    CONVERSATION_PAGE_SIZE,
     DEFAULT_MESSAGE_PAGE_LIMIT,
     MAX_MESSAGE_PAGE_LIMIT,
+    ConversationPage,
     MessagePage,
     MessagePageItem,
+    decode_conversation_cursor,
     decode_message_cursor,
+    encode_conversation_cursor,
     encode_message_cursor,
 )
 from modules.messaging.selectors import (
     get_conversation_model_for_child,
     get_last_message_at,
+    get_message_model,
     list_conversation_models_for_child,
+    list_conversation_models_page_for_child,
     list_message_models,
     list_message_models_page,
     message_cursor_anchor_exists,
@@ -474,6 +480,139 @@ def get_message_page_for_child(
 
     return MessagePage(
         results=items,
+        next_cursor=next_cursor,
+        has_more=has_more,
+    )
+
+
+def get_message_for_child(
+    *,
+    child,
+    conversation_id,
+    message_id,
+    key_provider=None,
+) -> MessageView:
+    """
+    Devuelve un MessageView exacto dentro del scope
+    histórico del CHILD.
+
+    No exige que la comunicación continúe habilitada.
+    """
+
+    current_child, conversation = (
+        _get_scoped_conversation(
+            child=child,
+            conversation_id=conversation_id,
+        )
+    )
+
+    message = get_message_model(
+        conversation_id=conversation.pk,
+        message_id=message_id,
+    )
+
+    if message is None:
+        raise ConversationNotFoundError(
+            "Recurso no disponible."
+        )
+
+    return _message_to_view(
+        message=message,
+        current_child=current_child,
+        key_provider=_provider_or_default(
+            key_provider
+        ),
+    )
+
+
+def get_conversation_page_for_child(
+    *,
+    child,
+    cursor=None,
+    limit=CONVERSATION_PAGE_SIZE,
+) -> ConversationPage:
+    """
+    Inbox paginado mediante keyset.
+
+    No representa un snapshot: si la actividad cambia entre
+    requests, el cliente reconcilia por Conversation.id.
+    """
+
+    current_child = _get_current_child(
+        child
+    )
+
+    if (
+        not isinstance(limit, int)
+        or isinstance(limit, bool)
+        or limit < 1
+        or limit > CONVERSATION_PAGE_SIZE
+    ):
+        raise MessagingInvalidRequestError(
+            "limit fuera de rango."
+        )
+
+    position = None
+
+    if cursor is not None:
+        position = decode_conversation_cursor(
+            cursor
+        )
+
+    raw_conversations = (
+        list_conversation_models_page_for_child(
+            child_id=current_child.pk,
+            limit=limit,
+            cursor_has_messages=(
+                position.has_messages
+                if position is not None
+                else None
+            ),
+            cursor_sort_at=(
+                position.sort_at
+                if position is not None
+                else None
+            ),
+            cursor_conversation_id=(
+                position.conversation_id
+                if position is not None
+                else None
+            ),
+        )
+    )
+
+    has_more = (
+        len(raw_conversations) > limit
+    )
+
+    selected = raw_conversations[:limit]
+
+    views = tuple(
+        _conversation_to_view(
+            conversation=conversation,
+            child=current_child,
+            last_message_at=(
+                conversation.last_message_at_value
+            ),
+        )
+        for conversation in selected
+    )
+
+    next_cursor = None
+
+    if has_more and selected:
+        last = selected[-1]
+
+        next_cursor = encode_conversation_cursor(
+            has_messages=(
+                last.has_messages_value
+            ),
+            sort_at=last.sort_at_value,
+            conversation_id=last.pk,
+        )
+
+    return ConversationPage(
+        results=views,
         next_cursor=next_cursor,
         has_more=has_more,
     )

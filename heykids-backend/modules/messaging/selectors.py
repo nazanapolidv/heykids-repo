@@ -230,3 +230,122 @@ def list_message_models_page(
     return list(
         queryset[: limit + 1]
     )
+
+
+def get_message_model(
+    *,
+    conversation_id,
+    message_id,
+):
+    """
+    Selector crudo de un Message exacto dentro
+    de una Conversation.
+    """
+
+    return (
+        Message.objects
+        .filter(
+            conversation_id=conversation_id,
+            pk=message_id,
+        )
+        .select_related(
+            "conversation_key",
+        )
+        .first()
+    )
+
+
+def list_conversation_models_page_for_child(
+    *,
+    child_id,
+    limit,
+    cursor_has_messages=None,
+    cursor_sort_at=None,
+    cursor_conversation_id=None,
+):
+    """
+    Página keyset del inbox.
+
+    Orden:
+        has_messages DESC
+        sort_at DESC
+        conversation_id DESC
+
+    El inbox es live: el cursor representa una posición de
+    orden, no un snapshot persistente.
+    """
+
+    message_exists = Message.objects.filter(
+        conversation_id=OuterRef("pk"),
+    )
+
+    queryset = (
+        Conversation.objects
+        .filter(
+            conversation_scope_q(
+                child_id=child_id,
+            )
+        )
+        .select_related(
+            "pair",
+            "pair__child_a",
+            "pair__child_b",
+        )
+        .annotate(
+            last_message_at_value=Max(
+                "messages__created_at"
+            ),
+            has_messages_value=Exists(
+                message_exists
+            ),
+        )
+        .annotate(
+            sort_at_value=Coalesce(
+                "last_message_at_value",
+                "created_at",
+                output_field=DateTimeField(),
+            )
+        )
+    )
+
+    if cursor_has_messages is not None:
+        if cursor_has_messages:
+            queryset = queryset.filter(
+                Q(
+                    has_messages_value=False
+                )
+                | Q(
+                    has_messages_value=True,
+                    sort_at_value__lt=cursor_sort_at,
+                )
+                | Q(
+                    has_messages_value=True,
+                    sort_at_value=cursor_sort_at,
+                    pk__lt=cursor_conversation_id,
+                )
+            )
+        else:
+            queryset = queryset.filter(
+                Q(
+                    has_messages_value=False,
+                    sort_at_value__lt=cursor_sort_at,
+                )
+                | Q(
+                    has_messages_value=False,
+                    sort_at_value=cursor_sort_at,
+                    pk__lt=cursor_conversation_id,
+                )
+            )
+
+    return list(
+        queryset
+        .order_by(
+            F(
+                "has_messages_value"
+            ).desc(),
+            F(
+                "sort_at_value"
+            ).desc(),
+            F("id").desc(),
+        )[: limit + 1]
+    )

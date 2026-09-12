@@ -33,13 +33,18 @@ from modules.messaging.exceptions import (
 )
 from modules.messaging.models import Message
 from modules.messaging.pagination import (
+    CONVERSATION_CURSOR_SALT,
+    CONVERSATION_CURSOR_VERSION,
     MESSAGE_CURSOR_SALT,
     MESSAGE_CURSOR_VERSION,
+    decode_conversation_cursor,
     decode_message_cursor,
+    encode_conversation_cursor,
     encode_message_cursor,
 )
 from modules.messaging.read_services import (
     get_conversation_for_child,
+    get_conversation_page_for_child,
     get_message_page_for_child,
     list_conversations_for_child,
     list_messages_for_child,
@@ -876,6 +881,165 @@ class MessagingReadServiceTests(TestCase):
             )
 
 
+    def test_inbox_cursor_001_orders_and_paginates_without_duplicates(
+        self,
+    ):
+        first = self._resolve()
+        _, second = self._create_second_conversation()
+        _, third = self._create_second_conversation()
+
+        self._send(
+            conversation=first,
+            body="Actividad 1",
+        )
+        self._send(
+            conversation=second,
+            body="Actividad 2",
+        )
+
+        page_1 = get_conversation_page_for_child(
+            child=self.child_a,
+            limit=1,
+        )
+
+        self.assertEqual(
+            len(page_1.results),
+            1,
+        )
+        self.assertEqual(
+            page_1.results[0].id,
+            second.pk,
+        )
+        self.assertTrue(page_1.has_more)
+        self.assertIsNotNone(
+            page_1.next_cursor
+        )
+
+        page_2 = get_conversation_page_for_child(
+            child=self.child_a,
+            cursor=page_1.next_cursor,
+            limit=1,
+        )
+
+        self.assertEqual(
+            [view.id for view in page_2.results],
+            [first.pk],
+        )
+        self.assertTrue(page_2.has_more)
+
+        page_3 = get_conversation_page_for_child(
+            child=self.child_a,
+            cursor=page_2.next_cursor,
+            limit=1,
+        )
+
+        self.assertEqual(
+            [view.id for view in page_3.results],
+            [third.pk],
+        )
+        self.assertFalse(page_3.has_more)
+        self.assertIsNone(
+            page_3.next_cursor
+        )
+
+        ids = [
+            page_1.results[0].id,
+            page_2.results[0].id,
+            page_3.results[0].id,
+        ]
+
+        self.assertEqual(
+            len(ids),
+            len(set(ids)),
+        )
+
+    def test_inbox_cursor_002_message_conversations_precede_empty(
+        self,
+    ):
+        first = self._resolve()
+        _, empty = self._create_second_conversation()
+
+        self._send(
+            conversation=first,
+            body="Con actividad",
+        )
+
+        page = get_conversation_page_for_child(
+            child=self.child_a,
+            limit=2,
+        )
+
+        self.assertEqual(
+            [view.id for view in page.results],
+            [
+                first.pk,
+                empty.pk,
+            ],
+        )
+
+    def test_inbox_cursor_003_cursor_remains_valid_if_inbox_reorders(
+        self,
+    ):
+        first = self._resolve()
+        _, second = self._create_second_conversation()
+        _, third = self._create_second_conversation()
+
+        self._send(
+            conversation=first,
+            body="Primero",
+        )
+        self._send(
+            conversation=second,
+            body="Segundo",
+        )
+
+        page_1 = get_conversation_page_for_child(
+            child=self.child_a,
+            limit=1,
+        )
+
+        self.assertEqual(
+            page_1.results[0].id,
+            second.pk,
+        )
+
+        # El inbox es live. La Conversation que funcionó
+        # como anchor puede cambiar de posición después.
+        self._send(
+            conversation=second,
+            body="Nueva actividad",
+        )
+
+        page_2 = get_conversation_page_for_child(
+            child=self.child_a,
+            cursor=page_1.next_cursor,
+            limit=1,
+        )
+
+        self.assertEqual(
+            page_2.results[0].id,
+            first.pk,
+        )
+
+        self.assertNotEqual(
+            page_2.results[0].id,
+            third.pk,
+        )
+
+    def test_inbox_cursor_004_invalid_cursor_fails_closed(
+        self,
+    ):
+        self._resolve()
+
+        with self.assertRaises(
+            InvalidCursorError
+        ):
+            get_conversation_page_for_child(
+                child=self.child_a,
+                cursor="cursor-invalido",
+            )
+
+
 class MessageCursorUnitTests(SimpleTestCase):
     def test_cursor_001_roundtrip(self):
         conversation_id = uuid.uuid4()
@@ -965,4 +1129,86 @@ class MessageCursorUnitTests(SimpleTestCase):
             decode_message_cursor(
                 encoded,
                 expected_conversation_id=uuid.uuid4(),
+            )
+
+    def test_inbox_cursor_005_roundtrip(self):
+        from django.utils import timezone
+
+        conversation_id = uuid.uuid4()
+        sort_at = timezone.now()
+
+        encoded = encode_conversation_cursor(
+            has_messages=True,
+            sort_at=sort_at,
+            conversation_id=conversation_id,
+        )
+
+        decoded = decode_conversation_cursor(
+            encoded
+        )
+
+        self.assertTrue(
+            decoded.has_messages
+        )
+        self.assertEqual(
+            decoded.sort_at,
+            sort_at,
+        )
+        self.assertEqual(
+            decoded.conversation_id,
+            conversation_id,
+        )
+
+    def test_inbox_cursor_006_tamper_is_rejected(self):
+        from django.utils import timezone
+
+        encoded = encode_conversation_cursor(
+            has_messages=False,
+            sort_at=timezone.now(),
+            conversation_id=uuid.uuid4(),
+        )
+
+        tampered = (
+            encoded[:-1]
+            + (
+                "A"
+                if encoded[-1] != "A"
+                else "B"
+            )
+        )
+
+        with self.assertRaises(
+            InvalidCursorError
+        ):
+            decode_conversation_cursor(
+                tampered
+            )
+
+    def test_inbox_cursor_007_unsupported_version_is_rejected(
+        self,
+    ):
+        from django.utils import timezone
+
+        token = signing.dumps(
+            {
+                "v": (
+                    CONVERSATION_CURSOR_VERSION
+                    + 1
+                ),
+                "has_messages": True,
+                "sort_at": timezone.now().isoformat(),
+                "conversation_id": str(
+                    uuid.uuid4()
+                ),
+            },
+            salt=CONVERSATION_CURSOR_SALT,
+            serializer=signing.JSONSerializer,
+            compress=False,
+        )
+
+        with self.assertRaises(
+            InvalidCursorError
+        ):
+            decode_conversation_cursor(
+                token
             )
