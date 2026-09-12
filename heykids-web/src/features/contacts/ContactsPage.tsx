@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { ApiError } from '../../shared/api/apiClient';
 import { contactService } from './api/contactService';
@@ -11,18 +11,52 @@ import styles from './ContactsPage.module.scss';
 // El backend ya filtra approvals/pending/ a las aprobaciones donde el tutor
 // autenticado es PRIMARY vigente del hijo — acá no hace falta resolver eso.
 //
-// Una ContactRequest tiene una ContactApproval por lado (una por cada hijo
-// del par). Decidir un lado puede resolver la request entera (p. ej. un
-// rechazo la termina), dejando la approval del otro lado sin poder decidirse
-// aunque su propio campo decision siga en PENDING — por eso se recarga la
-// lista completa después de cada decisión en vez de solo sacar la fila
-// tocada: así la aprobación hermana desaparece si ya dejó de ser accionable.
+// Una ContactRequest siempre tiene una ContactApproval por lado (una por
+// cada hijo del par) — el backend las crea así sin excepción, sin importar
+// si comparten tutor. Cuando el tutor autenticado es PRIMARY de los dos
+// hijos (ej. hermanos), ambas approvals le aparecen en su propia lista: se
+// agrupan acá por request_id y se muestran como una sola fila con una única
+// decisión que resuelve los dos lados a la vez (decisión del usuario,
+// 2026-09-12). En el caso normal (dos familias distintas) cada tutor solo
+// ve una approval, así que el agrupado no cambia nada para ese caso.
+//
+// Decidir un lado puede resolver la request entera (p. ej. un rechazo la
+// termina) sin que el campo decision del otro lado cambie — por eso se
+// recarga la lista completa después de cada decisión en vez de solo sacar
+// la fila tocada: así una approval hermana que dejó de ser accionable
+// desaparece también.
+
+interface GroupedApproval {
+  requestId: string;
+  approvalIds: string[];
+  childAlias: string;
+  otherAlias: string;
+  createdAt: string;
+}
+
+function groupByRequest(approvals: ContactApproval[]): GroupedApproval[] {
+  const groups = new Map<string, ContactApproval[]>();
+
+  for (const approval of approvals) {
+    const group = groups.get(approval.request_id) ?? [];
+    group.push(approval);
+    groups.set(approval.request_id, group);
+  }
+
+  return Array.from(groups.entries()).map(([requestId, group]) => ({
+    requestId,
+    approvalIds: group.map((approval) => approval.id),
+    childAlias: group[0].child_alias,
+    otherAlias: group[0].other_alias,
+    createdAt: group[0].created_at,
+  }));
+}
 
 export function ContactsPage() {
   const [approvals, setApprovals] = useState<ContactApproval[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [decidingId, setDecidingId] = useState<string | null>(null);
+  const [decidingRequestId, setDecidingRequestId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -41,17 +75,32 @@ export function ContactsPage() {
     load();
   }, [load]);
 
-  async function handleDecision(approvalId: string, decide: (id: string) => Promise<ContactApproval>) {
+  const groupedApprovals = useMemo(() => groupByRequest(approvals), [approvals]);
+
+  async function decide(requestId: string, action: () => Promise<unknown>) {
     setActionError(null);
-    setDecidingId(approvalId);
+    setDecidingRequestId(requestId);
     try {
-      await decide(approvalId);
+      await action();
     } catch (error) {
       setActionError(error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.');
     } finally {
-      setDecidingId(null);
+      setDecidingRequestId(null);
       await load();
     }
+  }
+
+  // Aprobar de verdad requiere las dos approvals (el backend solo crea la
+  // relación cuando ambas quedan APPROVED). Rechazar, en cambio, termina la
+  // request completa con un solo lado — mandar el rechazo también al otro
+  // approval_id siempre llega tarde (la request ya no está PENDING) y el
+  // backend responde 409, aunque el resultado final ya sea el correcto.
+  function handleApprove(requestId: string, approvalIds: string[]) {
+    return decide(requestId, () => Promise.all(approvalIds.map((id) => contactService.approveContactRequest(id))));
+  }
+
+  function handleReject(requestId: string, approvalIds: string[]) {
+    return decide(requestId, () => contactService.rejectContactRequest(approvalIds[0]));
   }
 
   return (
@@ -67,16 +116,18 @@ export function ContactsPage() {
 
       {!isLoading && !loadError && (
         <div className={styles.list}>
-          {approvals.length === 0 && (
+          {groupedApprovals.length === 0 && (
             <p className={styles.empty}>No tenés solicitudes de contacto pendientes de aprobar.</p>
           )}
-          {approvals.map((approval) => (
+          {groupedApprovals.map((group) => (
             <ApprovalItem
-              key={approval.id}
-              approval={approval}
-              isDeciding={decidingId === approval.id}
-              onApprove={(id) => handleDecision(id, contactService.approveContactRequest)}
-              onReject={(id) => handleDecision(id, contactService.rejectContactRequest)}
+              key={group.requestId}
+              childAlias={group.childAlias}
+              otherAlias={group.otherAlias}
+              createdAt={group.createdAt}
+              isDeciding={decidingRequestId === group.requestId}
+              onApprove={() => handleApprove(group.requestId, group.approvalIds)}
+              onReject={() => handleReject(group.requestId, group.approvalIds)}
             />
           ))}
         </div>

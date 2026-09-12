@@ -2,28 +2,54 @@
 
 .item {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: $spacing-md;
-  border-radius: $radius-md;
+  border-radius: $radius-lg;
   background: $color-bg-alt;
   border: 1px solid $color-border;
-  padding: $spacing-md $spacing-lg;
-  flex-wrap: wrap;
-}
-
-.info {
-  display: flex;
-  flex-direction: column;
+  padding: $spacing-lg;
 }
 
 .pair {
-  font-weight: 700;
-  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: $spacing-sm;
+}
+
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: $radius-full;
+  background: rgba($color-primary, 0.12);
+  color: $color-primary-dark;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.alias {
+  font-size: 15px;
+  font-weight: 800;
+  color: $color-text;
+}
+
+.connector {
+  color: $color-text-muted;
+  flex-shrink: 0;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-md;
+  flex-wrap: wrap;
 }
 
 .meta {
-  margin-top: 2px;
   font-size: 12px;
   color: $color-text-muted;
 }
@@ -51,7 +77,7 @@
 
   &:hover:not(:disabled) {
     border-color: $color-primary;
-    color: $color-primary;
+    color: $color-primary-dark;
   }
 
   &:disabled {
@@ -71,6 +97,6 @@
 }
 
 .rejectButton:hover:not(:disabled) {
-  border-color: #e74c3c;
-  color: #e74c3c;
+  border-color: $color-risk-red;
+  color: $color-risk-red;
 }
