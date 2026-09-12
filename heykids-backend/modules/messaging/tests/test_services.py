@@ -134,12 +134,15 @@ class MessagingServiceTests(TestCase):
     def setUp(self):
         self.provider = EnvKeyProvider()
 
-    def _resolve(self):
+    def _resolve_result(self):
         return resolve_conversation(
-            child_a=self.child_a,
-            child_b=self.child_b,
+            child=self.child_a,
+            relationship_id=self.relationship.pk,
             key_provider=self.provider,
         )
+
+    def _resolve(self):
+        return self._resolve_result().conversation
 
     def _send(
         self,
@@ -490,13 +493,15 @@ class MessagingServiceTests(TestCase):
     ):
         first_conversation = self._resolve()
 
-        child_c, _ = self._create_second_relationship()
+        child_c, relationship = (
+            self._create_second_relationship()
+        )
 
         second_conversation = resolve_conversation(
-            child_a=self.child_a,
-            child_b=child_c,
+            child=self.child_a,
+            relationship_id=relationship.pk,
             key_provider=self.provider,
-        )
+        ).conversation
 
         client_id = uuid.uuid4()
 
@@ -757,3 +762,56 @@ class MessagingServiceTests(TestCase):
             2,
         )
 
+
+    def test_service_018_resolve_reports_created_then_existing(
+        self,
+    ):
+        first = self._resolve_result()
+        second = self._resolve_result()
+
+        self.assertTrue(first.created)
+        self.assertFalse(second.created)
+
+        self.assertEqual(
+            first.conversation.pk,
+            second.conversation.pk,
+        )
+
+    def test_service_019_existing_conversation_resolves_after_revocation(
+        self,
+    ):
+        first = self._resolve_result()
+
+        revoke_contact_relationship(
+            guardian=self.primary_a,
+            relationship_id=self.relationship.pk,
+        )
+
+        second = self._resolve_result()
+
+        self.assertFalse(second.created)
+        self.assertEqual(
+            second.conversation.pk,
+            first.conversation.pk,
+        )
+
+    def test_service_020_revoked_relationship_without_conversation_conflicts(
+        self,
+    ):
+        _, relationship = (
+            self._create_second_relationship()
+        )
+
+        revoke_contact_relationship(
+            guardian=self.primary_a,
+            relationship_id=relationship.pk,
+        )
+
+        with self.assertRaises(
+            CommunicationUnavailableError
+        ):
+            resolve_conversation(
+                child=self.child_a,
+                relationship_id=relationship.pk,
+                key_provider=self.provider,
+            )

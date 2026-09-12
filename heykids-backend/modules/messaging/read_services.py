@@ -19,13 +19,25 @@ from modules.messaging.dto import (
 from modules.messaging.exceptions import (
     ConversationNotFoundError,
     ConversationScopeError,
+    InvalidCursorError,
+    MessagingInvalidRequestError,
     MessagingStateError,
+)
+from modules.messaging.pagination import (
+    DEFAULT_MESSAGE_PAGE_LIMIT,
+    MAX_MESSAGE_PAGE_LIMIT,
+    MessagePage,
+    MessagePageItem,
+    decode_message_cursor,
+    encode_message_cursor,
 )
 from modules.messaging.selectors import (
     get_conversation_model_for_child,
     get_last_message_at,
     list_conversation_models_for_child,
     list_message_models,
+    list_message_models_page,
+    message_cursor_anchor_exists,
 )
 
 
@@ -306,3 +318,162 @@ def list_messages_for_child(
         )
         for message in messages
     ]
+
+
+def _message_to_view(
+    *,
+    message,
+    current_child,
+    key_provider,
+) -> MessageView:
+    return MessageView(
+        id=message.pk,
+        conversation_id=message.conversation_id,
+        sequence=message.sequence,
+        body=_decrypt_message(
+            message=message,
+            key_provider=key_provider,
+        ),
+        sent_by_me=(
+            message.sender_id
+            == current_child.pk
+        ),
+        client_message_id=(
+            message.client_message_id
+            if message.sender_id
+            == current_child.pk
+            else None
+        ),
+        created_at=message.created_at,
+    )
+
+
+def get_message_page_for_child(
+    *,
+    child,
+    conversation_id,
+    before=None,
+    after=None,
+    limit=DEFAULT_MESSAGE_PAGE_LIMIT,
+    key_provider=None,
+) -> MessagePage:
+    """
+    Historial paginado M4.
+
+    El scope de Conversation se resuelve antes de interpretar
+    cursor/query para no filtrar información de recursos ajenos.
+    """
+
+    current_child, conversation = (
+        _get_scoped_conversation(
+            child=child,
+            conversation_id=conversation_id,
+        )
+    )
+
+    if before is not None and after is not None:
+        raise MessagingInvalidRequestError(
+            "before y after son mutuamente excluyentes."
+        )
+
+    if (
+        not isinstance(limit, int)
+        or isinstance(limit, bool)
+        or limit < 1
+        or limit > MAX_MESSAGE_PAGE_LIMIT
+    ):
+        raise MessagingInvalidRequestError(
+            "limit fuera de rango."
+        )
+
+    before_cursor = None
+    after_cursor = None
+
+    if before is not None:
+        before_cursor = decode_message_cursor(
+            before,
+            expected_conversation_id=conversation.pk,
+        )
+
+        if not message_cursor_anchor_exists(
+            conversation_id=conversation.pk,
+            sequence=before_cursor.sequence,
+            message_id=before_cursor.message_id,
+        ):
+            raise InvalidCursorError(
+                "Cursor inválido."
+            )
+
+    if after is not None:
+        after_cursor = decode_message_cursor(
+            after,
+            expected_conversation_id=conversation.pk,
+        )
+
+        if not message_cursor_anchor_exists(
+            conversation_id=conversation.pk,
+            sequence=after_cursor.sequence,
+            message_id=after_cursor.message_id,
+        ):
+            raise InvalidCursorError(
+                "Cursor inválido."
+            )
+
+    raw_messages = list_message_models_page(
+        conversation_id=conversation.pk,
+        limit=limit,
+        before_sequence=(
+            before_cursor.sequence
+            if before_cursor is not None
+            else None
+        ),
+        after_sequence=(
+            after_cursor.sequence
+            if after_cursor is not None
+            else None
+        ),
+    )
+
+    has_more = len(raw_messages) > limit
+    selected = raw_messages[:limit]
+
+    # initial y before se consultan DESC para obtener los N
+    # más próximos al borde, pero externamente siempre son ASC.
+    if after_cursor is None:
+        selected.reverse()
+
+    provider = _provider_or_default(
+        key_provider
+    )
+
+    items = tuple(
+        MessagePageItem(
+            message=_message_to_view(
+                message=message,
+                current_child=current_child,
+                key_provider=provider,
+            ),
+            cursor=encode_message_cursor(
+                conversation_id=conversation.pk,
+                sequence=message.sequence,
+                message_id=message.pk,
+            ),
+        )
+        for message in selected
+    )
+
+    next_cursor = None
+
+    if has_more and items:
+        if after_cursor is not None:
+            # Continuar hacia mensajes más nuevos.
+            next_cursor = items[-1].cursor
+        else:
+            # Initial/before continúan hacia historial más viejo.
+            next_cursor = items[0].cursor
+
+    return MessagePage(
+        results=items,
+        next_cursor=next_cursor,
+        has_more=has_more,
+    )

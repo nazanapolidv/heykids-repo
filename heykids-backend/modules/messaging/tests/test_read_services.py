@@ -2,7 +2,8 @@ import secrets
 import uuid
 from dataclasses import asdict
 
-from django.test import TestCase
+from django.core import signing
+from django.test import SimpleTestCase, TestCase
 
 from modules.accounts.models import User
 from modules.contacts.models import (
@@ -27,10 +28,19 @@ from modules.messaging.crypto import (
 )
 from modules.messaging.exceptions import (
     ConversationNotFoundError,
+    InvalidCursorError,
+    MessagingInvalidRequestError,
 )
 from modules.messaging.models import Message
+from modules.messaging.pagination import (
+    MESSAGE_CURSOR_SALT,
+    MESSAGE_CURSOR_VERSION,
+    decode_message_cursor,
+    encode_message_cursor,
+)
 from modules.messaging.read_services import (
     get_conversation_for_child,
+    get_message_page_for_child,
     list_conversations_for_child,
     list_messages_for_child,
 )
@@ -153,10 +163,10 @@ class MessagingReadServiceTests(TestCase):
 
     def _resolve(self):
         return resolve_conversation(
-            child_a=self.child_a,
-            child_b=self.child_b,
+            child=self.child_a,
+            relationship_id=self.relationship.pk,
             key_provider=self.provider,
-        )
+        ).conversation
 
     def _send(
         self,
@@ -222,11 +232,15 @@ class MessagingReadServiceTests(TestCase):
             decision=ContactApprovalDecision.APPROVED,
         )
 
-        conversation = resolve_conversation(
-            child_a=self.child_a,
-            child_b=child_c,
-            key_provider=self.provider,
+        relationship = ContactRelationship.objects.get(
+            source_request=request,
         )
+
+        conversation = resolve_conversation(
+            child=self.child_a,
+            relationship_id=relationship.pk,
+            key_provider=self.provider,
+        ).conversation
 
         return child_c, conversation
 
@@ -611,3 +625,344 @@ class MessagingReadServiceTests(TestCase):
                 asdict(message_view)
             )
         )
+
+    def test_cursor_005_default_page_returns_latest_messages_ascending(
+        self,
+    ):
+        conversation = self._resolve()
+
+        for number in range(1, 6):
+            self._send(
+                conversation=conversation,
+                body=f"Mensaje {number}",
+            )
+
+        page = get_message_page_for_child(
+            child=self.child_a,
+            conversation_id=conversation.pk,
+            limit=3,
+            key_provider=self.provider,
+        )
+
+        self.assertEqual(
+            [
+                item.message.sequence
+                for item in page.results
+            ],
+            [3, 4, 5],
+        )
+        self.assertTrue(page.has_more)
+        self.assertIsNotNone(page.next_cursor)
+
+        next_position = decode_message_cursor(
+            page.next_cursor,
+            expected_conversation_id=conversation.pk,
+        )
+
+        self.assertEqual(
+            next_position.sequence,
+            3,
+        )
+
+        for item in page.results:
+            position = decode_message_cursor(
+                item.cursor,
+                expected_conversation_id=conversation.pk,
+            )
+
+            self.assertEqual(
+                position.sequence,
+                item.message.sequence,
+            )
+            self.assertEqual(
+                position.message_id,
+                item.message.id,
+            )
+
+    def test_cursor_006_before_returns_older_messages_ascending(
+        self,
+    ):
+        conversation = self._resolve()
+
+        results = [
+            self._send(
+                conversation=conversation,
+                body=f"Mensaje {number}",
+            )
+            for number in range(1, 6)
+        ]
+
+        anchor = results[3].message
+
+        before = encode_message_cursor(
+            conversation_id=conversation.pk,
+            sequence=anchor.sequence,
+            message_id=anchor.pk,
+        )
+
+        page = get_message_page_for_child(
+            child=self.child_a,
+            conversation_id=conversation.pk,
+            before=before,
+            limit=2,
+            key_provider=self.provider,
+        )
+
+        self.assertEqual(
+            [
+                item.message.sequence
+                for item in page.results
+            ],
+            [2, 3],
+        )
+        self.assertTrue(page.has_more)
+
+        next_position = decode_message_cursor(
+            page.next_cursor,
+            expected_conversation_id=conversation.pk,
+        )
+
+        self.assertEqual(
+            next_position.sequence,
+            2,
+        )
+
+    def test_cursor_007_after_returns_newer_messages_ascending(
+        self,
+    ):
+        conversation = self._resolve()
+
+        results = [
+            self._send(
+                conversation=conversation,
+                body=f"Mensaje {number}",
+            )
+            for number in range(1, 6)
+        ]
+
+        anchor = results[1].message
+
+        after = encode_message_cursor(
+            conversation_id=conversation.pk,
+            sequence=anchor.sequence,
+            message_id=anchor.pk,
+        )
+
+        page = get_message_page_for_child(
+            child=self.child_a,
+            conversation_id=conversation.pk,
+            after=after,
+            limit=2,
+            key_provider=self.provider,
+        )
+
+        self.assertEqual(
+            [
+                item.message.sequence
+                for item in page.results
+            ],
+            [3, 4],
+        )
+        self.assertTrue(page.has_more)
+
+        next_position = decode_message_cursor(
+            page.next_cursor,
+            expected_conversation_id=conversation.pk,
+        )
+
+        self.assertEqual(
+            next_position.sequence,
+            4,
+        )
+
+    def test_cursor_008_before_and_after_are_mutually_exclusive(
+        self,
+    ):
+        conversation = self._resolve()
+
+        result = self._send(
+            conversation=conversation,
+            body="Anchor",
+        )
+
+        cursor = encode_message_cursor(
+            conversation_id=conversation.pk,
+            sequence=result.message.sequence,
+            message_id=result.message.pk,
+        )
+
+        with self.assertRaises(
+            MessagingInvalidRequestError
+        ):
+            get_message_page_for_child(
+                child=self.child_a,
+                conversation_id=conversation.pk,
+                before=cursor,
+                after=cursor,
+                key_provider=self.provider,
+            )
+
+    def test_cursor_009_limit_must_be_between_one_and_one_hundred(
+        self,
+    ):
+        conversation = self._resolve()
+
+        for invalid_limit in (
+            0,
+            101,
+            -1,
+            True,
+            "50",
+        ):
+            with self.subTest(
+                invalid_limit=invalid_limit
+            ):
+                with self.assertRaises(
+                    MessagingInvalidRequestError
+                ):
+                    get_message_page_for_child(
+                        child=self.child_a,
+                        conversation_id=conversation.pk,
+                        limit=invalid_limit,
+                        key_provider=self.provider,
+                    )
+
+    def test_cursor_010_scope_is_checked_before_cursor_validation(
+        self,
+    ):
+        conversation = self._resolve()
+
+        outsider = User.objects.create_child(
+            alias=(
+                "m4.cursor.out."
+                f"{uuid.uuid4().hex[:8]}"
+            ),
+        )
+
+        with self.assertRaises(
+            ConversationNotFoundError
+        ):
+            get_message_page_for_child(
+                child=outsider,
+                conversation_id=conversation.pk,
+                before="cursor-totalmente-invalido",
+                key_provider=self.provider,
+            )
+
+    def test_cursor_011_signed_cursor_must_reference_real_anchor(
+        self,
+    ):
+        conversation = self._resolve()
+
+        result = self._send(
+            conversation=conversation,
+            body="Anchor real",
+        )
+
+        cursor = encode_message_cursor(
+            conversation_id=conversation.pk,
+            sequence=result.message.sequence,
+            message_id=uuid.uuid4(),
+        )
+
+        with self.assertRaises(
+            InvalidCursorError
+        ):
+            get_message_page_for_child(
+                child=self.child_a,
+                conversation_id=conversation.pk,
+                before=cursor,
+                key_provider=self.provider,
+            )
+
+
+class MessageCursorUnitTests(SimpleTestCase):
+    def test_cursor_001_roundtrip(self):
+        conversation_id = uuid.uuid4()
+        message_id = uuid.uuid4()
+
+        encoded = encode_message_cursor(
+            conversation_id=conversation_id,
+            sequence=153,
+            message_id=message_id,
+        )
+
+        decoded = decode_message_cursor(
+            encoded,
+            expected_conversation_id=conversation_id,
+        )
+
+        self.assertEqual(
+            decoded.conversation_id,
+            conversation_id,
+        )
+        self.assertEqual(
+            decoded.sequence,
+            153,
+        )
+        self.assertEqual(
+            decoded.message_id,
+            message_id,
+        )
+
+    def test_cursor_002_tampered_signature_is_rejected(self):
+        encoded = encode_message_cursor(
+            conversation_id=uuid.uuid4(),
+            sequence=1,
+            message_id=uuid.uuid4(),
+        )
+
+        tampered = (
+            encoded[:-1]
+            + (
+                "A"
+                if encoded[-1] != "A"
+                else "B"
+            )
+        )
+
+        with self.assertRaises(
+            InvalidCursorError
+        ):
+            decode_message_cursor(tampered)
+
+    def test_cursor_003_unsupported_version_is_rejected(
+        self,
+    ):
+        token = signing.dumps(
+            {
+                "v": MESSAGE_CURSOR_VERSION + 1,
+                "conversation_id": str(
+                    uuid.uuid4()
+                ),
+                "sequence": 1,
+                "message_id": str(
+                    uuid.uuid4()
+                ),
+            },
+            salt=MESSAGE_CURSOR_SALT,
+            serializer=signing.JSONSerializer,
+            compress=False,
+        )
+
+        with self.assertRaises(
+            InvalidCursorError
+        ):
+            decode_message_cursor(token)
+
+    def test_cursor_004_conversation_mismatch_is_rejected(
+        self,
+    ):
+        encoded = encode_message_cursor(
+            conversation_id=uuid.uuid4(),
+            sequence=1,
+            message_id=uuid.uuid4(),
+        )
+
+        with self.assertRaises(
+            InvalidCursorError
+        ):
+            decode_message_cursor(
+                encoded,
+                expected_conversation_id=uuid.uuid4(),
+            )

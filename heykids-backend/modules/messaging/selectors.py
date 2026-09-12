@@ -151,3 +151,82 @@ def list_message_models(
             "id",
         )
     )
+
+
+def message_cursor_anchor_exists(
+    *,
+    conversation_id,
+    sequence,
+    message_id,
+) -> bool:
+    """
+    Comprueba que el cursor señale una posición real e inmutable
+    de la Conversation.
+    """
+
+    return Message.objects.filter(
+        conversation_id=conversation_id,
+        sequence=sequence,
+        pk=message_id,
+    ).exists()
+
+
+def list_message_models_page(
+    *,
+    conversation_id,
+    limit,
+    before_sequence=None,
+    after_sequence=None,
+):
+    """
+    Página keyset cruda de Message.
+
+    Devuelve limit + 1 elementos para poder calcular has_more.
+
+    El resultado de este selector:
+    - initial/before: viene DESC y la fachada lo invierte.
+    - after: viene ASC.
+    """
+
+    queryset = (
+        Message.objects
+        .filter(
+            conversation_id=conversation_id,
+        )
+        .select_related(
+            "conversation_key",
+        )
+    )
+
+    if before_sequence is not None:
+        queryset = (
+            queryset
+            .filter(
+                sequence__lt=before_sequence,
+            )
+            .order_by(
+                "-sequence",
+                "-id",
+            )
+        )
+    elif after_sequence is not None:
+        queryset = (
+            queryset
+            .filter(
+                sequence__gt=after_sequence,
+            )
+            .order_by(
+                "sequence",
+                "id",
+            )
+        )
+    else:
+        # GET /messages/ sin cursor devuelve los últimos N.
+        queryset = queryset.order_by(
+            "-sequence",
+            "-id",
+        )
+
+    return list(
+        queryset[: limit + 1]
+    )

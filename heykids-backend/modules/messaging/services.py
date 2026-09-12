@@ -3,8 +3,12 @@ from dataclasses import dataclass
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 
+from modules.accounts.models import User, UserType
 from modules.common.locking import authorization_transaction
-from modules.contacts.models import ContactPair
+from modules.contacts.models import (
+    ContactPair,
+    ContactRelationship,
+)
 from modules.contacts.services import (
     get_current_communication_relationship,
 )
@@ -22,6 +26,7 @@ from modules.messaging.exceptions import (
     ConversationScopeError,
     IdempotencyConflictError,
     MessagingStateError,
+    RelationshipNotFoundError,
 )
 from modules.messaging.models import (
     Conversation,
@@ -33,6 +38,12 @@ from modules.messaging.validation import (
     normalize_client_message_id,
     normalize_message_body,
 )
+
+
+@dataclass(frozen=True)
+class ResolveConversationResult:
+    conversation: Conversation
+    created: bool
 
 
 @dataclass(frozen=True)
@@ -232,40 +243,116 @@ def _resolve_idempotent_message(
 
 def resolve_conversation(
     *,
-    child_a,
-    child_b,
+    child,
+    relationship_id,
     key_provider=None,
-) -> Conversation:
+) -> ResolveConversationResult:
     """
-    Resuelve de forma lazy la Conversation de dos menores que
-    actualmente pueden comunicarse.
+    Resuelve de forma lazy la Conversation asociada a una
+    ContactRelationship propia.
 
-    La Conversation y su primera ConversationKey se crean dentro
-    del mismo authorization_transaction.
+    Semántica M4:
+
+    - relationship inexistente o ajena -> not found
+    - Conversation histórica propia existente -> se reutiliza,
+      aunque la comunicación actual ya esté deshabilitada
+    - si todavía no existe Conversation, exige autorización
+      actual de comunicación dentro del authorization gate
+    - la Conversation y su primera ConversationKey se crean
+      atómicamente
     """
 
     provider = _provider_or_default(key_provider)
 
+    if (
+        not isinstance(child, User)
+        or child.pk is None
+    ):
+        raise RelationshipNotFoundError(
+            "Recurso no disponible."
+        )
+
+    try:
+        relationship_uuid = uuid.UUID(
+            str(relationship_id)
+        )
+    except (
+        TypeError,
+        ValueError,
+        AttributeError,
+    ):
+        raise RelationshipNotFoundError(
+            "Recurso no disponible."
+        ) from None
+
+    # Lectura inicial sólo para localizar el ContactPair.
+    # La autorización efectiva se revalida dentro del gate.
+    reference = (
+        ContactRelationship.objects
+        .filter(pk=relationship_uuid)
+        .values("pair_id")
+        .first()
+    )
+
+    if reference is None:
+        raise RelationshipNotFoundError(
+            "Recurso no disponible."
+        )
+
     with authorization_transaction():
-        relationship = get_current_communication_relationship(
-            child_a=child_a,
-            child_b=child_b,
+        current_child = (
+            User.objects
+            .filter(
+                pk=child.pk,
+                user_type=UserType.CHILD,
+                is_active=True,
+            )
+            .first()
         )
 
-        if relationship is None:
-            raise CommunicationUnavailableError(
-                "La comunicación no está disponible."
+        if current_child is None:
+            raise ConversationScopeError(
+                "El actor no posee acceso válido a Messaging."
             )
 
-        pair = (
-            ContactPair.objects
-            .select_for_update()
-            .select_related(
-                "child_a",
-                "child_b",
+        try:
+            pair = (
+                ContactPair.objects
+                .select_for_update()
+                .select_related(
+                    "child_a",
+                    "child_b",
+                )
+                .get(
+                    pk=reference["pair_id"],
+                )
             )
-            .get(pk=relationship.pair_id)
+        except ContactPair.DoesNotExist as exc:
+            raise RelationshipNotFoundError(
+                "Recurso no disponible."
+            ) from exc
+
+        if current_child.pk not in (
+            pair.child_a_id,
+            pair.child_b_id,
+        ):
+            raise RelationshipNotFoundError(
+                "Recurso no disponible."
+            )
+
+        relationship_exists = (
+            ContactRelationship.objects
+            .filter(
+                pk=relationship_uuid,
+                pair=pair,
+            )
+            .exists()
         )
+
+        if not relationship_exists:
+            raise RelationshipNotFoundError(
+                "Recurso no disponible."
+            )
 
         try:
             conversation = (
@@ -273,26 +360,53 @@ def resolve_conversation(
                 .select_for_update()
                 .get(pair=pair)
             )
-            created = False
         except Conversation.DoesNotExist:
+            counterpart = _get_counterpart(
+                pair=pair,
+                sender_id=current_child.pk,
+            )
+
+            current_relationship = (
+                get_current_communication_relationship(
+                    child_a=current_child,
+                    child_b=counterpart,
+                )
+            )
+
+            if (
+                current_relationship is None
+                or current_relationship.pair_id
+                != pair.pk
+            ):
+                raise CommunicationUnavailableError(
+                    "La comunicación no está disponible."
+                )
+
             conversation = Conversation.objects.create(
                 pair=pair,
             )
-            created = True
 
-        if created:
             _create_initial_conversation_key(
                 conversation=conversation,
                 key_provider=provider,
             )
-        else:
-            _get_exact_active_key(
+
+            return ResolveConversationResult(
                 conversation=conversation,
-                lock=True,
+                created=True,
             )
 
-        return conversation
+        # Una Conversation existente representa historial propio.
+        # No exigimos autorización actual para volver a resolverla.
+        _get_exact_active_key(
+            conversation=conversation,
+            lock=True,
+        )
 
+        return ResolveConversationResult(
+            conversation=conversation,
+            created=False,
+        )
 
 def send_message(
     *,
