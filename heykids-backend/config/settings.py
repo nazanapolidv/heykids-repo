@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "modules.accounts.apps.AccountsConfig",
     "modules.families.apps.FamiliesConfig",
     "modules.contacts.apps.ContactsConfig",
+    "modules.messaging.apps.MessagingConfig",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
