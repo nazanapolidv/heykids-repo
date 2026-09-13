@@ -217,6 +217,14 @@ MESSAGING_RATE_LIMIT_REDIS_URL = os.environ.get(
 )
 
 
+# Messaging — estado efímero WebSocket.
+# Tickets y leases utilizan Redis DB1.
+MESSAGING_WS_REDIS_URL = os.environ.get(
+    "MESSAGING_WS_REDIS_URL",
+    "redis://redis:6379/1",
+)
+
+
 # Channels / realtime — Redis DB0.
 #
 # Redis contiene únicamente estado efímero del Channel Layer:

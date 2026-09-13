@@ -157,3 +157,27 @@ class ConversationListQuerySerializer(
         required=False,
         allow_blank=False,
     )
+
+
+class WSTicketIssueInputSerializer(
+    StrictInputSerializer
+):
+    """
+    POST sin payload funcional.
+    Rechaza cualquier campo desconocido.
+    """
+
+    pass
+
+
+class WSTicketOutputSerializer(
+    serializers.Serializer
+):
+    ticket = serializers.CharField(
+        read_only=True,
+    )
+    expires_in = serializers.IntegerField(
+        read_only=True,
+        min_value=1,
+        max_value=60,
+    )

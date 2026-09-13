@@ -32,6 +32,11 @@ from modules.messaging.services import (
     resolve_conversation,
     send_message,
 )
+from modules.messaging.ws_auth import (
+    WSTicketAccessExpiredError,
+    WSTicketUnavailableError,
+    issue_ws_ticket,
+)
 
 from .exceptions import (
     MessagingAPIException,
@@ -50,6 +55,8 @@ from .serializers import (
     MessageOutputSerializer,
     ResolveConversationInputSerializer,
     SendMessageInputSerializer,
+    WSTicketIssueInputSerializer,
+    WSTicketOutputSerializer,
 )
 
 
@@ -426,4 +433,58 @@ class ConversationMessagesView(
                 if result.created
                 else status.HTTP_200_OK
             ),
+        )
+
+
+class WSTicketView(
+    MessagingAPIView
+):
+    messaging_rate_scope = "ws_ticket_issue"
+
+    def post(self, request):
+        serializer = WSTicketIssueInputSerializer(
+            data=request.data
+        )
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        try:
+            access_expires_at = int(
+                request.auth["exp"]
+            )
+        except (
+            TypeError,
+            ValueError,
+            KeyError,
+        ) as exc:
+            raise AuthenticationFailed(
+                "Credencial Access inválida."
+            ) from exc
+
+        try:
+            ticket = issue_ws_ticket(
+                user_id=request.user.pk,
+                access_expires_at=(
+                    access_expires_at
+                ),
+            )
+        except WSTicketAccessExpiredError as exc:
+            raise AuthenticationFailed(
+                "Credencial Access vencida."
+            ) from exc
+        except WSTicketUnavailableError as exc:
+            from .exceptions import (
+                MessagingServiceUnavailableAPIError,
+            )
+
+            raise (
+                MessagingServiceUnavailableAPIError()
+            ) from exc
+
+        return Response(
+            WSTicketOutputSerializer(
+                ticket
+            ).data,
+            status=status.HTTP_200_OK,
         )

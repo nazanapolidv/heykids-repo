@@ -5,6 +5,7 @@ from .views import (
     ConversationListView,
     ConversationMessagesView,
     ConversationResolveView,
+    WSTicketView,
 )
 
 
@@ -12,6 +13,11 @@ app_name = "messaging"
 
 
 urlpatterns = [
+    path(
+        "ws-ticket/",
+        WSTicketView.as_view(),
+        name="ws-ticket",
+    ),
     path(
         "conversations/resolve/",
         ConversationResolveView.as_view(),

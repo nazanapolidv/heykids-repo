@@ -39,6 +39,10 @@ class MessagingRateThrottleTests(SimpleTestCase):
                     (30, 60000),
                     (120, 60000),
                 ),
+                "ws_ticket_issue": (
+                    (10, 60000),
+                    (60, 60000),
+                ),
             },
         )
 

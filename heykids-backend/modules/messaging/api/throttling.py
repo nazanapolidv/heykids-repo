@@ -5,6 +5,7 @@ Políticas M4:
 - conversation_resolve: 20 CHILD / 80 origin por minuto
 - read:                 120 CHILD / 360 origin por minuto
 - message_create:        30 CHILD / 120 origin por minuto
+- ws_ticket_issue:       10 CHILD / 60 origin por minuto
 - global:               180 CHILD / 600 origin por minuto
 
 POST Message tiene semántica especial:
@@ -43,6 +44,10 @@ RATE_POLICIES = {
     "message_create": (
         (30, 60000),
         (120, 60000),
+    ),
+    "ws_ticket_issue": (
+        (10, 60000),
+        (60, 60000),
     ),
 }
 
