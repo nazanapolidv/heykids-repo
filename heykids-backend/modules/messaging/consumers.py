@@ -31,6 +31,10 @@ from modules.messaging.exceptions import (
 from modules.messaging.read_services import (
     get_realtime_message_for_child,
 )
+from modules.messaging.realtime import (
+    INTERNAL_MESSAGE_CREATED,
+    messaging_user_group_name,
+)
 from modules.messaging.ws_auth import (
     WSTicketUnavailableError,
     consume_ws_ticket,
@@ -46,17 +50,6 @@ WS_CLOSE_NOT_ALLOWED = 4403
 WS_CLOSE_RATE_LIMITED = 4429
 WS_CLOSE_SERVER_ERROR = 1011
 WS_CLOSE_SERVICE_UNAVAILABLE = 1013
-
-
-def messaging_user_group_name(user_id):
-    """
-    Grupo interno determinista.
-
-    No se expone como contrato cliente ni se permite que el
-    cliente elija grupos arbitrariamente.
-    """
-
-    return f"messaging.user.{user_id}"
 
 
 def _get_origin(scope):
@@ -284,7 +277,7 @@ class MessagingConsumer(
                 "conversation_id",
             }
             or event.get("type")
-            != "internal.message_created"
+            != INTERNAL_MESSAGE_CREATED
         ):
             return
 

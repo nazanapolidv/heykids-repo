@@ -1,7 +1,9 @@
 import uuid
 from dataclasses import dataclass
+from functools import partial
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 
 from modules.accounts.models import User, UserType
 from modules.common.locking import authorization_transaction
@@ -33,6 +35,9 @@ from modules.messaging.models import (
     ConversationKey,
     ConversationKeyStatus,
     Message,
+)
+from modules.messaging.realtime import (
+    dispatch_message_created,
 )
 from modules.messaging.validation import (
     normalize_client_message_id,
@@ -585,6 +590,26 @@ def send_message(
             update_fields=[
                 "next_message_sequence",
             ]
+        )
+
+        # Sólo un Message realmente nuevo registra realtime.
+        #
+        # El callback queda asociado a la transacción exterior de
+        # authorization_transaction(). Django lo ejecuta después
+        # del COMMIT, cuando PostgreSQL ya liberó el advisory lock.
+        #
+        # robust=True aporta una segunda barrera: incluso un bug
+        # inesperado del callback no transforma un Message ya
+        # committed en un error durable de la operación.
+        transaction.on_commit(
+            partial(
+                dispatch_message_created,
+                message_id=message.pk,
+                conversation_id=conversation.pk,
+                sender_id=sender.pk,
+                recipient_id=counterpart.pk,
+            ),
+            robust=True,
         )
 
         return SendMessageResult(

@@ -763,14 +763,18 @@ class MessagingWebSocketRealtimeTests(
     async def test_ws_rt_010_crypto_failure_drops_event_and_socket_survives(
         self,
     ):
-        socket = await self._open_socket(
-            self.child_b
-        )
-
+        # Creamos primero el Message válido. Desde M4.12.12
+        # send_message() hace dispatch automático post-commit;
+        # al no existir todavía este socket, ese dispatch no
+        # puede contaminar las assertions posteriores.
         valid_message_id = (
             await self._create_additional_message(
                 body="Mensaje posterior válido",
             )
+        )
+
+        socket = await self._open_socket(
+            self.child_b
         )
 
         await self._tamper_ciphertext(
@@ -790,7 +794,8 @@ class MessagingWebSocketRealtimeTests(
             )
         )
 
-        # La conexión continúa utilizable.
+        # La conexión continúa utilizable: enviamos manualmente
+        # un evento técnico para otro Message válido ya durable.
         await self._send_internal(
             user=self.child_b,
             message_id=valid_message_id,
@@ -817,4 +822,316 @@ class MessagingWebSocketRealtimeTests(
 
         await self._disconnect(
             socket
+        )
+
+    @database_sync_to_async
+    def _send_with_client_id(
+        self,
+        *,
+        client_message_id,
+        body,
+    ):
+        sender = User.objects.get(
+            pk=self.child_a.pk
+        )
+
+        result = send_message(
+            sender=sender,
+            conversation_id=(
+                self.conversation.pk
+            ),
+            client_message_id=(
+                client_message_id
+            ),
+            body=body,
+        )
+
+        return (
+            result.message.pk,
+            result.created,
+        )
+
+    async def test_ws_rt_011_service_dispatches_sender_and_recipient(
+        self,
+    ):
+        """
+        Camino E2E real:
+
+        send_message
+        -> PostgreSQL COMMIT
+        -> on_commit
+        -> Redis Channel Layer
+        -> sender/recipient groups
+        -> Consumers
+        -> message.created
+        """
+
+        sender_socket = (
+            await self._open_socket(
+                self.child_a
+            )
+        )
+        recipient_socket = (
+            await self._open_socket(
+                self.child_b
+            )
+        )
+
+        message_id, created = (
+            await self._send_with_client_id(
+                client_message_id=(
+                    uuid.uuid4()
+                ),
+                body="Dispatch automático",
+            )
+        )
+
+        self.assertTrue(created)
+
+        sender_event = (
+            await self._receive_public_message(
+                sender_socket
+            )
+        )
+        recipient_event = (
+            await self._receive_public_message(
+                recipient_socket
+            )
+        )
+
+        sender_message = sender_event[
+            "data"
+        ]["message"]
+
+        recipient_message = recipient_event[
+            "data"
+        ]["message"]
+
+        self.assertEqual(
+            sender_message["id"],
+            str(message_id),
+        )
+        self.assertEqual(
+            recipient_message["id"],
+            str(message_id),
+        )
+
+        self.assertTrue(
+            sender_message["sent_by_me"]
+        )
+        self.assertFalse(
+            recipient_message["sent_by_me"]
+        )
+
+        self.assertIsNotNone(
+            sender_message[
+                "client_message_id"
+            ]
+        )
+        self.assertIsNone(
+            recipient_message[
+                "client_message_id"
+            ]
+        )
+
+        self.assertEqual(
+            sender_message["body"],
+            "Dispatch automático",
+        )
+        self.assertEqual(
+            recipient_message["body"],
+            "Dispatch automático",
+        )
+
+        await self._disconnect(
+            sender_socket
+        )
+        await self._disconnect(
+            recipient_socket
+        )
+
+    async def test_ws_rt_012_idempotent_replay_does_not_redispatch(
+        self,
+    ):
+        socket = await self._open_socket(
+            self.child_b
+        )
+
+        client_id = uuid.uuid4()
+
+        first_id, first_created = (
+            await self._send_with_client_id(
+                client_message_id=client_id,
+                body="Una sola entrega",
+            )
+        )
+
+        self.assertTrue(
+            first_created
+        )
+
+        first_event = (
+            await self._receive_public_message(
+                socket
+            )
+        )
+
+        self.assertEqual(
+            first_event[
+                "data"
+            ]["message"]["id"],
+            str(first_id),
+        )
+
+        second_id, second_created = (
+            await self._send_with_client_id(
+                client_message_id=client_id,
+                body="Una sola entrega",
+            )
+        )
+
+        self.assertFalse(
+            second_created
+        )
+        self.assertEqual(
+            first_id,
+            second_id,
+        )
+
+        # El replay REST devuelve el Message histórico,
+        # pero no crea un segundo evento realtime.
+        self.assertTrue(
+            await socket.receive_nothing(
+                timeout=0.4
+            )
+        )
+
+        await self._disconnect(
+            socket
+        )
+
+    def test_ws_rt_013_dispatch_callback_runs_after_commit(
+        self,
+    ):
+        """
+        Prueba directamente la frontera transaccional.
+
+        Cuando el callback se ejecuta:
+        - ya no estamos dentro de atomic();
+        - el Message ya existe en PostgreSQL.
+        """
+
+        from django.db import connection
+
+        from modules.messaging.models import (
+            Message,
+        )
+
+        observations = {}
+
+        def probe_dispatch(**kwargs):
+            observations[
+                "in_atomic_block"
+            ] = connection.in_atomic_block
+
+            observations[
+                "message_exists"
+            ] = (
+                Message.objects
+                .filter(
+                    pk=kwargs["message_id"]
+                )
+                .exists()
+            )
+
+        sender = User.objects.get(
+            pk=self.child_a.pk
+        )
+
+        with patch(
+            "modules.messaging.services."
+            "dispatch_message_created",
+            side_effect=probe_dispatch,
+        ) as dispatcher:
+            result = send_message(
+                sender=sender,
+                conversation_id=(
+                    self.conversation.pk
+                ),
+                client_message_id=(
+                    uuid.uuid4()
+                ),
+                body="Commit antes de realtime",
+            )
+
+        self.assertTrue(
+            result.created
+        )
+
+        dispatcher.assert_called_once()
+
+        self.assertFalse(
+            observations[
+                "in_atomic_block"
+            ]
+        )
+        self.assertTrue(
+            observations[
+                "message_exists"
+            ]
+        )
+
+    def test_ws_rt_014_channel_layer_failure_does_not_rollback_message(
+        self,
+    ):
+        """
+        El estado realtime es best-effort.
+
+        La ausencia del Channel Layer posterior al COMMIT no
+        invalida ni elimina el Message durable.
+        """
+
+        from modules.messaging.models import (
+            Message,
+        )
+
+        sender = User.objects.get(
+            pk=self.child_a.pk
+        )
+
+        with patch(
+            "modules.messaging.realtime."
+            "get_channel_layer",
+            return_value=None,
+        ):
+            result = send_message(
+                sender=sender,
+                conversation_id=(
+                    self.conversation.pk
+                ),
+                client_message_id=(
+                    uuid.uuid4()
+                ),
+                body=(
+                    "Persiste aunque realtime falle"
+                ),
+            )
+
+        self.assertTrue(
+            result.created
+        )
+
+        self.assertTrue(
+            Message.objects.filter(
+                pk=result.message.pk
+            ).exists()
+        )
+
+        stored = Message.objects.get(
+            pk=result.message.pk
+        )
+
+        self.assertEqual(
+            stored.sequence,
+            result.message.sequence,
         )
