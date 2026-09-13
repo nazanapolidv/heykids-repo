@@ -1135,3 +1135,493 @@ class MessagingWebSocketRealtimeTests(
             stored.sequence,
             result.message.sequence,
         )
+
+    @database_sync_to_async
+    def _message_cursor(
+        self,
+        *,
+        message_id,
+    ):
+        from modules.messaging.models import (
+            Message,
+        )
+        from modules.messaging.pagination import (
+            encode_message_cursor,
+        )
+
+        message = Message.objects.get(
+            pk=message_id
+        )
+
+        return encode_message_cursor(
+            conversation_id=(
+                message.conversation_id
+            ),
+            sequence=message.sequence,
+            message_id=message.pk,
+        )
+
+    @database_sync_to_async
+    def _catchup_after(
+        self,
+        *,
+        child_id,
+        cursor,
+        limit=50,
+    ):
+        from modules.messaging.read_services import (
+            get_message_page_for_child,
+        )
+
+        child = User.objects.get(
+            pk=child_id
+        )
+
+        page = get_message_page_for_child(
+            child=child,
+            conversation_id=(
+                self.conversation.pk
+            ),
+            after=cursor,
+            limit=limit,
+        )
+
+        return {
+            "ids": [
+                str(item.message.id)
+                for item in page.results
+            ],
+            "sequences": [
+                item.message.sequence
+                for item in page.results
+            ],
+            "bodies": [
+                item.message.body
+                for item in page.results
+            ],
+            "cursors": [
+                item.cursor
+                for item in page.results
+            ],
+            "next_cursor": page.next_cursor,
+            "has_more": page.has_more,
+        }
+
+    @database_sync_to_async
+    def _create_message_without_realtime(
+        self,
+        *,
+        body,
+    ):
+        """
+        Simula un Message committed cuyo dispatch realtime
+        se perdió después del COMMIT.
+        """
+
+        sender = User.objects.get(
+            pk=self.child_a.pk
+        )
+
+        with patch(
+            "modules.messaging.services."
+            "dispatch_message_created",
+            return_value=False,
+        ):
+            result = send_message(
+                sender=sender,
+                conversation_id=(
+                    self.conversation.pk
+                ),
+                client_message_id=(
+                    uuid.uuid4()
+                ),
+                body=body,
+            )
+
+        return result.message.pk
+
+    async def test_ws_rt_015_lost_dispatch_is_recovered_after_reconnect_catchup(
+        self,
+    ):
+        """
+        Gap final silencioso:
+
+        cursor durable = M1
+        M2 hace COMMIT
+        realtime M2 se pierde
+        reconnect WSS
+        connection.ready
+        REST after M1 recupera M2
+        """
+
+        cursor = await self._message_cursor(
+            message_id=self.message.pk
+        )
+
+        missed_id = (
+            await self._create_message_without_realtime(
+                body="Realtime perdido",
+            )
+        )
+
+        # El reconnect ocurre antes del catch-up.
+        socket = await self._open_socket(
+            self.child_b
+        )
+
+        page = await self._catchup_after(
+            child_id=self.child_b.pk,
+            cursor=cursor,
+        )
+
+        self.assertEqual(
+            page["sequences"],
+            [2],
+        )
+        self.assertEqual(
+            page["ids"],
+            [str(missed_id)],
+        )
+        self.assertEqual(
+            page["bodies"],
+            ["Realtime perdido"],
+        )
+        self.assertFalse(
+            page["has_more"]
+        )
+
+        # El Message no apareció mágicamente por realtime:
+        # fue recuperado por la fuente durable.
+        self.assertTrue(
+            await socket.receive_nothing(
+                timeout=0.3
+            )
+        )
+
+        await self._disconnect(
+            socket
+        )
+
+    async def test_ws_rt_016_gap_high_sequence_catchup_returns_missing_range_and_duplicate_identity(
+        self,
+    ):
+        """
+        El cliente confirmó M1 y recibe M4 por WSS.
+
+        No puede mover su cursor durable directamente a 4:
+        REST after M1 debe devolver M2, M3 y M4.
+        M4 aparece con el mismo Message.id en ambos transportes.
+        """
+
+        cursor = await self._message_cursor(
+            message_id=self.message.pk
+        )
+
+        message_2 = (
+            await self._create_additional_message(
+                body="Gap 2",
+            )
+        )
+        message_3 = (
+            await self._create_additional_message(
+                body="Gap 3",
+            )
+        )
+        message_4 = (
+            await self._create_additional_message(
+                body="Gap 4",
+            )
+        )
+
+        socket = await self._open_socket(
+            self.child_b
+        )
+
+        # Sólo M4 llega por realtime.
+        await self._send_internal(
+            user=self.child_b,
+            message_id=message_4,
+        )
+
+        realtime = (
+            await self._receive_public_message(
+                socket
+            )
+        )
+
+        realtime_message = realtime[
+            "data"
+        ]["message"]
+
+        self.assertEqual(
+            realtime_message["sequence"],
+            4,
+        )
+
+        page = await self._catchup_after(
+            child_id=self.child_b.pk,
+            cursor=cursor,
+        )
+
+        self.assertEqual(
+            page["sequences"],
+            [2, 3, 4],
+        )
+        self.assertEqual(
+            page["ids"],
+            [
+                str(message_2),
+                str(message_3),
+                str(message_4),
+            ],
+        )
+
+        # REST y WSS representan el mismo recurso.
+        # Ésta es la identidad que el cliente usa para dedup.
+        self.assertEqual(
+            realtime_message["id"],
+            page["ids"][-1],
+        )
+
+        merged_ids = (
+            page["ids"]
+            + [realtime_message["id"]]
+        )
+
+        self.assertEqual(
+            len(set(merged_ids)),
+            3,
+        )
+
+        await self._disconnect(
+            socket
+        )
+
+    async def test_ws_rt_017_catchup_after_paginates_forward_without_duplicates(
+        self,
+    ):
+        """
+        Catch-up grande con limit pequeño.
+
+        next_cursor siempre continúa hacia Messages más nuevos.
+        """
+
+        cursor = await self._message_cursor(
+            message_id=self.message.pk
+        )
+
+        for number in range(2, 7):
+            await self._create_additional_message(
+                body=f"Catch-up {number}",
+            )
+
+        page_1 = await self._catchup_after(
+            child_id=self.child_b.pk,
+            cursor=cursor,
+            limit=2,
+        )
+
+        self.assertEqual(
+            page_1["sequences"],
+            [2, 3],
+        )
+        self.assertTrue(
+            page_1["has_more"]
+        )
+        self.assertIsNotNone(
+            page_1["next_cursor"]
+        )
+
+        page_2 = await self._catchup_after(
+            child_id=self.child_b.pk,
+            cursor=page_1["next_cursor"],
+            limit=2,
+        )
+
+        self.assertEqual(
+            page_2["sequences"],
+            [4, 5],
+        )
+        self.assertTrue(
+            page_2["has_more"]
+        )
+        self.assertIsNotNone(
+            page_2["next_cursor"]
+        )
+
+        page_3 = await self._catchup_after(
+            child_id=self.child_b.pk,
+            cursor=page_2["next_cursor"],
+            limit=2,
+        )
+
+        self.assertEqual(
+            page_3["sequences"],
+            [6],
+        )
+        self.assertFalse(
+            page_3["has_more"]
+        )
+        self.assertIsNone(
+            page_3["next_cursor"]
+        )
+
+        all_sequences = (
+            page_1["sequences"]
+            + page_2["sequences"]
+            + page_3["sequences"]
+        )
+
+        all_ids = (
+            page_1["ids"]
+            + page_2["ids"]
+            + page_3["ids"]
+        )
+
+        self.assertEqual(
+            all_sequences,
+            [2, 3, 4, 5, 6],
+        )
+        self.assertEqual(
+            len(all_ids),
+            len(set(all_ids)),
+        )
+
+    async def test_ws_rt_018_realtime_arrival_order_is_not_authoritative(
+        self,
+    ):
+        """
+        WSS puede observar orden de llegada distinto del orden lógico.
+
+        REST catch-up continúa siendo la reconciliación canónica
+        por Message.sequence ASC.
+        """
+
+        cursor = await self._message_cursor(
+            message_id=self.message.pk
+        )
+
+        message_2 = (
+            await self._create_additional_message(
+                body="Orden 2",
+            )
+        )
+        await self._create_additional_message(
+            body="Orden 3",
+        )
+        message_4 = (
+            await self._create_additional_message(
+                body="Orden 4",
+            )
+        )
+
+        socket = await self._open_socket(
+            self.child_b
+        )
+
+        # Inyectamos deliberadamente eventos fuera del orden
+        # lógico de Message.sequence.
+        await self._send_internal(
+            user=self.child_b,
+            message_id=message_4,
+        )
+        await self._send_internal(
+            user=self.child_b,
+            message_id=message_2,
+        )
+
+        first = await self._receive_public_message(
+            socket
+        )
+        second = await self._receive_public_message(
+            socket
+        )
+
+        self.assertEqual(
+            [
+                first["data"]["message"]["sequence"],
+                second["data"]["message"]["sequence"],
+            ],
+            [4, 2],
+        )
+
+        page = await self._catchup_after(
+            child_id=self.child_b.pk,
+            cursor=cursor,
+        )
+
+        self.assertEqual(
+            page["sequences"],
+            [2, 3, 4],
+        )
+
+        await self._disconnect(
+            socket
+        )
+
+    async def test_ws_rt_019_block_drops_realtime_but_historical_catchup_remains_available(
+        self,
+    ):
+        """
+        Un Message committed antes del block sigue siendo histórico.
+
+        El mismo Message:
+        - no debe admitirse para realtime después del block;
+        - sí debe seguir disponible por catch-up REST.
+        """
+
+        cursor = await self._message_cursor(
+            message_id=self.message.pk
+        )
+
+        historical_id = (
+            await self._create_additional_message(
+                body="Committed antes del block",
+            )
+        )
+
+        socket = await self._open_socket(
+            self.child_b
+        )
+
+        await _block_relationship(
+            blocker_id=self.child_a.pk,
+            relationship_id=(
+                self.relationship.pk
+            ),
+        )
+
+        await self._send_internal(
+            user=self.child_b,
+            message_id=historical_id,
+        )
+
+        # Fresh authorization impide realtime.
+        self.assertTrue(
+            await socket.receive_nothing(
+                timeout=0.3
+            )
+        )
+
+        # Pero la fuente histórica durable permanece legible.
+        page = await self._catchup_after(
+            child_id=self.child_b.pk,
+            cursor=cursor,
+        )
+
+        self.assertEqual(
+            page["sequences"],
+            [2],
+        )
+        self.assertEqual(
+            page["ids"],
+            [str(historical_id)],
+        )
+        self.assertEqual(
+            page["bodies"],
+            ["Committed antes del block"],
+        )
+
+        await self._disconnect(
+            socket
+        )
