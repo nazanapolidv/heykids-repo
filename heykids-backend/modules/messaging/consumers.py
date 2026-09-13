@@ -47,6 +47,11 @@ from modules.messaging.ws_auth import (
     WSTicketUnavailableError,
     consume_ws_ticket,
 )
+from modules.messaging.ws_continuity import (
+    WSContinuityUnavailableError,
+    check_ws_continuity,
+    establish_ws_continuity,
+)
 from modules.messaging.ws_leases import (
     WSLeaseUnavailableError,
     admit_ws_connection,
@@ -218,6 +223,20 @@ def _renew_connection_lease(
     )
 
 
+@sync_to_async(thread_sensitive=False)
+def _establish_realtime_continuity():
+    return establish_ws_continuity()
+
+
+@sync_to_async(thread_sensitive=False)
+def _check_realtime_continuity(
+    snapshot,
+):
+    return check_ws_continuity(
+        snapshot=snapshot
+    )
+
+
 @database_sync_to_async
 def _release_connection_lease(
     lease,
@@ -248,6 +267,7 @@ class MessagingConsumer(
         self.messaging_user = None
         self.messaging_group = None
         self.messaging_lease = None
+        self.realtime_continuity = None
         self._group_joined = False
         self._access_deadline_task = None
         self._connection_health_task = None
@@ -354,6 +374,20 @@ class MessagingConsumer(
             )
             return
 
+        try:
+            self.realtime_continuity = (
+                await _establish_realtime_continuity()
+            )
+        except WSContinuityUnavailableError:
+            await self._release_lease_best_effort()
+
+            await self.close(
+                code=(
+                    WS_CLOSE_SERVICE_UNAVAILABLE
+                )
+            )
+            return
+
         self.messaging_group = (
             messaging_user_group_name(
                 self.messaging_user.pk
@@ -376,6 +410,29 @@ class MessagingConsumer(
             return
 
         self._group_joined = True
+
+        # Cerramos la pequeña ventana entre obtener el snapshot
+        # y registrar el channel en Redis. Si DB0 cambió durante
+        # ese intervalo, el socket no debe llegar a aceptarse.
+        try:
+            continuity_ok = (
+                await _check_realtime_continuity(
+                    self.realtime_continuity
+                )
+            )
+        except WSContinuityUnavailableError:
+            continuity_ok = False
+
+        if not continuity_ok:
+            await self._discard_group_best_effort()
+            await self._release_lease_best_effort()
+
+            await self.close(
+                code=(
+                    WS_CLOSE_SERVICE_UNAVAILABLE
+                )
+            )
+            return
 
         await self.accept(
             subprotocol=WS_SUBPROTOCOL
@@ -508,33 +565,37 @@ class MessagingConsumer(
         if health_task is not None:
             health_task.cancel()
 
+        await self._discard_group_best_effort()
+        await self._release_lease_best_effort()
+
+    async def _discard_group_best_effort(
+        self,
+    ):
         if (
-            getattr(
+            not getattr(
                 self,
                 "_group_joined",
                 False,
             )
-            and getattr(
+            or not getattr(
                 self,
                 "messaging_group",
                 None,
             )
         ):
-            try:
-                await (
-                    self.channel_layer
-                    .group_discard(
-                        self.messaging_group,
-                        self.channel_name,
-                    )
-                )
-            except Exception:
-                # Disconnect es best-effort.
-                pass
+            self._group_joined = False
+            return
 
-        self._group_joined = False
-
-        await self._release_lease_best_effort()
+        try:
+            await self.channel_layer.group_discard(
+                self.messaging_group,
+                self.channel_name,
+            )
+        except Exception:
+            # Cleanup best-effort.
+            pass
+        finally:
+            self._group_joined = False
 
     async def _release_lease_best_effort(
         self,
@@ -655,6 +716,52 @@ class MessagingConsumer(
                     # mitad superviviente y nunca recrea el lease.
                     self.messaging_lease = None
 
+                    await self.close(
+                        code=(
+                            WS_CLOSE_SERVICE_UNAVAILABLE
+                        )
+                    )
+                    return
+
+                snapshot = getattr(
+                    self,
+                    "realtime_continuity",
+                    None,
+                )
+
+                if snapshot is None:
+                    await self.close(
+                        code=(
+                            WS_CLOSE_SERVICE_UNAVAILABLE
+                        )
+                    )
+                    return
+
+                try:
+                    continuity_ok = (
+                        await _check_realtime_continuity(
+                            snapshot
+                        )
+                    )
+                except WSContinuityUnavailableError:
+                    continuity_ok = False
+
+                if not continuity_ok:
+                    await self.close(
+                        code=(
+                            WS_CLOSE_SERVICE_UNAVAILABLE
+                        )
+                    )
+                    return
+
+                # group_add es idempotente y renueva la
+                # membresía/expiry del channel dentro del grupo.
+                try:
+                    await self.channel_layer.group_add(
+                        self.messaging_group,
+                        self.channel_name,
+                    )
+                except Exception:
                     await self.close(
                         code=(
                             WS_CLOSE_SERVICE_UNAVAILABLE

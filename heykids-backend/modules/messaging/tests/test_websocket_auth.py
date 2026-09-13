@@ -23,6 +23,7 @@ from modules.accounts.models import User
 from modules.messaging import (
     consumers as messaging_consumers,
     ws_auth,
+    ws_continuity,
     ws_leases,
 )
 from modules.messaging.api import (
@@ -70,6 +71,11 @@ class MessagingWebSocketAuthTests(
             f"consumer-test:{uuid4().hex}"
         )
 
+        self.continuity_epoch_key = (
+            "heykids:messaging:ws-continuity:"
+            f"consumer-test:{uuid4().hex}:epoch"
+        )
+
         patchers = (
             patch.object(
                 ws_auth,
@@ -85,6 +91,11 @@ class MessagingWebSocketAuthTests(
                 messaging_throttling,
                 "RATE_LIMIT_KEY_PREFIX",
                 self.handshake_prefix,
+            ),
+            patch.object(
+                ws_continuity,
+                "WS_CONTINUITY_EPOCH_KEY",
+                self.continuity_epoch_key,
             ),
         )
 
@@ -110,6 +121,31 @@ class MessagingWebSocketAuthTests(
         )
         self.addCleanup(
             self.redis.close
+        )
+
+        self.channel_redis = Redis.from_url(
+            settings.CHANNEL_LAYER_REDIS_URL,
+            socket_connect_timeout=1,
+            socket_timeout=1,
+            decode_responses=True,
+        )
+
+        self.assertTrue(
+            self.channel_redis.ping()
+        )
+
+        # unittest ejecuta cleanups en LIFO:
+        # primero eliminamos el epoch y luego cerramos el client.
+        self.addCleanup(
+            self.channel_redis.close
+        )
+        self.addCleanup(
+            self._cleanup_channel_redis
+        )
+
+    def _cleanup_channel_redis(self):
+        self.channel_redis.delete(
+            self.continuity_epoch_key
         )
 
     def _cleanup_redis(self):
@@ -1473,3 +1509,345 @@ class MessagingWebSocketAuthTests(
         await self._disconnect(
             socket
         )
+
+    async def test_ws_023_missing_continuity_epoch_closes_1013_without_recreating(
+        self,
+    ):
+        with patch.object(
+            messaging_consumers,
+            "WS_CONNECTION_HEALTH_INTERVAL_SECONDS",
+            0.05,
+        ):
+            socket = self._communicator(
+                ticket=self._issue_ticket().ticket
+            )
+
+            accepted = await self._connect(
+                socket
+            )
+
+            self.assertEqual(
+                accepted["type"],
+                "websocket.accept",
+            )
+
+            await socket.receive_output(
+                timeout=3
+            )
+
+            self.assertIsNotNone(
+                self.channel_redis.get(
+                    self.continuity_epoch_key
+                )
+            )
+
+            self.channel_redis.delete(
+                self.continuity_epoch_key
+            )
+
+            closed = await socket.receive_output(
+                timeout=2
+            )
+
+            self.assertEqual(
+                closed,
+                {
+                    "type": "websocket.close",
+                    "code": (
+                        WS_CLOSE_SERVICE_UNAVAILABLE
+                    ),
+                },
+            )
+
+            # Un socket ya abierto nunca recrea el epoch.
+            self.assertIsNone(
+                self.channel_redis.get(
+                    self.continuity_epoch_key
+                )
+            )
+
+            await self._disconnect(
+                socket
+            )
+
+    async def test_ws_024_changed_continuity_epoch_closes_1013(
+        self,
+    ):
+        with patch.object(
+            messaging_consumers,
+            "WS_CONNECTION_HEALTH_INTERVAL_SECONDS",
+            0.05,
+        ):
+            socket = self._communicator(
+                ticket=self._issue_ticket().ticket
+            )
+
+            accepted = await self._connect(
+                socket
+            )
+
+            self.assertEqual(
+                accepted["type"],
+                "websocket.accept",
+            )
+
+            await socket.receive_output(
+                timeout=3
+            )
+
+            self.channel_redis.set(
+                self.continuity_epoch_key,
+                "different-realtime-generation",
+            )
+
+            closed = await socket.receive_output(
+                timeout=2
+            )
+
+            self.assertEqual(
+                closed,
+                {
+                    "type": "websocket.close",
+                    "code": (
+                        WS_CLOSE_SERVICE_UNAVAILABLE
+                    ),
+                },
+            )
+
+            await self._disconnect(
+                socket
+            )
+
+    async def test_ws_025_continuity_redis_failure_during_connect_releases_lease(
+        self,
+    ):
+        unavailable = Redis.from_url(
+            "redis://127.0.0.1:1/0",
+            socket_connect_timeout=0.2,
+            socket_timeout=0.2,
+            decode_responses=True,
+        )
+
+        issued = self._issue_ticket()
+
+        try:
+            with patch.object(
+                ws_continuity,
+                "_redis_client",
+                return_value=unavailable,
+            ):
+                socket = self._communicator(
+                    ticket=issued.ticket
+                )
+
+                closed = await self._connect(
+                    socket
+                )
+
+                self.assertEqual(
+                    closed,
+                    {
+                        "type": "websocket.close",
+                        "code": (
+                            WS_CLOSE_SERVICE_UNAVAILABLE
+                        ),
+                    },
+                )
+
+                await socket.wait(
+                    timeout=3
+                )
+
+            lease_keys = list(
+                self.redis.scan_iter(
+                    match=f"{self.lease_prefix}:*"
+                )
+            )
+
+            self.assertEqual(
+                lease_keys,
+                [],
+            )
+
+            # El fallo ocurre después de GETDEL:
+            # el ticket sigue siendo one-shot y ya fue consumido.
+            retry = self._communicator(
+                ticket=issued.ticket
+            )
+
+            closed = await self._connect(
+                retry
+            )
+
+            self.assertEqual(
+                closed,
+                {
+                    "type": "websocket.close",
+                    "code": WS_CLOSE_AUTH_INVALID,
+                },
+            )
+
+            await retry.wait(
+                timeout=3
+            )
+        finally:
+            unavailable.close()
+
+    async def test_ws_026_continuity_change_during_handshake_fails_before_accept(
+        self,
+    ):
+        continuity_mock = AsyncMock(
+            return_value=False
+        )
+
+        with patch.object(
+            messaging_consumers,
+            "_check_realtime_continuity",
+            continuity_mock,
+        ):
+            socket = self._communicator(
+                ticket=self._issue_ticket().ticket
+            )
+
+            closed = await self._connect(
+                socket
+            )
+
+            self.assertEqual(
+                closed,
+                {
+                    "type": "websocket.close",
+                    "code": (
+                        WS_CLOSE_SERVICE_UNAVAILABLE
+                    ),
+                },
+            )
+
+            await socket.wait(
+                timeout=3
+            )
+
+        lease_keys = list(
+            self.redis.scan_iter(
+                match=f"{self.lease_prefix}:*"
+            )
+        )
+
+        self.assertEqual(
+            lease_keys,
+            [],
+        )
+
+    async def test_ws_027_health_loop_refreshes_group_membership(
+        self,
+    ):
+        group_add_mock = AsyncMock(
+            return_value=None
+        )
+
+        with (
+            patch.object(
+                messaging_consumers,
+                "WS_CONNECTION_HEALTH_INTERVAL_SECONDS",
+                0.05,
+            ),
+            patch(
+                "channels_redis.core."
+                "RedisChannelLayer.group_add",
+                new=group_add_mock,
+            ),
+        ):
+            socket = self._communicator(
+                ticket=self._issue_ticket().ticket
+            )
+
+            accepted = await self._connect(
+                socket
+            )
+
+            self.assertEqual(
+                accepted["type"],
+                "websocket.accept",
+            )
+
+            await socket.receive_output(
+                timeout=3
+            )
+
+            await messaging_consumers.asyncio.sleep(
+                0.18
+            )
+
+            # 1 llamada del connect + >=1 refresh del health loop.
+            self.assertGreaterEqual(
+                group_add_mock.await_count,
+                2,
+            )
+
+            await self._disconnect(
+                socket
+            )
+
+    async def test_ws_028_group_refresh_failure_closes_1013(
+        self,
+    ):
+        group_add_mock = AsyncMock(
+            side_effect=(
+                None,
+                RuntimeError(
+                    "simulated channel redis failure"
+                ),
+            )
+        )
+
+        with (
+            patch.object(
+                messaging_consumers,
+                "WS_CONNECTION_HEALTH_INTERVAL_SECONDS",
+                0.05,
+            ),
+            patch(
+                "channels_redis.core."
+                "RedisChannelLayer.group_add",
+                new=group_add_mock,
+            ),
+        ):
+            socket = self._communicator(
+                ticket=self._issue_ticket().ticket
+            )
+
+            accepted = await self._connect(
+                socket
+            )
+
+            self.assertEqual(
+                accepted["type"],
+                "websocket.accept",
+            )
+
+            await socket.receive_output(
+                timeout=3
+            )
+
+            closed = await socket.receive_output(
+                timeout=2
+            )
+
+            self.assertEqual(
+                closed,
+                {
+                    "type": "websocket.close",
+                    "code": (
+                        WS_CLOSE_SERVICE_UNAVAILABLE
+                    ),
+                },
+            )
+
+            self.assertGreaterEqual(
+                group_add_mock.await_count,
+                2,
+            )
+
+            await self._disconnect(
+                socket
+            )
