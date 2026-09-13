@@ -321,3 +321,125 @@ def consume_rate_limit_quotas(
             "Intentá nuevamente más tarde."
         ),
     )
+
+
+
+def consume_origin_rate_limit_quota(
+    *,
+    redis_url,
+    key_prefix,
+    identity_domain,
+    scope,
+    origin,
+    policy,
+    unavailable_exception_factory,
+    configuration_name,
+    client_factory=get_rate_limit_redis_client,
+):
+    """
+    Consume una cuota GCRA basada exclusivamente en origen de red.
+
+    Se utiliza para operaciones previas a autenticación, donde todavía
+    no existe una identidad de User confiable.
+
+    Conserva las mismas propiedades del motor común:
+    - Redis TIME;
+    - Lua atómico;
+    - HMAC-SHA256 de la identidad;
+    - fail-closed;
+    - sin fallback local.
+    """
+
+    try:
+        normalized_origin = str(
+            ipaddress.ip_address(origin)
+        )
+    except (
+        TypeError,
+        ValueError,
+        AttributeError,
+    ):
+        raise unavailable_exception_factory() from None
+
+    if (
+        not isinstance(key_prefix, str)
+        or not key_prefix
+        or not isinstance(identity_domain, str)
+        or not identity_domain
+        or not isinstance(scope, str)
+        or not scope
+    ):
+        raise ImproperlyConfigured(
+            "Configuración inválida de rate limiting "
+            f"de {configuration_name}."
+        )
+
+    capacity, emission_interval = (
+        _quota_arguments(
+            policy,
+            configuration_name=(
+                configuration_name
+            ),
+        )
+    )
+
+    origin_digest = _identity_digest(
+        domain=identity_domain,
+        kind="origin",
+        value=normalized_origin,
+    )
+
+    key = (
+        f"{key_prefix}:{scope}:"
+        f"origin:{origin_digest}"
+    )
+
+    try:
+        result = client_factory(
+            redis_url
+        ).eval(
+            _RATE_LIMIT_LUA,
+            1,
+            key,
+            capacity,
+            emission_interval,
+        )
+    except RedisError as exc:
+        raise unavailable_exception_factory() from exc
+
+    if (
+        not isinstance(
+            result,
+            (list, tuple),
+        )
+        or len(result) != 2
+    ):
+        raise unavailable_exception_factory()
+
+    try:
+        allowed = int(result[0])
+        retry_ms = int(result[1])
+    except (TypeError, ValueError):
+        raise unavailable_exception_factory() from None
+
+    if allowed == 1:
+        return
+
+    if (
+        allowed != 0
+        or retry_ms < 0
+    ):
+        raise unavailable_exception_factory()
+
+    raise Throttled(
+        wait=max(
+            1,
+            math.ceil(
+                retry_ms / 1000
+            ),
+        ),
+        detail=(
+            "Demasiadas solicitudes. "
+            "Intentá nuevamente más tarde."
+        ),
+    )

@@ -23,6 +23,7 @@ from rest_framework.exceptions import (
 from rest_framework.throttling import BaseThrottle
 
 from modules.common.rate_limiting import (
+    consume_origin_rate_limit_quota,
     consume_rate_limit_quotas,
     get_rate_limit_redis_client,
 )
@@ -62,6 +63,14 @@ GLOBAL_ORIGIN_POLICY = (
     60000,
 )
 
+# WebSocket handshake pre-auth.
+# Sólo se limita por identidad de red.
+WS_HANDSHAKE_ORIGIN_POLICY = (
+    60,
+    60000,
+)
+
+
 _IDENTITY_DOMAIN = "messaging-rate-limit-v1"
 
 
@@ -98,6 +107,36 @@ def _consume(
             MessagingRateLimitUnavailable
         ),
         configuration_name="Messaging",
+        client_factory=_redis_client,
+    )
+
+
+def consume_ws_handshake_quota(
+    *,
+    origin,
+):
+    """
+    Consume la cuota pre-auth del handshake WebSocket.
+
+    Sólo utiliza la identidad de red porque en este punto
+    todavía no existe un User autenticado.
+    """
+
+    return consume_origin_rate_limit_quota(
+        redis_url=(
+            settings.MESSAGING_RATE_LIMIT_REDIS_URL
+        ),
+        key_prefix=RATE_LIMIT_KEY_PREFIX,
+        identity_domain=_IDENTITY_DOMAIN,
+        scope="ws_handshake",
+        origin=origin,
+        policy=WS_HANDSHAKE_ORIGIN_POLICY,
+        unavailable_exception_factory=(
+            MessagingRateLimitUnavailable
+        ),
+        configuration_name=(
+            "Messaging WebSocket"
+        ),
         client_factory=_redis_client,
     )
 
