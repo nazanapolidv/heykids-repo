@@ -144,6 +144,14 @@ CORS_URLS_REGEX = r"^/api/.*$"
 
 CORS_ALLOW_CREDENTIALS = True
 
+# Messaging WebSocket.
+# Browser Origin debe pertenecer a la misma allowlist explícita
+# utilizada por los clientes Web autorizados.
+# Los clientes native pueden no enviar Origin.
+MESSAGING_WS_ALLOWED_ORIGINS = tuple(
+    CORS_ALLOWED_ORIGINS
+)
+
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.environ.get(

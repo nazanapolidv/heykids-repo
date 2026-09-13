@@ -1,0 +1,820 @@
+import json
+import time
+import uuid
+from unittest.mock import patch
+
+from asgiref.testing import (
+    ApplicationCommunicator,
+)
+from channels.db import database_sync_to_async
+from channels.layers import get_channel_layer
+
+from django.conf import settings
+from django.test import TransactionTestCase
+
+from redis import Redis
+
+from config.asgi import application
+
+from modules.accounts.models import User
+from modules.contacts.models import (
+    ContactApproval,
+    ContactApprovalDecision,
+    ContactRelationship,
+)
+from modules.contacts.services import (
+    block_contact,
+    create_contact_request_by_alias,
+    decide_contact_request,
+)
+from modules.families.models import (
+    Family,
+    FamilyMembership,
+    GuardianRelationship,
+    GuardianRole,
+)
+from modules.messaging import ws_auth
+from modules.messaging.consumers import (
+    WS_CLOSE_NOT_ALLOWED,
+    WS_SUBPROTOCOL,
+    WS_TICKET_PROTOCOL_PREFIX,
+    messaging_user_group_name,
+)
+from modules.messaging.services import (
+    resolve_conversation,
+    send_message,
+)
+from modules.messaging.ws_auth import (
+    issue_ws_ticket,
+)
+
+
+@database_sync_to_async
+def _block_relationship(
+    *,
+    blocker_id,
+    relationship_id,
+):
+    blocker = User.objects.get(
+        pk=blocker_id
+    )
+
+    block_contact(
+        blocker=blocker,
+        relationship_id=relationship_id,
+    )
+
+
+@database_sync_to_async
+def _deactivate_user(
+    *,
+    user_id,
+):
+    User.objects.filter(
+        pk=user_id
+    ).update(
+        is_active=False
+    )
+
+
+class MessagingWebSocketRealtimeTests(
+    TransactionTestCase
+):
+    def setUp(self):
+        self.primary_a = (
+            User.objects.create_adult(
+                email=(
+                    "m4.ws.rt.primary.a@example.com"
+                ),
+                alias="m4.ws.rt.primary.a",
+                password="SecurePassword123!",
+            )
+        )
+        self.primary_b = (
+            User.objects.create_adult(
+                email=(
+                    "m4.ws.rt.primary.b@example.com"
+                ),
+                alias="m4.ws.rt.primary.b",
+                password="SecurePassword123!",
+            )
+        )
+
+        self.child_a = User.objects.create_child(
+            alias="m4.ws.rt.child.a"
+        )
+        self.child_b = User.objects.create_child(
+            alias="m4.ws.rt.child.b"
+        )
+        self.outsider = User.objects.create_child(
+            alias="m4.ws.rt.outsider"
+        )
+
+        self.family_a = Family.objects.create(
+            name="M4 WS RT Family A",
+            created_by=self.primary_a,
+        )
+        self.family_b = Family.objects.create(
+            name="M4 WS RT Family B",
+            created_by=self.primary_b,
+        )
+
+        for family, guardian, child in (
+            (
+                self.family_a,
+                self.primary_a,
+                self.child_a,
+            ),
+            (
+                self.family_b,
+                self.primary_b,
+                self.child_b,
+            ),
+        ):
+            FamilyMembership.objects.create(
+                family=family,
+                user=guardian,
+            )
+            FamilyMembership.objects.create(
+                family=family,
+                user=child,
+            )
+
+            GuardianRelationship.objects.create(
+                family=family,
+                guardian=guardian,
+                child=child,
+                role=GuardianRole.PRIMARY,
+                created_by=guardian,
+            )
+
+        request = (
+            create_contact_request_by_alias(
+                requester=self.child_a,
+                alias=self.child_b.alias,
+            )
+        )
+
+        approval_a = ContactApproval.objects.get(
+            contact_request=request,
+            child=self.child_a,
+        )
+        approval_b = ContactApproval.objects.get(
+            contact_request=request,
+            child=self.child_b,
+        )
+
+        decide_contact_request(
+            guardian=self.primary_a,
+            approval_id=approval_a.pk,
+            decision=(
+                ContactApprovalDecision.APPROVED
+            ),
+        )
+        decide_contact_request(
+            guardian=self.primary_b,
+            approval_id=approval_b.pk,
+            decision=(
+                ContactApprovalDecision.APPROVED
+            ),
+        )
+
+        self.relationship = (
+            ContactRelationship.objects.get(
+                source_request=request
+            )
+        )
+
+        resolved = resolve_conversation(
+            child=self.child_a,
+            relationship_id=(
+                self.relationship.pk
+            ),
+        )
+        self.conversation = (
+            resolved.conversation
+        )
+
+        sent = send_message(
+            sender=self.child_a,
+            conversation_id=(
+                self.conversation.pk
+            ),
+            client_message_id=uuid.uuid4(),
+            body="Hola realtime",
+        )
+        self.message = sent.message
+
+        self.ticket_prefix = (
+            "heykids:messaging:ws-ticket:"
+            f"rt-test:{uuid.uuid4().hex}"
+        )
+
+        prefix_patcher = patch.object(
+            ws_auth,
+            "WS_TICKET_KEY_PREFIX",
+            self.ticket_prefix,
+        )
+        prefix_patcher.start()
+        self.addCleanup(
+            prefix_patcher.stop
+        )
+
+        self.redis = Redis.from_url(
+            settings.MESSAGING_WS_REDIS_URL,
+            socket_connect_timeout=1,
+            socket_timeout=1,
+            decode_responses=True,
+        )
+
+        self.assertTrue(
+            self.redis.ping()
+        )
+
+        self.addCleanup(
+            self._cleanup_redis
+        )
+        self.addCleanup(
+            self.redis.close
+        )
+
+    def _cleanup_redis(self):
+        keys = list(
+            self.redis.scan_iter(
+                match=f"{self.ticket_prefix}:*"
+            )
+        )
+
+        if keys:
+            self.redis.delete(*keys)
+
+    def _issue_ticket(
+        self,
+        user,
+    ):
+        return issue_ws_ticket(
+            user_id=user.pk,
+            access_expires_at=(
+                int(time.time()) + 120
+            ),
+        )
+
+    def _communicator(
+        self,
+        *,
+        ticket,
+    ):
+        return ApplicationCommunicator(
+            application,
+            {
+                "type": "websocket",
+                "asgi": {
+                    "version": "3.0",
+                    "spec_version": "2.4",
+                },
+                "scheme": "ws",
+                "path": "/ws/v1/messaging/",
+                "raw_path": (
+                    b"/ws/v1/messaging/"
+                ),
+                "query_string": b"",
+                "root_path": "",
+                "headers": [],
+                "subprotocols": [
+                    WS_SUBPROTOCOL,
+                    (
+                        WS_TICKET_PROTOCOL_PREFIX
+                        + ticket
+                    ),
+                ],
+                "client": (
+                    "127.0.0.1",
+                    50000,
+                ),
+                "server": (
+                    "testserver",
+                    80,
+                ),
+            },
+        )
+
+    async def _open_socket(
+        self,
+        user,
+    ):
+        issued = self._issue_ticket(
+            user
+        )
+
+        communicator = self._communicator(
+            ticket=issued.ticket
+        )
+
+        await communicator.send_input({
+            "type": "websocket.connect",
+        })
+
+        accepted = await (
+            communicator.receive_output(
+                timeout=3
+            )
+        )
+
+        self.assertEqual(
+            accepted["type"],
+            "websocket.accept",
+        )
+
+        ready = await (
+            communicator.receive_output(
+                timeout=3
+            )
+        )
+
+        self.assertEqual(
+            json.loads(ready["text"]),
+            {
+                "type": "connection.ready",
+                "version": 1,
+                "data": {},
+            },
+        )
+
+        return communicator
+
+    async def _disconnect(
+        self,
+        communicator,
+        *,
+        code=1000,
+    ):
+        await communicator.send_input({
+            "type": "websocket.disconnect",
+            "code": code,
+        })
+
+        await communicator.wait(
+            timeout=3
+        )
+
+    async def _send_internal(
+        self,
+        *,
+        user,
+        conversation_id=None,
+        message_id=None,
+    ):
+        layer = get_channel_layer()
+
+        await layer.group_send(
+            messaging_user_group_name(
+                user.pk
+            ),
+            {
+                "type": (
+                    "internal.message_created"
+                ),
+                "message_id": str(
+                    message_id
+                    or self.message.pk
+                ),
+                "conversation_id": str(
+                    conversation_id
+                    or self.conversation.pk
+                ),
+            },
+        )
+
+    async def _receive_public_message(
+        self,
+        communicator,
+    ):
+        output = await (
+            communicator.receive_output(
+                timeout=3
+            )
+        )
+
+        self.assertEqual(
+            output["type"],
+            "websocket.send",
+        )
+
+        return json.loads(
+            output["text"]
+        )
+
+    async def test_ws_rt_001_sender_receives_message_created(
+        self,
+    ):
+        socket = await self._open_socket(
+            self.child_a
+        )
+
+        await self._send_internal(
+            user=self.child_a
+        )
+
+        event = await (
+            self._receive_public_message(
+                socket
+            )
+        )
+
+        self.assertEqual(
+            event["type"],
+            "message.created",
+        )
+        self.assertEqual(
+            event["version"],
+            1,
+        )
+
+        message = event["data"]["message"]
+
+        self.assertEqual(
+            set(message),
+            {
+                "id",
+                "conversation_id",
+                "sequence",
+                "body",
+                "sent_by_me",
+                "client_message_id",
+                "created_at",
+                "cursor",
+            },
+        )
+        self.assertEqual(
+            message["id"],
+            str(self.message.pk),
+        )
+        self.assertEqual(
+            message["conversation_id"],
+            str(self.conversation.pk),
+        )
+        self.assertEqual(
+            message["body"],
+            "Hola realtime",
+        )
+        self.assertTrue(
+            message["sent_by_me"]
+        )
+        self.assertEqual(
+            message["client_message_id"],
+            str(
+                self.message.client_message_id
+            ),
+        )
+        self.assertTrue(
+            message["cursor"]
+        )
+
+        await self._disconnect(socket)
+
+    async def test_ws_rt_002_recipient_hides_client_message_id(
+        self,
+    ):
+        socket = await self._open_socket(
+            self.child_b
+        )
+
+        await self._send_internal(
+            user=self.child_b
+        )
+
+        event = await (
+            self._receive_public_message(
+                socket
+            )
+        )
+
+        message = event["data"]["message"]
+
+        self.assertFalse(
+            message["sent_by_me"]
+        )
+        self.assertIsNone(
+            message["client_message_id"]
+        )
+        self.assertEqual(
+            message["body"],
+            "Hola realtime",
+        )
+
+        await self._disconnect(socket)
+
+    async def test_ws_rt_003_foreign_socket_drops_event(
+        self,
+    ):
+        socket = await self._open_socket(
+            self.outsider
+        )
+
+        await self._send_internal(
+            user=self.outsider
+        )
+
+        self.assertTrue(
+            await socket.receive_nothing(
+                timeout=0.3
+            )
+        )
+
+        await self._disconnect(socket)
+
+    async def test_ws_rt_004_blocked_relationship_drops_event(
+        self,
+    ):
+        socket = await self._open_socket(
+            self.child_b
+        )
+
+        await _block_relationship(
+            blocker_id=self.child_a.pk,
+            relationship_id=(
+                self.relationship.pk
+            ),
+        )
+
+        await self._send_internal(
+            user=self.child_b
+        )
+
+        self.assertTrue(
+            await socket.receive_nothing(
+                timeout=0.3
+            )
+        )
+
+        await self._disconnect(socket)
+
+    async def test_ws_rt_005_inactive_user_closes_socket(
+        self,
+    ):
+        socket = await self._open_socket(
+            self.child_b
+        )
+
+        await _deactivate_user(
+            user_id=self.child_b.pk
+        )
+
+        await self._send_internal(
+            user=self.child_b
+        )
+
+        closed = await (
+            socket.receive_output(
+                timeout=3
+            )
+        )
+
+        self.assertEqual(
+            closed,
+            {
+                "type": "websocket.close",
+                "code": WS_CLOSE_NOT_ALLOWED,
+            },
+        )
+
+        await self._disconnect(
+            socket,
+            code=WS_CLOSE_NOT_ALLOWED,
+        )
+
+    async def test_ws_rt_006_conversation_mismatch_is_dropped(
+        self,
+    ):
+        socket = await self._open_socket(
+            self.child_b
+        )
+
+        await self._send_internal(
+            user=self.child_b,
+            conversation_id=uuid.uuid4(),
+        )
+
+        self.assertTrue(
+            await socket.receive_nothing(
+                timeout=0.3
+            )
+        )
+
+        await self._disconnect(socket)
+
+    async def test_ws_rt_007_missing_message_is_dropped(
+        self,
+    ):
+        socket = await self._open_socket(
+            self.child_b
+        )
+
+        await self._send_internal(
+            user=self.child_b,
+            message_id=uuid.uuid4(),
+        )
+
+        self.assertTrue(
+            await socket.receive_nothing(
+                timeout=0.3
+            )
+        )
+
+        await self._disconnect(socket)
+
+    async def test_ws_rt_008_multi_device_group_fanout(
+        self,
+    ):
+        socket_a = await self._open_socket(
+            self.child_b
+        )
+        socket_b = await self._open_socket(
+            self.child_b
+        )
+
+        await self._send_internal(
+            user=self.child_b
+        )
+
+        event_a = await (
+            self._receive_public_message(
+                socket_a
+            )
+        )
+        event_b = await (
+            self._receive_public_message(
+                socket_b
+            )
+        )
+
+        self.assertEqual(
+            event_a["data"]["message"]["id"],
+            str(self.message.pk),
+        )
+        self.assertEqual(
+            event_b["data"]["message"]["id"],
+            str(self.message.pk),
+        )
+
+        await self._disconnect(socket_a)
+        await self._disconnect(socket_b)
+
+    @database_sync_to_async
+    def _tamper_ciphertext(
+        self,
+        *,
+        message_id,
+    ):
+        from modules.messaging.models import (
+            Message,
+        )
+
+        updated = (
+            Message.objects
+            .filter(pk=message_id)
+            .update(
+                ciphertext=b"\x00" * 32
+            )
+        )
+
+        if updated != 1:
+            raise RuntimeError(
+                "No se pudo corromper Message."
+            )
+
+    @database_sync_to_async
+    def _create_additional_message(
+        self,
+        *,
+        body,
+    ):
+        sender = User.objects.get(
+            pk=self.child_a.pk
+        )
+
+        result = send_message(
+            sender=sender,
+            conversation_id=(
+                self.conversation.pk
+            ),
+            client_message_id=uuid.uuid4(),
+            body=body,
+        )
+
+        return result.message.pk
+
+    async def test_ws_rt_009_technical_event_with_extra_payload_is_dropped(
+        self,
+    ):
+        socket = await self._open_socket(
+            self.child_b
+        )
+
+        layer = get_channel_layer()
+
+        # Simulamos un publisher defectuoso que intenta
+        # contaminar el evento técnico con plaintext.
+        await layer.group_send(
+            messaging_user_group_name(
+                self.child_b.pk
+            ),
+            {
+                "type": (
+                    "internal.message_created"
+                ),
+                "message_id": str(
+                    self.message.pk
+                ),
+                "conversation_id": str(
+                    self.conversation.pk
+                ),
+                "body": "NO DEBE VIAJAR",
+            },
+        )
+
+        self.assertTrue(
+            await socket.receive_nothing(
+                timeout=0.3
+            )
+        )
+
+        # El socket no se destruye por un evento técnico
+        # inválido. Un evento posterior correcto funciona.
+        await self._send_internal(
+            user=self.child_b
+        )
+
+        event = await (
+            self._receive_public_message(
+                socket
+            )
+        )
+
+        self.assertEqual(
+            event["data"]["message"]["id"],
+            str(self.message.pk),
+        )
+
+        await self._disconnect(
+            socket
+        )
+
+    async def test_ws_rt_010_crypto_failure_drops_event_and_socket_survives(
+        self,
+    ):
+        socket = await self._open_socket(
+            self.child_b
+        )
+
+        valid_message_id = (
+            await self._create_additional_message(
+                body="Mensaje posterior válido",
+            )
+        )
+
+        await self._tamper_ciphertext(
+            message_id=self.message.pk
+        )
+
+        await self._send_internal(
+            user=self.child_b,
+            message_id=self.message.pk,
+        )
+
+        # Un Message criptográficamente inválido jamás
+        # produce body=null ni payload parcial.
+        self.assertTrue(
+            await socket.receive_nothing(
+                timeout=0.3
+            )
+        )
+
+        # La conexión continúa utilizable.
+        await self._send_internal(
+            user=self.child_b,
+            message_id=valid_message_id,
+        )
+
+        event = await (
+            self._receive_public_message(
+                socket
+            )
+        )
+
+        message = event[
+            "data"
+        ]["message"]
+
+        self.assertEqual(
+            message["id"],
+            str(valid_message_id),
+        )
+        self.assertEqual(
+            message["body"],
+            "Mensaje posterior válido",
+        )
+
+        await self._disconnect(
+            socket
+        )

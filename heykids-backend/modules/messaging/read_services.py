@@ -4,6 +4,9 @@ from modules.accounts.models import (
     User,
     UserType,
 )
+from modules.common.locking import (
+    authorization_transaction,
+)
 from modules.contacts.services import (
     get_current_communication_relationship,
 )
@@ -523,6 +526,95 @@ def get_message_for_child(
             key_provider
         ),
     )
+
+
+def get_realtime_message_for_child(
+    *,
+    child,
+    conversation_id,
+    message_id,
+    key_provider=None,
+) -> MessagePageItem | None:
+    """
+    Prepara un Message para delivery realtime.
+
+    A diferencia de la lectura histórica, exige autorización
+    de comunicación ACTUAL y la evalúa dentro del global
+    authorization gate.
+
+    Retorna None si el Message ya no debe entregarse en
+    realtime. El historial durable no se modifica.
+    """
+
+    with authorization_transaction():
+        current_child, conversation = (
+            _get_scoped_conversation(
+                child=child,
+                conversation_id=conversation_id,
+            )
+        )
+
+        try:
+            normalized_message_id = UUID(
+                str(message_id)
+            )
+        except (
+            TypeError,
+            ValueError,
+            AttributeError,
+        ):
+            return None
+
+        message = get_message_model(
+            conversation_id=conversation.pk,
+            message_id=normalized_message_id,
+        )
+
+        if message is None:
+            return None
+
+        counterpart = _counterpart(
+            conversation=conversation,
+            child_id=current_child.pk,
+        )
+
+        current_relationship = (
+            get_current_communication_relationship(
+                child_a=current_child,
+                child_b=counterpart,
+            )
+        )
+
+        if (
+            current_relationship is None
+            or current_relationship.pair_id
+            != conversation.pair_id
+        ):
+            # Block/revoke/inconsistencia después del COMMIT:
+            # el Message permanece histórico, pero no se
+            # admite este delivery realtime.
+            return None
+
+        # El plaintext sólo se obtiene después de que la
+        # autorización fresh haya sido admitida dentro del gate.
+        view = _message_to_view(
+            message=message,
+            current_child=current_child,
+            key_provider=_provider_or_default(
+                key_provider
+            ),
+        )
+
+        return MessagePageItem(
+            message=view,
+            cursor=encode_message_cursor(
+                conversation_id=(
+                    message.conversation_id
+                ),
+                sequence=message.sequence,
+                message_id=message.pk,
+            ),
+        )
 
 
 def get_conversation_page_for_child(
