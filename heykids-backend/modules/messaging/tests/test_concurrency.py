@@ -165,7 +165,6 @@ class MessagingConcurrencyTests(TransactionTestCase):
         self.conversation = resolve_conversation(
             child=self.child_a,
             relationship_id=self.relationship.pk,
-            key_provider=self.provider,
         ).conversation
 
     def _thread_send(

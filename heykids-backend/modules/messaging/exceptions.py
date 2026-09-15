@@ -50,11 +50,3 @@ class MessagingInvalidRequestError(MessagingDomainError):
 
 class InvalidCursorError(MessagingInvalidRequestError):
     """El cursor de Messaging no es válido para esta operación."""
-
-
-class MessagingInvalidRequestError(MessagingDomainError):
-    """La solicitud de Messaging contiene parámetros inválidos."""
-
-
-class InvalidCursorError(MessagingInvalidRequestError):
-    """El cursor de Messaging no es válido para esta operación."""

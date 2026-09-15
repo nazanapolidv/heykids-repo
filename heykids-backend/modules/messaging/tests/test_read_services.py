@@ -170,7 +170,6 @@ class MessagingReadServiceTests(TestCase):
         return resolve_conversation(
             child=self.child_a,
             relationship_id=self.relationship.pk,
-            key_provider=self.provider,
         ).conversation
 
     def _send(
@@ -244,7 +243,6 @@ class MessagingReadServiceTests(TestCase):
         conversation = resolve_conversation(
             child=self.child_a,
             relationship_id=relationship.pk,
-            key_provider=self.provider,
         ).conversation
 
         return child_c, conversation

@@ -114,28 +114,55 @@ def _get_counterpart(*, pair, sender_id):
     )
 
 
-def _get_exact_active_key(
+def _get_or_create_active_key(
     *,
     conversation,
-    lock: bool,
+    key_provider,
 ) -> ConversationKey:
-    queryset = ConversationKey.objects.filter(
-        conversation=conversation,
-        status=ConversationKeyStatus.ACTIVE,
-    ).order_by("pk")
+    """
+    Devuelve la única ConversationKey ACTIVE.
 
-    if lock:
-        queryset = queryset.select_for_update()
+    Una Conversation nueva puede legítimamente no tener todavía
+    ninguna clave. En ese único caso se materializa la versión 1.
 
-    active_keys = list(queryset[:2])
+    Si existen claves históricas pero ninguna ACTIVE, o si existe
+    más de una ACTIVE, el estado es inconsistente y se falla
+    cerrado.
+    """
 
-    if len(active_keys) != 1:
+    keys = list(
+        ConversationKey.objects
+        .select_for_update()
+        .filter(conversation=conversation)
+        .order_by("version", "pk")
+    )
+
+    active_keys = [
+        key
+        for key in keys
+        if key.status == ConversationKeyStatus.ACTIVE
+    ]
+
+    if len(active_keys) == 1:
+        return active_keys[0]
+
+    if len(active_keys) > 1:
         raise MessagingStateError(
-            "La Conversation debe tener exactamente "
-            "una ConversationKey ACTIVE."
+            "La Conversation posee más de una "
+            "ConversationKey ACTIVE."
         )
 
-    return active_keys[0]
+    if keys:
+        raise MessagingStateError(
+            "La Conversation posee claves históricas "
+            "pero ninguna ConversationKey ACTIVE."
+        )
+
+    return _create_initial_conversation_key(
+        conversation=conversation,
+        key_provider=key_provider,
+    )
+
 
 
 def _create_initial_conversation_key(
@@ -250,7 +277,6 @@ def resolve_conversation(
     *,
     child,
     relationship_id,
-    key_provider=None,
 ) -> ResolveConversationResult:
     """
     Resuelve de forma lazy la Conversation asociada a una
@@ -263,11 +289,9 @@ def resolve_conversation(
       aunque la comunicación actual ya esté deshabilitada
     - si todavía no existe Conversation, exige autorización
       actual de comunicación dentro del authorization gate
-    - la Conversation y su primera ConversationKey se crean
-      atómicamente
+    - resolver la Conversation no materializa claves criptográficas
+    - la primera ConversationKey se crea durante el primer send válido
     """
-
-    provider = _provider_or_default(key_provider)
 
     if (
         not isinstance(child, User)
@@ -391,11 +415,6 @@ def resolve_conversation(
                 pair=pair,
             )
 
-            _create_initial_conversation_key(
-                conversation=conversation,
-                key_provider=provider,
-            )
-
             return ResolveConversationResult(
                 conversation=conversation,
                 created=True,
@@ -403,11 +422,6 @@ def resolve_conversation(
 
         # Una Conversation existente representa historial propio.
         # No exigimos autorización actual para volver a resolverla.
-        _get_exact_active_key(
-            conversation=conversation,
-            lock=True,
-        )
-
         return ResolveConversationResult(
             conversation=conversation,
             created=False,
@@ -540,9 +554,9 @@ def send_message(
                 "La comunicación no está disponible."
             )
 
-        key = _get_exact_active_key(
+        key = _get_or_create_active_key(
             conversation=conversation,
-            lock=True,
+            key_provider=provider,
         )
 
         dek = unwrap_dek(

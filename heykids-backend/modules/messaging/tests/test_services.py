@@ -30,6 +30,7 @@ from modules.messaging.crypto import (
 from modules.messaging.exceptions import (
     CommunicationUnavailableError,
     IdempotencyConflictError,
+    MessagingStateError,
 )
 from modules.messaging.models import (
     Conversation,
@@ -138,7 +139,6 @@ class MessagingServiceTests(TestCase):
         return resolve_conversation(
             child=self.child_a,
             relationship_id=self.relationship.pk,
-            key_provider=self.provider,
         )
 
     def _resolve(self):
@@ -242,7 +242,7 @@ class MessagingServiceTests(TestCase):
 
         return child_c, relationship
 
-    def test_service_001_resolve_creates_conversation_and_initial_key(
+    def test_service_001_resolve_creates_conversation_without_key(
         self,
     ):
         conversation = self._resolve()
@@ -259,54 +259,82 @@ class MessagingServiceTests(TestCase):
             conversation.next_message_sequence,
             1,
         )
-
-        key = ConversationKey.objects.get(
-            conversation=conversation,
-        )
-
-        self.assertEqual(key.version, 1)
         self.assertEqual(
-            key.status,
-            ConversationKeyStatus.ACTIVE,
+            ConversationKey.objects.count(),
+            0,
         )
-        self.assertIsNone(key.retired_at)
-        self.assertEqual(key.kek_version, "local-v1")
-        self.assertEqual(len(bytes(key.wrap_nonce)), 12)
-        self.assertEqual(len(bytes(key.wrapped_dek)), 48)
 
-    def test_service_002_resolve_is_lazy_and_reuses_existing_conversation(
+    def test_service_002_resolve_reuses_conversation_without_key(
         self,
     ):
         first = self._resolve()
-        first_key = ConversationKey.objects.get(
-            conversation=first,
-        )
-
         second = self._resolve()
-        second_key = ConversationKey.objects.get(
-            conversation=second,
-        )
 
-        self.assertEqual(first.pk, second.pk)
-        self.assertEqual(first_key.pk, second_key.pk)
+        self.assertEqual(
+            first.pk,
+            second.pk,
+        )
         self.assertEqual(
             Conversation.objects.count(),
             1,
         )
         self.assertEqual(
             ConversationKey.objects.count(),
-            1,
+            0,
         )
 
-    def test_service_003_first_message_gets_sequence_one(self):
+    def test_service_003_first_message_materializes_initial_key(
+        self,
+    ):
         conversation = self._resolve()
+
+        self.assertFalse(
+            ConversationKey.objects
+            .filter(conversation=conversation)
+            .exists()
+        )
 
         result = self._send(
             conversation=conversation,
         )
 
         self.assertTrue(result.created)
-        self.assertEqual(result.message.sequence, 1)
+        self.assertEqual(
+            result.message.sequence,
+            1,
+        )
+
+        key = ConversationKey.objects.get(
+            conversation=conversation,
+        )
+
+        self.assertEqual(
+            result.message.conversation_key_id,
+            key.pk,
+        )
+        self.assertEqual(
+            key.version,
+            1,
+        )
+        self.assertEqual(
+            key.status,
+            ConversationKeyStatus.ACTIVE,
+        )
+        self.assertIsNone(
+            key.retired_at
+        )
+        self.assertEqual(
+            key.kek_version,
+            "local-v1",
+        )
+        self.assertEqual(
+            len(bytes(key.wrap_nonce)),
+            12,
+        )
+        self.assertEqual(
+            len(bytes(key.wrapped_dek)),
+            48,
+        )
 
         conversation.refresh_from_db()
 
@@ -500,7 +528,6 @@ class MessagingServiceTests(TestCase):
         second_conversation = resolve_conversation(
             child=self.child_a,
             relationship_id=relationship.pk,
-            key_provider=self.provider,
         ).conversation
 
         client_id = uuid.uuid4()
@@ -813,5 +840,68 @@ class MessagingServiceTests(TestCase):
             resolve_conversation(
                 child=self.child_a,
                 relationship_id=relationship.pk,
-                key_provider=self.provider,
             )
+
+    def test_service_021_historical_keys_without_active_fail_closed(
+        self,
+    ):
+        conversation = self._resolve()
+
+        first = self._send(
+            conversation=conversation,
+            body="Mensaje histórico",
+        )
+
+        key = ConversationKey.objects.get(
+            pk=first.message.conversation_key_id,
+        )
+
+        key.status = ConversationKeyStatus.RETIRED
+        key.retired_at = timezone.now()
+        key.save(
+            update_fields=[
+                "status",
+                "retired_at",
+            ]
+        )
+
+        conversation.refresh_from_db()
+
+        self.assertEqual(
+            conversation.next_message_sequence,
+            2,
+        )
+
+        with self.assertRaises(MessagingStateError):
+            self._send(
+                conversation=conversation,
+                body="No debe crear una nueva key",
+            )
+
+        conversation.refresh_from_db()
+
+        self.assertEqual(
+            ConversationKey.objects
+            .filter(conversation=conversation)
+            .count(),
+            1,
+        )
+        self.assertEqual(
+            ConversationKey.objects
+            .filter(
+                conversation=conversation,
+                status=ConversationKeyStatus.ACTIVE,
+            )
+            .count(),
+            0,
+        )
+        self.assertEqual(
+            Message.objects
+            .filter(conversation=conversation)
+            .count(),
+            1,
+        )
+        self.assertEqual(
+            conversation.next_message_sequence,
+            2,
+        )
