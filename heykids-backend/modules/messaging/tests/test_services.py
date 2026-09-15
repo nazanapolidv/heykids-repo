@@ -325,7 +325,7 @@ class MessagingServiceTests(TestCase):
         )
         self.assertEqual(
             key.kek_version,
-            "local-v1",
+            self.provider.current_version,
         )
         self.assertEqual(
             len(bytes(key.wrap_nonce)),
