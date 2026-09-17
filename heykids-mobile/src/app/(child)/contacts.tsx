@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { contactsService } from '@/features/contacts/api/contactsService';
+import { MyQrModal } from '@/features/contacts/components/MyQrModal';
+import { ScanQrModal } from '@/features/contacts/components/ScanQrModal';
 import { usePaginatedList } from '@/features/contacts/hooks/usePaginatedList';
 import type { Contact, ContactRequestHistoryItem, ContactRequestStatus } from '@/features/contacts/types';
 import { ApiError } from '@/shared/api/apiClient';
@@ -9,9 +11,9 @@ import { ThemedText } from '@/shared/components/themed-text';
 import { BrandColors, FontFamily, Radius, RiskColors, Shadows, Spacing } from '@/shared/constants/theme';
 import { useThemeColor } from '@/shared/hooks/use-theme-color';
 
-// Contactos reales contra el backend de M3 — discovery/solicitud por alias,
-// contactos activos con bloqueo. QR queda para más adelante (necesita
-// cámara). Aprobar/rechazar/desbloquear/revocar son IsAdult — no van acá.
+// Contactos reales contra el backend de M3 — discovery/solicitud por alias
+// o QR, contactos activos con bloqueo. Aprobar/rechazar/desbloquear/
+// revocar son IsAdult — no van acá.
 
 const STATUS_LABELS: Record<ContactRequestStatus, string> = {
   PENDING: 'Pendiente',
@@ -31,6 +33,8 @@ export default function ContactsScreen() {
   const [isRequesting, setIsRequesting] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [requestSuccess, setRequestSuccess] = useState<string | null>(null);
+  const [isMyQrVisible, setIsMyQrVisible] = useState(false);
+  const [isScanVisible, setIsScanVisible] = useState(false);
 
   const contactsList = usePaginatedList<Contact>((page) => contactsService.listContacts(page));
   const sentList = usePaginatedList<ContactRequestHistoryItem>((page) => contactsService.listSentRequests(page));
@@ -88,6 +92,11 @@ export default function ContactsScreen() {
     ]);
   }
 
+  function handleQrRequestSent(targetAlias: string) {
+    setRequestSuccess(`Solicitud enviada a @${targetAlias}.`);
+    sentList.reload();
+  }
+
   return (
     <ScrollView style={{ backgroundColor: background }} contentContainerStyle={styles.container}>
       <ThemedText type="title">Contactos</ThemedText>
@@ -119,6 +128,25 @@ export default function ContactsScreen() {
         </View>
         {requestError ? <ThemedText style={styles.errorText}>{requestError}</ThemedText> : null}
         {requestSuccess ? <ThemedText style={{ color: RiskColors.green }}>{requestSuccess}</ThemedText> : null}
+
+        <View style={styles.qrRow}>
+          <Pressable
+            onPress={() => setIsScanVisible(true)}
+            style={[styles.qrButton, { borderColor: BrandColors.primary }]}
+          >
+            <ThemedText style={{ color: BrandColors.primary, fontFamily: FontFamily.extraBold }}>
+              Escanear QR
+            </ThemedText>
+          </Pressable>
+          <Pressable
+            onPress={() => setIsMyQrVisible(true)}
+            style={[styles.qrButton, { borderColor: BrandColors.primary }]}
+          >
+            <ThemedText style={{ color: BrandColors.primary, fontFamily: FontFamily.extraBold }}>
+              Mi código QR
+            </ThemedText>
+          </Pressable>
+        </View>
       </View>
 
       {isLoading ? (
@@ -191,6 +219,13 @@ export default function ContactsScreen() {
           </View>
         </>
       )}
+
+      <MyQrModal visible={isMyQrVisible} onClose={() => setIsMyQrVisible(false)} />
+      <ScanQrModal
+        visible={isScanVisible}
+        onClose={() => setIsScanVisible(false)}
+        onRequestSent={handleQrRequestSent}
+      />
     </ScrollView>
   );
 }
@@ -225,6 +260,18 @@ const styles = StyleSheet.create({
   addRow: {
     flexDirection: 'row',
     gap: Spacing.sm,
+  },
+  qrRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+  },
+  qrButton: {
+    flex: 1,
+    borderWidth: 1.5,
+    borderRadius: Radius.full,
+    paddingVertical: Spacing.sm,
+    alignItems: 'center',
   },
   aliasInput: {
     flex: 1,

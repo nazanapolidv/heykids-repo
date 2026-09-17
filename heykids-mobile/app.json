@@ -40,7 +40,13 @@
         }
       ],
       "expo-font",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "HeyKids usa la cámara para escanear el código QR de un contacto."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
