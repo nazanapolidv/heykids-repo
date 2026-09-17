@@ -9,6 +9,7 @@ from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from modules.accounts.models import User, UserType
+from modules.common.locking import authorization_transaction
 from modules.contacts.exceptions import (
     ContactPairEligibilityError,
     ContactRequestConflictError,
@@ -671,7 +672,8 @@ def decide_contact_request(
     approval puede decidir.
 
     Locking:
-        ContactPair
+        authorization_transaction
+        -> ContactPair
         -> ContactRequest
         -> ContactApproval(s)
 
@@ -707,7 +709,7 @@ def decide_contact_request(
         "contact_request__pair_id"
     ]
 
-    with transaction.atomic():
+    with authorization_transaction():
         try:
             locked_pair = (
                 ContactPair.objects
@@ -970,7 +972,9 @@ def revoke_contact_relationship(
     ContactBlock ni el historial de solicitudes.
 
     Locking:
-        ContactPair -> ContactRelationship
+        authorization_transaction
+        -> ContactPair
+        -> ContactRelationship
     """
 
     if (
@@ -995,7 +999,7 @@ def revoke_contact_relationship(
     if reference is None:
         raise ContactRelationshipNotFoundError()
 
-    with transaction.atomic():
+    with authorization_transaction():
         # No confiamos en una instancia posiblemente desactualizada.
         current_guardian = (
             User.objects.filter(
@@ -1092,7 +1096,9 @@ def block_contact(
     bloqueos existentes.
 
     Locking:
-        ContactPair -> ContactRelationship
+        authorization_transaction
+        -> ContactPair
+        -> ContactRelationship
 
     La unicidad de bloqueos ACTIVE por dirección está respaldada
     también por una restricción de base de datos.
@@ -1130,7 +1136,7 @@ def block_contact(
     if reference is None:
         raise ContactBlockNotFoundError()
 
-    with transaction.atomic():
+    with authorization_transaction():
         locked_pair = (
             ContactPair.objects
             .select_for_update()
@@ -1214,7 +1220,9 @@ def resolve_contact_block(
     aunque la relación de contacto esté REVOKED.
 
     Locking:
-        ContactPair -> ContactBlock
+        authorization_transaction
+        -> ContactPair
+        -> ContactBlock
     """
 
     if (
@@ -1239,7 +1247,7 @@ def resolve_contact_block(
     if reference is None:
         raise ContactBlockResolutionNotFoundError()
 
-    with transaction.atomic():
+    with authorization_transaction():
         try:
             locked_pair = (
                 ContactPair.objects
@@ -1318,25 +1326,28 @@ def resolve_contact_block(
 
         return block
 
-def can_communicate(
+def get_current_communication_relationship(
     *,
     child_a: User,
     child_b: User,
-) -> bool:
+) -> ContactRelationship | None:
     """
-    Determina si dos CHILD pueden comunicarse actualmente.
+    Devuelve la ContactRelationship ACTIVE que autoriza
+    actualmente la comunicación entre dos CHILD.
 
     Requiere:
     - Dos CHILD distintos y activos.
     - Supervisión PRIMARY válida de ambos lados.
-    - Una ContactRelationship ACTIVE.
+    - Exactamente una ContactRelationship ACTIVE.
     - Ausencia de ContactBlock ACTIVE en cualquier dirección.
 
     Es simétrica y de solo lectura. No crea ContactPair ni
     modifica solicitudes, relaciones o bloqueos.
 
-    Este predicado no proporciona por sí solo una garantía
-    transaccional frente a bloqueos o revocaciones concurrentes.
+    Esta función no adquiere por sí sola
+    authorization_transaction(). Los casos de uso que necesiten
+    garantía transaccional frente a cambios concurrentes de
+    autorización deben invocarla dentro de esa compuerta.
     """
 
     if (
@@ -1346,7 +1357,7 @@ def can_communicate(
         or child_b.pk is None
         or child_a.pk == child_b.pk
     ):
-        return False
+        return None
 
     # Releemos ambas identidades: no confiamos en el estado
     # is_active ni en el tipo de instancias potencialmente viejas.
@@ -1360,17 +1371,15 @@ def can_communicate(
     }
 
     if len(children) != 2:
-        return False
+        return None
 
     if not all(
         _child_has_valid_supervision(child=child)
         for child in children.values()
     ):
-        return False
+        return None
 
-    # Buscamos el par existente en cualquiera de los dos órdenes.
-    # No utilizamos get_or_create_contact_pair(): consultar
-    # autorización nunca debe crear datos.
+    # Consultar autorización nunca crea ContactPair.
     pair_id = (
         ContactPair.objects
         .filter(
@@ -1388,22 +1397,54 @@ def can_communicate(
     )
 
     if pair_id is None:
-        return False
+        return None
 
-    if not ContactRelationship.objects.filter(
-        pair_id=pair_id,
-        status=ContactRelationshipStatus.ACTIVE,
-    ).exists():
-        return False
+    # La base impide más de una relación ACTIVE por pair.
+    # Aun así, la capa de dominio falla cerrado ante cualquier
+    # estado ambiguo o inconsistente.
+    active_relationships = list(
+        ContactRelationship.objects
+        .filter(
+            pair_id=pair_id,
+            status=ContactRelationshipStatus.ACTIVE,
+        )
+        .order_by("pk")[:2]
+    )
 
-    # Un bloqueo direccional tiene efecto bilateral.
+    if len(active_relationships) != 1:
+        return None
+
     if ContactBlock.objects.filter(
         pair_id=pair_id,
         status=ContactBlockStatus.ACTIVE,
     ).exists():
-        return False
+        return None
 
-    return True
+    return active_relationships[0]
+
+
+def can_communicate(
+    *,
+    child_a: User,
+    child_b: User,
+) -> bool:
+    """
+    Determina si dos CHILD pueden comunicarse actualmente.
+
+    Es el predicado booleano público construido sobre
+    get_current_communication_relationship().
+
+    No proporciona por sí solo una garantía transaccional frente
+    a cambios concurrentes de autorización.
+    """
+
+    return (
+        get_current_communication_relationship(
+            child_a=child_a,
+            child_b=child_b,
+        )
+        is not None
+    )
 
 def _get_discovery_requester(*, requester: User) -> User:
     """

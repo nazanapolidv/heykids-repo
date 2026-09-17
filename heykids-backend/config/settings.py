@@ -33,12 +33,14 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    "channels",
     "rest_framework",
     "corsheaders",
     "rest_framework_simplejwt.token_blacklist",
     "modules.accounts.apps.AccountsConfig",
     "modules.families.apps.FamiliesConfig",
     "modules.contacts.apps.ContactsConfig",
+    "modules.messaging.apps.MessagingConfig",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -55,6 +57,8 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'config.urls'
+
+ASGI_APPLICATION = "config.asgi.application"
 
 TEMPLATES = [
     {
@@ -140,6 +144,14 @@ CORS_URLS_REGEX = r"^/api/.*$"
 
 CORS_ALLOW_CREDENTIALS = True
 
+# Messaging WebSocket.
+# Browser Origin debe pertenecer a la misma allowlist explícita
+# utilizada por los clientes Web autorizados.
+# Los clientes native pueden no enviar Origin.
+MESSAGING_WS_ALLOWED_ORIGINS = tuple(
+    CORS_ALLOWED_ORIGINS
+)
+
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.environ.get(
@@ -201,4 +213,76 @@ CSRF_COOKIE_SAMESITE = AUTH_REFRESH_COOKIE_SAMESITE
 CONTACTS_RATE_LIMIT_REDIS_URL = os.environ.get(
     "CONTACTS_RATE_LIMIT_REDIS_URL",
     "redis://redis:6379/1",
+)
+
+
+# Messaging — rate limiting REST.
+# Comparte Redis DB1 con otros datos efímeros de aplicación,
+# pero utiliza un namespace independiente.
+MESSAGING_RATE_LIMIT_REDIS_URL = os.environ.get(
+    "MESSAGING_RATE_LIMIT_REDIS_URL",
+    "redis://redis:6379/1",
+)
+
+
+# Messaging — estado efímero WebSocket.
+# Tickets y leases utilizan Redis DB1.
+MESSAGING_WS_REDIS_URL = os.environ.get(
+    "MESSAGING_WS_REDIS_URL",
+    "redis://redis:6379/1",
+)
+
+
+# Channels / realtime — Redis DB0.
+#
+# Redis contiene únicamente estado efímero del Channel Layer:
+# channels, groups y eventos técnicos. PostgreSQL sigue siendo
+# la fuente durable y autoritativa de Messaging.
+CHANNEL_LAYER_REDIS_URL = os.environ.get(
+    "CHANNEL_LAYER_REDIS_URL",
+    os.environ.get(
+        "REDIS_URL",
+        "redis://redis:6379/0",
+    ),
+)
+
+CHANNEL_LAYER_PREFIX = os.environ.get(
+    "CHANNEL_LAYER_PREFIX",
+    "heykids:channels:v1",
+)
+
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": (
+            "channels_redis.core.RedisChannelLayer"
+        ),
+        "CONFIG": {
+            "hosts": [
+                {
+                    "address": CHANNEL_LAYER_REDIS_URL,
+                    # channels-redis 4.3.0 usa internamente
+                    # BZPOPMIN con un bloqueo de 5 segundos.
+                    # redis-py 8.x introdujo un timeout de
+                    # lectura que puede competir con ese
+                    # bloqueo. Usamos un margen explícito.
+                    "socket_timeout": 10,
+                    "socket_connect_timeout": 1,
+                },
+            ],
+            "prefix": CHANNEL_LAYER_PREFIX,
+            "capacity": 100,
+            "expiry": 60,
+            "group_expiry": 120,
+        },
+    },
+}
+
+# Messaging cryptography
+MESSAGING_KEK_VERSION = os.environ.get(
+    "MESSAGING_KEK_VERSION",
+    "",
+)
+MESSAGING_KEK_B64 = os.environ.get(
+    "MESSAGING_KEK_B64",
+    "",
 )

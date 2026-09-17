@@ -64,6 +64,7 @@ from modules.contacts.services import (
     block_contact,
     resolve_contact_block,
     can_communicate,
+    get_current_communication_relationship,
     discover_contact_by_alias,
     discover_contact_by_token,
 )
@@ -3384,20 +3385,36 @@ class CanCommunicateTests(TestCase):
         BlockContactTests.setUpTestData.__func__(cls)
 
     def _assert_communication(self, expected):
-        self.assertIs(
-            can_communicate(
-                child_a=self.child_a,
-                child_b=self.child_b,
-            ),
-            expected,
-        )
-        self.assertIs(
-            can_communicate(
-                child_a=self.child_b,
-                child_b=self.child_a,
-            ),
-            expected,
-        )
+        for child_a, child_b in (
+            (self.child_a, self.child_b),
+            (self.child_b, self.child_a),
+        ):
+            relationship = (
+                get_current_communication_relationship(
+                    child_a=child_a,
+                    child_b=child_b,
+                )
+            )
+
+            self.assertIs(
+                can_communicate(
+                    child_a=child_a,
+                    child_b=child_b,
+                ),
+                expected,
+            )
+
+            if expected:
+                self.assertIsInstance(
+                    relationship,
+                    ContactRelationship,
+                )
+                self.assertEqual(
+                    relationship.status,
+                    ContactRelationshipStatus.ACTIVE,
+                )
+            else:
+                self.assertIsNone(relationship)
 
     def test_communication_001_active_relationship_allows_both_directions(self):
         self._assert_communication(True)

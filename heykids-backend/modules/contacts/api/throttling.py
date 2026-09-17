@@ -1,29 +1,23 @@
 """
-Rate limiting compartido de Contacts.
+Rate limiting de Contacts.
 
-Redis ejecuta una única operación Lua para comprobar y consumir
-todas las cuotas. No se utiliza caché local como fallback.
+La política pertenece a Contacts.
+El motor distribuido GCRA se comparte desde modules.common.
 """
-
-import hashlib
-import hmac
-import ipaddress
-import math
-from functools import lru_cache
-from uuid import UUID
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
-from redis import Redis
-from redis.exceptions import RedisError
-
 from rest_framework.exceptions import (
     APIException,
     NotAuthenticated,
-    Throttled,
 )
 from rest_framework.throttling import BaseThrottle
+
+from modules.common.rate_limiting import (
+    consume_rate_limit_quotas,
+    get_rate_limit_redis_client,
+)
 
 
 class ContactRateLimitUnavailable(APIException):
@@ -32,126 +26,86 @@ class ContactRateLimitUnavailable(APIException):
     default_code = "rate_limit_unavailable"
 
 
-# Cuotas provisionales: (capacidad, período en milisegundos).
-# El período dividido por la capacidad determina la reposición.
+# Cuotas Contacts:
+# (
+#     (usuario: capacidad, ventana ms),
+#     (origen: capacidad, ventana ms),
+# )
 RATE_POLICIES = {
-    "discovery_alias": ((6, 60000), (30, 60000)),
-    "discovery_qr": ((10, 60000), (40, 60000)),
-    "discovery_issue": ((3, 60000), (12, 60000)),
-    "request_alias": ((4, 60000), (20, 60000)),
-    "request_qr": ((4, 60000), (20, 60000)),
-    "decision": ((12, 60000), (60, 60000)),
-    "mutation": ((20, 60000), (60, 60000)),
-    "read": ((60, 60000), (240, 60000)),
+    "discovery_alias": (
+        (6, 60000),
+        (30, 60000),
+    ),
+    "discovery_qr": (
+        (10, 60000),
+        (40, 60000),
+    ),
+    "discovery_issue": (
+        (3, 60000),
+        (12, 60000),
+    ),
+    "request_alias": (
+        (4, 60000),
+        (20, 60000),
+    ),
+    "request_qr": (
+        (4, 60000),
+        (20, 60000),
+    ),
+    "decision": (
+        (12, 60000),
+        (60, 60000),
+    ),
+    "mutation": (
+        (20, 60000),
+        (60, 60000),
+    ),
+    "read": (
+        (60, 60000),
+        (240, 60000),
+    ),
 }
 
+
 RATE_LIMIT_KEY_PREFIX = "heykids:contacts:rl:v1"
-GLOBAL_USER_POLICY = (120, 60000)
-GLOBAL_ORIGIN_POLICY = (300, 60000)
+
+GLOBAL_USER_POLICY = (
+    120,
+    60000,
+)
+GLOBAL_ORIGIN_POLICY = (
+    300,
+    60000,
+)
+
+_IDENTITY_DOMAIN = "contacts-rate-limit-v1"
 
 
-# GCRA / token bucket.
-# KEYS contiene las cuatro cuotas.
-# ARGV contiene pares (capacidad, intervalo de reposición en ms).
+# Se conserva este símbolo local deliberadamente.
 #
-# Primero comprueba todas las cuotas y después las consume.
-# Una denegación no consume parcialmente las otras cuotas.
-# Redis TIME evita depender del reloj de cada proceso Django.
-_RATE_LIMIT_LUA = """
-local current = redis.call('TIME')
-local now = current[1] * 1000
-    + math.floor(current[2] / 1000)
-
-local next_values = {}
-local retry_ms = 0
-
-for i = 1, #KEYS do
-    local capacity = tonumber(ARGV[(i - 1) * 2 + 1])
-    local period = tonumber(ARGV[(i - 1) * 2 + 2])
-
-    local tat = tonumber(redis.call('GET', KEYS[i])) or now
-    local next_tat = math.max(tat, now) + period
-
-    local earliest = next_tat - capacity * period
-
-    if earliest > now then
-        retry_ms = math.max(
-            retry_ms,
-            math.ceil(earliest - now)
-        )
-    end
-
-    next_values[i] = next_tat
-end
-
-if retry_ms > 0 then
-    return {0, retry_ms}
-end
-
-for i = 1, #KEYS do
-    local next_tat = next_values[i]
-    local ttl = math.max(1, math.ceil(next_tat - now))
-
-    redis.call(
-        'SET',
-        KEYS[i],
-        next_tat,
-        'PX',
-        ttl
-    )
-end
-
-return {1, 0}
-"""
-
-
-@lru_cache(maxsize=8)
+# Los tests existentes y potencial instrumentación de Contacts
+# pueden parchearlo sin conocer la implementación común.
 def _redis_client(url):
-    return Redis.from_url(
-        url,
-        socket_connect_timeout=1,
-        socket_timeout=1,
-        decode_responses=True,
+    return get_rate_limit_redis_client(
+        url
     )
 
 
-def _identity_digest(kind, value):
-    """
-    Evita almacenar UUID o direcciones IP en texto plano
-    dentro de las claves de Redis.
-    """
-    message = f"contacts-rate-limit-v1:{kind}:{value}"
-
-    return hmac.new(
-        settings.SECRET_KEY.encode("utf-8"),
-        message.encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-
-
-def _quota_arguments(policy):
-    capacity, window_ms = policy
-
-    if (
-        capacity <= 0
-        or window_ms <= 0
-        or window_ms % capacity != 0
-    ):
-        raise ImproperlyConfigured(
-            "Configuración inválida de cuotas de Contacts."
-        )
-
-    return capacity, window_ms // capacity
-
-
-def consume_contact_quota(*, scope, user_id, origin):
+def consume_contact_quota(
+    *,
+    scope,
+    user_id,
+    origin,
+):
     """
     Consume atómicamente cuatro cuotas:
-    operación/CHILD, operación/origen, global/usuario
-    y global/origen.
 
-    Devuelve None si se permite la operación.
-    Lanza Throttled o ContactRateLimitUnavailable si se deniega.
+    - operación / CHILD
+    - operación / origen
+    - global / CHILD
+    - global / origen
+
+    Mantiene el contrato público existente de Contacts.
     """
 
     if scope not in RATE_POLICIES:
@@ -159,83 +113,61 @@ def consume_contact_quota(*, scope, user_id, origin):
             "Scope de rate limiting desconocido."
         )
 
-    try:
-        normalized_user = str(UUID(str(user_id)))
-        normalized_origin = str(ipaddress.ip_address(origin))
-    except (TypeError, ValueError, AttributeError):
-        raise ContactRateLimitUnavailable() from None
+    user_policy, origin_policy = (
+        RATE_POLICIES[scope]
+    )
 
-    user_digest = _identity_digest("user", normalized_user)
-    origin_digest = _identity_digest("origin", normalized_origin)
-
-    prefix = RATE_LIMIT_KEY_PREFIX
-
-    keys = [
-        f"{prefix}:{scope}:user:{user_digest}",
-        f"{prefix}:{scope}:origin:{origin_digest}",
-        f"{prefix}:global:user:{user_digest}",
-        f"{prefix}:global:origin:{origin_digest}",
-    ]
-
-    user_policy, origin_policy = RATE_POLICIES[scope]
-
-    arguments = []
-    for policy in (
-        user_policy,
-        origin_policy,
-        GLOBAL_USER_POLICY,
-        GLOBAL_ORIGIN_POLICY,
-    ):
-        arguments.extend(_quota_arguments(policy))
-
-    try:
-        result = _redis_client(
+    return consume_rate_limit_quotas(
+        redis_url=(
             settings.CONTACTS_RATE_LIMIT_REDIS_URL
-        ).eval(
-            _RATE_LIMIT_LUA,
-            len(keys),
-            *keys,
-            *arguments,
-        )
-    except RedisError as exc:
-        raise ContactRateLimitUnavailable() from exc
-
-    if not isinstance(result, (list, tuple)) or len(result) != 2:
-        raise ContactRateLimitUnavailable()
-
-    try:
-        allowed = int(result[0])
-        retry_ms = int(result[1])
-    except (TypeError, ValueError):
-        raise ContactRateLimitUnavailable() from None
-
-    if allowed == 1:
-        return
-
-    if allowed != 0 or retry_ms < 0:
-        raise ContactRateLimitUnavailable()
-
-    raise Throttled(
-        wait=max(1, math.ceil(retry_ms / 1000)),
-        detail="Demasiadas solicitudes. Intentá nuevamente más tarde.",
+        ),
+        key_prefix=RATE_LIMIT_KEY_PREFIX,
+        identity_domain=_IDENTITY_DOMAIN,
+        user_id=user_id,
+        origin=origin,
+        quota_sets=(
+            (
+                scope,
+                user_policy,
+                origin_policy,
+            ),
+            (
+                "global",
+                GLOBAL_USER_POLICY,
+                GLOBAL_ORIGIN_POLICY,
+            ),
+        ),
+        unavailable_exception_factory=(
+            ContactRateLimitUnavailable
+        ),
+        configuration_name="Contacts",
+        client_factory=_redis_client,
     )
 
 
 class ContactsRateThrottle(BaseThrottle):
     """
-    Se aplica explícitamente a cada APIView.
+    Throttle DRF de Contacts.
 
-    El view debe declarar contact_rate_scope.
-    El origen se obtiene de REMOTE_ADDR, sin confiar en
-    X-Forwarded-For enviado por el cliente.
+    El origen utiliza exclusivamente REMOTE_ADDR.
+    X-Forwarded-For no es confiable en el deployment actual.
     """
 
-    def allow_request(self, request, view):
-        scope = getattr(view, "contact_rate_scope", None)
+    def allow_request(
+        self,
+        request,
+        view,
+    ):
+        scope = getattr(
+            view,
+            "contact_rate_scope",
+            None,
+        )
 
         if scope not in RATE_POLICIES:
             raise ImproperlyConfigured(
-                "El endpoint no declaró un scope de Contacts válido."
+                "El endpoint no declaró un scope "
+                "de Contacts válido."
             )
 
         user = request.user
@@ -250,7 +182,10 @@ class ContactsRateThrottle(BaseThrottle):
         consume_contact_quota(
             scope=scope,
             user_id=user.pk,
-            origin=request.META.get("REMOTE_ADDR", ""),
+            origin=request.META.get(
+                "REMOTE_ADDR",
+                "",
+            ),
         )
 
         return True

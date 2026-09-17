@@ -18,5 +18,9 @@ urlpatterns = [
     path(
     "api/v1/contacts/",
     include("modules.contacts.api.urls"),
-),
+),    path(
+        "api/v1/messaging/",
+        include("modules.messaging.api.urls"),
+    ),
+
 ]

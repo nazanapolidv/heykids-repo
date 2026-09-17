@@ -40,8 +40,10 @@ services:
   postgres:
     image: postgres:18-alpine
 
-    env_file:
-      - ../env/staging.env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
 
     volumes:
       - postgres_staging_data:/var/lib/postgresql
