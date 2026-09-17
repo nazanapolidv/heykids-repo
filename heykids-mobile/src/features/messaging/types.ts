@@ -1,29 +1,31 @@
-// MOCK / PROPUESTA — el módulo `messaging` todavía no existe en el backend
-// (M1 solo cubrió `accounts`). Basado en v1.docx, NO es un contrato
-// confirmado. El modelo usa Conversation + Participants en vez de
-// sender/receiver directo, para soportar grupos más adelante sin rediseñar.
-// MVP Core: solo DIRECT + TEXT; IMAGE/AUDIO y GROUP quedan preparados en el
-// tipo pero son stretch/post-MVP.
+// Contrato real de M4 (heykids-backend/modules/messaging), as-built —
+// ver docs/m4-messaging.md. Reemplaza el stub especulativo pre-M4: acá
+// no hay Participants/GROUP, es 1:1 entre CHILD autorizados por Contacts,
+// paginado por cursor (no DRF estándar) y sin body plaintext persistido
+// (el cifrado es transparente, el cliente solo ve texto plano).
 
-export type ConversationType = 'DIRECT' | 'GROUP';
-
-export interface Conversation {
+export interface ConversationSummary {
   id: string;
-  type: ConversationType;
+  counterpartAlias: string;
+  communicationEnabled: boolean;
   createdAt: string;
+  lastMessageAt: string | null;
 }
 
-export type MessageType = 'TEXT' | 'IMAGE' | 'AUDIO';
-
-export type MessageStatus = 'PENDING' | 'SENT' | 'BLOCKED' | 'DELETED';
-
-export interface Message {
+export interface MessageItem {
   id: string;
   conversationId: string;
-  senderId: string;
-  type: MessageType;
-  status: MessageStatus;
-  textContent?: string;
+  sequence: number;
+  body: string;
+  sentByMe: boolean;
+  // Solo se expone al remitente original — null para el destinatario.
+  clientMessageId: string | null;
   createdAt: string;
-  sentAt?: string;
+  cursor: string;
+}
+
+export interface CursorPage<T> {
+  results: T[];
+  nextCursor: string | null;
+  hasMore: boolean;
 }

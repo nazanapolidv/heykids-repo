@@ -6,6 +6,9 @@ import { MyQrModal } from '@/features/contacts/components/MyQrModal';
 import { ScanQrModal } from '@/features/contacts/components/ScanQrModal';
 import { usePaginatedList } from '@/features/contacts/hooks/usePaginatedList';
 import type { Contact, ContactRequestHistoryItem, ContactRequestStatus } from '@/features/contacts/types';
+import { messagingService } from '@/features/messaging/api/messagingService';
+import { ChatModal } from '@/features/messaging/components/ChatModal';
+import type { ConversationSummary } from '@/features/messaging/types';
 import { ApiError } from '@/shared/api/apiClient';
 import { ThemedText } from '@/shared/components/themed-text';
 import { BrandColors, FontFamily, Radius, RiskColors, Shadows, Spacing } from '@/shared/constants/theme';
@@ -35,6 +38,8 @@ export default function ContactsScreen() {
   const [requestSuccess, setRequestSuccess] = useState<string | null>(null);
   const [isMyQrVisible, setIsMyQrVisible] = useState(false);
   const [isScanVisible, setIsScanVisible] = useState(false);
+  const [activeConversation, setActiveConversation] = useState<ConversationSummary | null>(null);
+  const [resolvingContactId, setResolvingContactId] = useState<string | null>(null);
 
   const contactsList = usePaginatedList<Contact>((page) => contactsService.listContacts(page));
   const sentList = usePaginatedList<ContactRequestHistoryItem>((page) => contactsService.listSentRequests(page));
@@ -95,6 +100,19 @@ export default function ContactsScreen() {
   function handleQrRequestSent(targetAlias: string) {
     setRequestSuccess(`Solicitud enviada a @${targetAlias}.`);
     sentList.reload();
+  }
+
+  async function handleChat(contact: Contact) {
+    if (resolvingContactId) return;
+    setResolvingContactId(contact.id);
+    try {
+      const conversation = await messagingService.resolveConversation(contact.id);
+      setActiveConversation(conversation);
+    } catch (err) {
+      Alert.alert('No se pudo abrir el chat', err instanceof ApiError ? err.message : 'Probá de nuevo.');
+    } finally {
+      setResolvingContactId(null);
+    }
   }
 
   return (
@@ -168,9 +186,26 @@ export default function ContactsScreen() {
                       {contact.communicationEnabled ? 'Podés hablar' : 'Comunicación deshabilitada'}
                     </ThemedText>
                   </View>
-                  <Pressable onPress={() => handleBlock(contact)}>
-                    <ThemedText style={{ color: RiskColors.red }}>Bloquear</ThemedText>
-                  </Pressable>
+                  <View style={styles.rowActions}>
+                    {contact.communicationEnabled ? (
+                      <Pressable
+                        onPress={() => handleChat(contact)}
+                        disabled={resolvingContactId === contact.id}
+                        style={[styles.chatButton, { backgroundColor: BrandColors.brandOrange }]}
+                      >
+                        {resolvingContactId === contact.id ? (
+                          <ActivityIndicator color="#ffffff" size="small" />
+                        ) : (
+                          <ThemedText style={{ color: '#ffffff', fontFamily: FontFamily.extraBold, fontSize: 13 }}>
+                            Chatear
+                          </ThemedText>
+                        )}
+                      </Pressable>
+                    ) : null}
+                    <Pressable onPress={() => handleBlock(contact)}>
+                      <ThemedText style={{ color: RiskColors.red }}>Bloquear</ThemedText>
+                    </Pressable>
+                  </View>
                 </View>
               ))
             )}
@@ -225,6 +260,16 @@ export default function ContactsScreen() {
         visible={isScanVisible}
         onClose={() => setIsScanVisible(false)}
         onRequestSent={handleQrRequestSent}
+      />
+      <ChatModal
+        visible={activeConversation !== null}
+        conversationId={activeConversation?.id ?? null}
+        counterpartAlias={activeConversation?.counterpartAlias ?? ''}
+        communicationEnabled={activeConversation?.communicationEnabled ?? false}
+        onClose={() => {
+          setActiveConversation(null);
+          contactsList.reload();
+        }}
       />
     </ScrollView>
   );
@@ -302,6 +347,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: Spacing.sm,
     borderBottomWidth: 1,
+  },
+  rowActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  chatButton: {
+    borderRadius: Radius.full,
+    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.md,
   },
   loadMore: {
     alignItems: 'center',

@@ -1,24 +1,153 @@
-import { StyleSheet } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { ChatModal } from '@/features/messaging/components/ChatModal';
+import { messagingService } from '@/features/messaging/api/messagingService';
+import type { ConversationSummary } from '@/features/messaging/types';
+import { ApiError } from '@/shared/api/apiClient';
 import { ThemedText } from '@/shared/components/themed-text';
-import { ThemedView } from '@/shared/components/themed-view';
+import { BrandColors, FontFamily, Radius, RiskColors, Spacing } from '@/shared/constants/theme';
+import { useThemeColor } from '@/shared/hooks/use-theme-color';
 
-// Placeholder: lista de conversaciones (módulo `messaging`).
+// Lista de conversaciones real contra M4 (docs/m4-messaging.md). Para
+// empezar un chat nuevo hay que ir a Contactos y tocar "Chatear" en un
+// contacto activo — acá solo se listan las que ya existen.
+
+function formatLastMessageAt(iso: string | null): string {
+  if (!iso) return 'Sin mensajes todavía';
+  return new Date(iso).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
 
 export default function ChatsScreen() {
+  const background = useThemeColor({}, 'background');
+  const surface = useThemeColor({}, 'surface');
+  const text = useThemeColor({}, 'text');
+  const border = useThemeColor({}, 'border');
+  const textMuted = useThemeColor({}, 'textMuted');
+
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [activeConversation, setActiveConversation] = useState<ConversationSummary | null>(null);
+
+  const load = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const page = await messagingService.listConversations();
+      setConversations(page.results);
+      setNextCursor(page.nextCursor);
+      setHasMore(page.hasMore);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'No pudimos conectar. Probá de nuevo.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  // Las tabs quedan montadas en memoria — sin esto, volver a "Chats" desde
+  // otra tab nunca vería una conversación nueva creada mientras tanto.
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
+
+  async function loadMore() {
+    if (!hasMore || isLoadingMore || !nextCursor) return;
+    setIsLoadingMore(true);
+    try {
+      const page = await messagingService.listConversations(nextCursor);
+      setConversations((prev) => [...prev, ...page.results]);
+      setNextCursor(page.nextCursor);
+      setHasMore(page.hasMore);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }
+
   return (
-    <ThemedView style={styles.container}>
-      <ThemedText type="title">Chats</ThemedText>
-      <ThemedText>Lista de conversaciones — pendiente de implementar</ThemedText>
-    </ThemedView>
+    <>
+      <ScrollView style={{ backgroundColor: background }} contentContainerStyle={styles.container}>
+        <ThemedText type="title">Chats</ThemedText>
+
+        {isLoading ? (
+          <ActivityIndicator color={BrandColors.primary} style={{ marginTop: Spacing.xl }} />
+        ) : error ? (
+          <ThemedText style={styles.errorText}>{error}</ThemedText>
+        ) : conversations.length === 0 ? (
+          <ThemedText style={{ color: textMuted }}>
+            Todavía no tenés conversaciones. Andá a Contactos y empezá a chatear con alguien.
+          </ThemedText>
+        ) : (
+          <>
+            {conversations.map((conversation) => (
+              <Pressable
+                key={conversation.id}
+                onPress={() => setActiveConversation(conversation)}
+                style={[styles.row, { backgroundColor: surface, borderColor: border }]}
+              >
+                <View style={{ flex: 1 }}>
+                  <ThemedText style={[styles.alias, { color: text }]}>@{conversation.counterpartAlias}</ThemedText>
+                  <ThemedText style={{ color: textMuted, fontSize: 13 }}>
+                    {conversation.communicationEnabled
+                      ? formatLastMessageAt(conversation.lastMessageAt)
+                      : 'Ya no podés comunicarte con este contacto'}
+                  </ThemedText>
+                </View>
+              </Pressable>
+            ))}
+
+            {hasMore ? (
+              <Pressable onPress={loadMore} disabled={isLoadingMore} style={styles.loadMore}>
+                {isLoadingMore ? (
+                  <ActivityIndicator color={BrandColors.primary} />
+                ) : (
+                  <ThemedText style={{ color: textMuted }}>Cargar más</ThemedText>
+                )}
+              </Pressable>
+            ) : null}
+          </>
+        )}
+      </ScrollView>
+
+      <ChatModal
+        visible={activeConversation !== null}
+        conversationId={activeConversation?.id ?? null}
+        counterpartAlias={activeConversation?.counterpartAlias ?? ''}
+        communicationEnabled={activeConversation?.communicationEnabled ?? false}
+        onClose={() => {
+          setActiveConversation(null);
+          load();
+        }}
+      />
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+  },
+  row: {
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+  },
+  alias: {
+    fontFamily: FontFamily.extraBold,
+    fontSize: 16,
+  },
+  loadMore: {
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
+    paddingVertical: Spacing.sm,
+  },
+  errorText: {
+    color: RiskColors.red,
   },
 });
