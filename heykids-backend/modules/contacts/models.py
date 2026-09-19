@@ -878,3 +878,14 @@ class ContactBlock(models.Model):
             f"{self.blocker} bloqueó a {self.blocked} "
             f"({self.status})"
         )
+
+# Modelos de autorizacion adulto-menor de M4.5.
+# Django debe registrarlos al cargar modules.contacts.models.
+from .adult_models import (  # noqa: E402,F401
+    AdultContactRequest,
+    AdultContactApproval,
+    AdultContactRelationship,
+    AdultContactSuspension,
+    AdultCommunicationRestriction,
+    AdultContactOperation,
+)
