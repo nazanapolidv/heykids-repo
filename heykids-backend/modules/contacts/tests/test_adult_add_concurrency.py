@@ -82,6 +82,29 @@ class AdultAddConcurrencyTests(TransactionTestCase):
             created_by=self.guardian,
         )
 
+
+        # Ambos intentos concurrentes deben cumplir
+        # el requisito de doble tutela vigente.
+
+        self.secondary = User.objects.create_adult(
+            email="add.conc.secondary@example.com",
+            alias="add.conc.secondary",
+            password="TestPassword123!",
+        )
+
+        FamilyMembership.objects.create(
+            family=self.family,
+            user=self.secondary,
+        )
+
+        GuardianRelationship.objects.create(
+            family=self.family,
+            guardian=self.secondary,
+            child=self.child,
+            role=GuardianRole.SECONDARY,
+            created_by=self.guardian,
+        )
+
         self.operation_id = uuid.uuid4()
 
     def _worker(self, operation_id, barrier):

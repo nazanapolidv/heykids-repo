@@ -59,6 +59,22 @@ class AdultContactRequest(models.Model):
         editable=False,
     )
 
+    # Contexto familiar de origen del procedimiento.
+    #
+    # Durante la migracion inicial se permite NULL
+    # exclusivamente por compatibilidad historica.
+    #
+    # Los nuevos servicios administrativos deberan
+    # persistir siempre una familia de origen valida.
+
+    family = models.ForeignKey(
+        "families.Family",
+        on_delete=models.PROTECT,
+        related_name="adult_contact_requests",
+        null=True,
+        blank=True,
+    )
+
     child = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,

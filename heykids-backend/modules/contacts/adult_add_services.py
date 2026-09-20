@@ -19,6 +19,7 @@ from modules.families.models import (
     FamilyMembership,
     FamilyStatus,
     GuardianRelationship,
+    GuardianRole,
     MembershipStatus,
     RelationshipStatus,
 )
@@ -157,6 +158,64 @@ def _current_family_scope(
     ).exists()
 
 
+def _has_double_guardianship(
+    *,
+    child_id,
+    family_id,
+):
+    """
+    Comprueba que el menor posea doble tutela vigente.
+
+    Requiere un PRIMARY y al menos un SECONDARY
+    distintos dentro de la misma familia.
+
+    Ambas cuentas adultas y sus membresias familiares
+    deben encontrarse activas.
+
+    Debe invocarse dentro de la compuerta compartida
+    para las operaciones administrativas nuevas.
+    """
+
+    current_guardians = (
+        GuardianRelationship.objects.filter(
+            family_id=family_id,
+            child_id=child_id,
+            status=RelationshipStatus.ACTIVE,
+            family__status=FamilyStatus.ACTIVE,
+            guardian__user_type=UserType.ADULT,
+            guardian__is_active=True,
+            guardian__family_memberships__family_id=family_id,
+            guardian__family_memberships__status=MembershipStatus.ACTIVE,
+            role__in=[
+                GuardianRole.PRIMARY,
+                GuardianRole.SECONDARY,
+            ],
+        )
+        .values_list(
+            "guardian_id",
+            "role",
+        )
+        .distinct()
+    )
+
+    primary_ids = set()
+    secondary_ids = set()
+
+    for guardian_id, role in current_guardians:
+
+        if role == GuardianRole.PRIMARY:
+            primary_ids.add(guardian_id)
+
+        elif role == GuardianRole.SECONDARY:
+            secondary_ids.add(guardian_id)
+
+    return any(
+        primary_id != secondary_id
+        for primary_id in primary_ids
+        for secondary_id in secondary_ids
+    )
+
+
 def create_adult_contact_request(
     *,
     operation_id,
@@ -195,6 +254,7 @@ def create_adult_contact_request(
 
         return AdultContactRequest.objects.filter(
             pk=existing_operation.result_reference,
+            family_id=family_id,
             child_id=child_id,
             adult_id=adult_id,
             requested_by_id=actor_id,
@@ -223,6 +283,22 @@ def create_adult_contact_request(
             raise AdultAddContextError(
                 "El solicitante no posee tutela vigente "
                 "sobre el menor en la familia indicada."
+            )
+
+        # Una nueva incorporacion requiere doble tutela
+        # vigente en el contexto familiar de origen.
+        #
+        # La gracia extraordinaria con un unico tutor
+        # no habilita nuevas solicitudes ADD.
+
+        if not _has_double_guardianship(
+            child_id=child_id,
+            family_id=family_id,
+        ):
+            raise AdultAddContextError(
+                "La incorporacion requiere un PRIMARY "
+                "y un SECONDARY vigentes y distintos "
+                "dentro de la misma familia."
             )
 
         # El destinatario debe ser un adulto activo.
@@ -282,6 +358,7 @@ def create_adult_contact_request(
         # Todavia no existe una autorizacion efectiva.
 
         request = AdultContactRequest.objects.create(
+            family_id=family_id,
             child_id=child_id,
             adult_id=adult_id,
             requested_by_id=actor_id,

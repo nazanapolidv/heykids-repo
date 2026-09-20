@@ -88,6 +88,33 @@ class AdultAddServiceTests(TransactionTestCase):
             )
         )
 
+
+        # Segundo tutor vigente del mismo menor.
+        # Debe ser una cuenta distinta del PRIMARY.
+
+        self.secondary = User.objects.create_adult(
+            email="add.secondary@example.com",
+            alias="add.secondary",
+            password="TestPassword123!",
+        )
+
+        self.secondary_membership = (
+            FamilyMembership.objects.create(
+                family=self.family,
+                user=self.secondary,
+            )
+        )
+
+        self.secondary_guardianship = (
+            GuardianRelationship.objects.create(
+                family=self.family,
+                guardian=self.secondary,
+                child=self.child,
+                role=GuardianRole.SECONDARY,
+                created_by=self.guardian,
+            )
+        )
+
         self.operation_id = uuid.uuid4()
 
     def execute_add(
@@ -389,6 +416,7 @@ class AdultAddServiceTests(TransactionTestCase):
         now = timezone.now()
 
         source = AdultContactRequest.objects.create(
+            family=self.family,
             child=self.child,
             adult=self.adult,
             requested_by=self.guardian,
@@ -523,4 +551,280 @@ class AdultAddServiceTests(TransactionTestCase):
         self.assertEqual(
             AuditEvent.objects.count(),
             1,
+        )
+
+    def test_add_013_request_persists_origin_family(self):
+        """
+        ADD-013:
+        La solicitud conserva su familia de origen.
+        """
+
+        request_id, replayed = self.execute_add()
+
+        self.assertFalse(replayed)
+
+        request = AdultContactRequest.objects.get(
+            pk=request_id,
+        )
+
+        self.assertEqual(
+            request.family_id,
+            self.family.pk,
+        )
+
+        self.assertEqual(
+            AdultContactRelationship.objects.count(),
+            0,
+        )
+
+    def test_add_014_missing_secondary_rejects_creation(self):
+        """
+        ADD-014:
+        No se permite iniciar ADD cuando el menor
+        solamente cuenta con un PRIMARY vigente.
+        """
+
+        self.secondary_guardianship.delete()
+
+        with self.assertRaises(
+            AdultAddContextError
+        ):
+            self.execute_add()
+
+        self.assertEqual(
+            AdultContactRequest.objects.count(),
+            0,
+        )
+
+        self.assertEqual(
+            AdultContactOperation.objects.count(),
+            0,
+        )
+
+        self.assertEqual(
+            AuditEvent.objects.count(),
+            0,
+        )
+
+    def test_add_015_inactive_secondary_rejects_creation(self):
+        """
+        ADD-015:
+        Un SECONDARY con cuenta inactiva no cuenta
+        para satisfacer la doble tutela.
+        """
+
+        self.secondary.is_active = False
+
+        self.secondary.save(
+            update_fields=["is_active"],
+        )
+
+        with self.assertRaises(
+            AdultAddContextError
+        ):
+            self.execute_add()
+
+        self.assertEqual(
+            AdultContactRequest.objects.count(),
+            0,
+        )
+
+        self.assertEqual(
+            AdultContactOperation.objects.count(),
+            0,
+        )
+
+        self.assertEqual(
+            AuditEvent.objects.count(),
+            0,
+        )
+
+    def test_add_016_removed_secondary_membership_rejects_creation(self):
+        """
+        ADD-016:
+        El SECONDARY debe conservar su membresia
+        activa dentro de la familia de origen.
+        """
+
+        FamilyMembership.objects.filter(
+            pk=self.secondary_membership.pk,
+        ).update(
+            status=MembershipStatus.REMOVED,
+        )
+
+        with self.assertRaises(
+            AdultAddContextError
+        ):
+            self.execute_add()
+
+        self.assertEqual(
+            AdultContactRequest.objects.count(),
+            0,
+        )
+
+        self.assertEqual(
+            AdultContactOperation.objects.count(),
+            0,
+        )
+
+        self.assertEqual(
+            AuditEvent.objects.count(),
+            0,
+        )
+
+    def test_add_017_revoked_secondary_rejects_creation(self):
+        """
+        ADD-017:
+        Una relacion de tutela revocada no cuenta
+        para satisfacer la doble tutela vigente.
+        """
+
+        GuardianRelationship.objects.filter(
+            pk=self.secondary_guardianship.pk,
+        ).update(
+            status=RelationshipStatus.REVOKED,
+            revoked_by=self.guardian,
+            revoked_at=timezone.now(),
+        )
+
+        with self.assertRaises(
+            AdultAddContextError
+        ):
+            self.execute_add()
+
+        self.assertEqual(
+            AdultContactRequest.objects.count(),
+            0,
+        )
+
+        self.assertEqual(
+            AdultContactOperation.objects.count(),
+            0,
+        )
+
+        self.assertEqual(
+            AuditEvent.objects.count(),
+            0,
+        )
+
+    def test_add_018_historical_replay_after_secondary_loss(self):
+        """
+        ADD-018:
+        La perdida posterior del SECONDARY no impide
+        que el PRIMARY vigente recupere el identificador
+        de una solicitud que ya habia iniciado.
+
+        El reintento no crea otra solicitud ni concede
+        una nueva autorizacion de comunicacion.
+        """
+
+        first_id, first_replayed = self.execute_add()
+
+        self.assertFalse(first_replayed)
+
+        GuardianRelationship.objects.filter(
+            pk=self.secondary_guardianship.pk,
+        ).update(
+            status=RelationshipStatus.REVOKED,
+            revoked_by=self.guardian,
+            revoked_at=timezone.now(),
+        )
+
+        second_id, second_replayed = self.execute_add()
+
+        self.assertEqual(
+            first_id,
+            second_id,
+        )
+
+        self.assertTrue(second_replayed)
+
+        self.assertEqual(
+            AdultContactRequest.objects.count(),
+            1,
+        )
+
+        self.assertEqual(
+            AdultContactOperation.objects.count(),
+            1,
+        )
+
+        self.assertEqual(
+            AuditEvent.objects.count(),
+            1,
+        )
+
+        self.assertEqual(
+            AdultContactRelationship.objects.count(),
+            0,
+        )
+
+    def test_add_019_current_secondary_can_initiate(self):
+        """
+        ADD-019:
+        Un SECONDARY vigente tambien puede iniciar
+        una solicitud ADD cuando existe un PRIMARY
+        valido dentro del mismo contexto familiar.
+        """
+
+        request_id, replayed = self.execute_add(
+            actor_id=self.secondary.pk,
+        )
+
+        self.assertFalse(replayed)
+
+        request = AdultContactRequest.objects.get(
+            pk=request_id,
+        )
+
+        self.assertEqual(
+            request.requested_by_id,
+            self.secondary.pk,
+        )
+
+        self.assertEqual(
+            request.family_id,
+            self.family.pk,
+        )
+
+        self.assertEqual(
+            AdultContactRelationship.objects.count(),
+            0,
+        )
+
+    def test_add_020_missing_primary_rejects_secondary_request(self):
+        """
+        ADD-020:
+        Un SECONDARY vigente no puede iniciar ADD
+        cuando no existe un PRIMARY vigente.
+        """
+
+        GuardianRelationship.objects.filter(
+            pk=self.guardianship.pk,
+        ).update(
+            status=RelationshipStatus.REVOKED,
+            revoked_by=self.secondary,
+            revoked_at=timezone.now(),
+        )
+
+        with self.assertRaises(
+            AdultAddContextError
+        ):
+            self.execute_add(
+                actor_id=self.secondary.pk,
+            )
+
+        self.assertEqual(
+            AdultContactRequest.objects.count(),
+            0,
+        )
+
+        self.assertEqual(
+            AdultContactOperation.objects.count(),
+            0,
+        )
+
+        self.assertEqual(
+            AuditEvent.objects.count(),
+            0,
         )
