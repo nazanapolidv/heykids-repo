@@ -1,5 +1,12 @@
 from django.urls import path
 
+from .adult_ws_views import AdultWSTicketView
+
+from .adult_views import (
+    AdultConversationResolveView,
+    AdultConversationMessagesView,
+)
+
 from .views import (
     ConversationDetailView,
     ConversationListView,
@@ -13,6 +20,21 @@ app_name = "messaging"
 
 
 urlpatterns = [
+    path(
+        "adult-ws-ticket/",
+        AdultWSTicketView.as_view(),
+        name="adult-ws-ticket",
+    ),
+    path(
+        "adult-conversations/resolve/",
+        AdultConversationResolveView.as_view(),
+        name="adult-conversation-resolve",
+    ),
+    path(
+        "adult-conversations/<uuid:conversation_id>/messages/",
+        AdultConversationMessagesView.as_view(),
+        name="adult-conversation-messages",
+    ),
     path(
         "ws-ticket/",
         WSTicketView.as_view(),

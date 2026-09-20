@@ -242,7 +242,7 @@ def consume_ws_ticket(
     Consume atómicamente un ticket mediante Redis GETDEL.
 
     Retorna None para ticket inválido, vencido, usado o para
-    un User que ya no sea CHILD ACTIVE.
+    un User que ya no sea CHILD/ADULT activo.
 
     Redis/internal failure es distinguible y falla cerrado.
     """
@@ -325,7 +325,7 @@ def consume_ws_ticket(
         .filter(
             pk=normalized_user_id,
             is_active=True,
-            user_type=UserType.CHILD,
+            user_type__in=(UserType.CHILD, UserType.ADULT),
         )
         .first()
     )

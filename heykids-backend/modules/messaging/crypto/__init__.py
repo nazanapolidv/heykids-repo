@@ -16,8 +16,12 @@ from modules.messaging.crypto.keys import (
 from modules.messaging.crypto.messages import (
     EncryptedMessage,
     build_message_aad,
+    build_message_aad_v2,
+    build_message_aad_v3,
     decrypt_message,
+    decrypt_message_for_authorization,
     encrypt_message,
+    encrypt_message_for_authorization,
 )
 from modules.messaging.crypto.providers import (
     EnvKeyProvider,
@@ -36,8 +40,12 @@ __all__ = [
     "WrappedDEK",
     "build_key_wrap_aad",
     "build_message_aad",
+    "build_message_aad_v2",
+    "build_message_aad_v3",
     "decrypt_message",
+    "decrypt_message_for_authorization",
     "encrypt_message",
+    "encrypt_message_for_authorization",
     "generate_dek",
     "rewrap_dek",
     "unwrap_dek",

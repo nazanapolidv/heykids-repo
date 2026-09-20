@@ -36,8 +36,8 @@ from modules.messaging.exceptions import (
     ConversationScopeError,
     MessagingDomainError,
 )
-from modules.messaging.read_services import (
-    get_realtime_message_for_child,
+from modules.messaging.adult_realtime_services import (
+    get_realtime_message_for_participant,
 )
 from modules.messaging.realtime import (
     INTERNAL_MESSAGE_CREATED,
@@ -253,8 +253,8 @@ def _get_realtime_message(
     conversation_id,
     message_id,
 ):
-    return get_realtime_message_for_child(
-        child=child,
+    return get_realtime_message_for_participant(
+        actor=child,
         conversation_id=conversation_id,
         message_id=message_id,
     )
