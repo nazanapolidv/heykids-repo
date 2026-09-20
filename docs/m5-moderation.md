@@ -165,3 +165,77 @@ Los dos tutores con permisos activos sobre un menor podrán **supervisar tambié
 Al corte de este documento, las decisiones de M5 son **funcionales**. No se registran aquí nuevos commits, migraciones, tests ni despliegues de M5 porque todavía no existen. El tag `m4-messaging-v1.0` acredita únicamente M4.
 
 **Próximo trabajo acordable:** auditar los contratos existentes de Families/Messaging para las extensiones, congelar el roadmap de implementación, definir el contrato técnico de Moderation y la política operativa de alertas antes de cualquier validación con menores reales.
+
+
+---
+
+# Adenda — Actualización de dependencias e integración con M4.5
+
+**Fecha de corte:** 20/09/2026.
+
+**Checkpoint de Messaging:** `c5c1c66`.
+
+Esta sección actualiza el estado de las dependencias respecto de la baseline original de M5.
+
+La mensajería familiar y las reglas de doble tutela ya fueron incorporadas al backend durante M4.5.
+
+Las referencias anteriores que describen el chat familiar, la autorización adulto-menor o la supervisión HTTP como funcionalidades todavía inexistentes deben interpretarse como antecedentes históricos de diseño.
+
+## A. Servicios actuales de Messaging
+
+El backend dispone de dos servicios de envío:
+
+- `modules.messaging.services.send_message()`: comunicación CHILD_CHILD.
+- `modules.messaging.adult_message_services.send_child_adult_message()`: comunicación CHILD_ADULT.
+
+Ambos implementan normalización, idempotencia, autorización transaccional, persistencia cifrada y publicación de eventos realtime después del commit.
+
+La autorización efectiva de M4.5 se resuelve mediante `current_communication_authorization()`.
+
+Las conversaciones adulto-menor admiten autorización histórica AAD v2 y AAD v3. Los mensajes históricos CHILD_CHILD conservan AAD v1.
+
+## B. Contrato de integración pendiente de M5
+
+Moderation deberá evaluar preventivamente el contenido de los mensajes nuevos antes de su persistencia como mensajes entregables.
+
+La evaluación no reemplazará los servicios de autorización, cifrado, persistencia ni distribución de Messaging.
+
+El punto definitivo de integración deberá respetar:
+
+1. La normalización y validación de la solicitud.
+2. La identidad del emisor y el alcance de la conversación.
+3. La resolución de reintentos idempotentes.
+4. La revalidación de la autorización actual.
+5. La evaluación preventiva de mensajes nuevos.
+6. La decisión de admisión o bloqueo.
+7. La persistencia cifrada de los mensajes admitidos.
+8. La publicación realtime posterior al commit.
+
+Este orden es una referencia conceptual. La ubicación transaccional definitiva de Moderation, su persistencia y el tratamiento de fallos deberán resolverse durante el diseño técnico de M5.
+
+El hook operacional `before_create` existente no constituye por sí mismo una decisión definitiva de autorización ni de moderación.
+
+## C. Contratos que M5 debe definir antes de implementar
+
+- Representación persistente de decisiones y mensajes bloqueados.
+- Idempotencia de intentos bloqueados.
+- Política de moderación diferenciada por modalidad de conversación y emisor.
+- Combinación de decisiones de entrega y señales de protección.
+- Comportamiento ante errores, timeouts y fallos de persistencia.
+- Protección de plaintext y minimización de información sensible.
+- Contrato estructurado de señales para los módulos posteriores.
+- Política de acceso y protección de pedidos de ayuda.
+- Respuesta HTTP para mensajes bloqueados y reintentos.
+- Pruebas de concurrencia y compatibilidad con Messaging.
+
+Estas decisiones no se consideran implementadas mediante la presente actualización documental.
+
+## D. Alcance de seguridad
+
+Una señal prioritaria de M5 no equivale a una alerta generada, enviada, entregada ni leída.
+
+La entrega efectiva de alertas corresponde a M7.
+
+La supervisión HTTP existente no garantiza confidencialidad frente a un tutor que pueda estar involucrado en una situación comunicada por un menor.
+
+Antes de utilizar el sistema con menores reales será necesario validar el circuito efectivo de protección, los permisos de acceso, las alertas y el manejo de situaciones sensibles.
