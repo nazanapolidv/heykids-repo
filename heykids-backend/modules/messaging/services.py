@@ -11,9 +11,6 @@ from modules.contacts.models import (
     ContactPair,
     ContactRelationship,
 )
-from modules.contacts.services import (
-    get_current_communication_relationship,
-)
 from modules.messaging.crypto import (
     EnvKeyProvider,
     decrypt_message,
@@ -43,7 +40,9 @@ from modules.messaging.validation import (
     normalize_client_message_id,
     normalize_message_body,
 )
-
+from modules.messaging.authorization import (
+    current_communication_authorization,
+)
 
 @dataclass(frozen=True)
 class ResolveConversationResult:
@@ -395,18 +394,29 @@ def resolve_conversation(
                 sender_id=current_child.pk,
             )
 
-            current_relationship = (
-                get_current_communication_relationship(
-                    child_a=current_child,
-                    child_b=counterpart,
-                )
+            authorization = current_communication_authorization(
+                child_id=current_child.pk,
+                counterpart_id=counterpart.pk,
             )
 
             if (
-                current_relationship is None
-                or current_relationship.pair_id
-                != pair.pk
+                authorization is None
+                or authorization.conversation_type != "CHILD_CHILD"
+                or authorization.authorization_type
+                != "CONTACT_RELATIONSHIP"
             ):
+                raise CommunicationUnavailableError(
+                    "La comunicación no está disponible."
+                )
+
+            current_relationship = (
+                ContactRelationship.objects.filter(
+                    pk=authorization.relationship_id,
+                    pair=pair,
+                ).first()
+            )
+
+            if current_relationship is None:
                 raise CommunicationUnavailableError(
                     "La comunicación no está disponible."
                 )
@@ -541,15 +551,27 @@ def send_message(
             sender_id=sender.pk,
         )
 
-        relationship = get_current_communication_relationship(
-            child_a=sender,
-            child_b=counterpart,
+        authorization = current_communication_authorization(
+            child_id=sender.pk,
+            counterpart_id=counterpart.pk,
         )
 
         if (
-            relationship is None
-            or relationship.pair_id != pair.pk
+            authorization is None
+            or authorization.conversation_type != "CHILD_CHILD"
+            or authorization.authorization_type
+            != "CONTACT_RELATIONSHIP"
         ):
+            raise CommunicationUnavailableError(
+                "La comunicación no está disponible."
+            )
+
+        relationship = ContactRelationship.objects.filter(
+            pk=authorization.relationship_id,
+            pair=pair,
+        ).first()
+
+        if relationship is None:
             raise CommunicationUnavailableError(
                 "La comunicación no está disponible."
             )

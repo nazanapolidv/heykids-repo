@@ -18,8 +18,11 @@ from modules.contacts.models import (
 from modules.contacts.services import (
     create_contact_request_by_alias,
     decide_contact_request,
-    get_current_communication_relationship,
     revoke_contact_relationship,
+)
+
+from modules.messaging.authorization import (
+    current_communication_authorization,
 )
 from modules.families.models import (
     Family,
@@ -104,22 +107,58 @@ class MessagingConcurrencyTests(TransactionTestCase):
             created_by=self.primary_b,
         )
 
-        for family, guardian, child in (
+
+        # M4.5 — Configuración familiar para pruebas de concurrencia.
+        # Los PRIMARY, menores y familias ya fueron creados.
+
+        self.secondary_a = User.objects.create_adult(
+            email=(
+                f"m4-conc-secondary-a-"
+                f"{uuid.uuid4().hex[:8]}@example.com"
+            ),
+            alias=(
+                f"m4.conc.secondary.a."
+                f"{uuid.uuid4().hex[:8]}"
+            ),
+            password="SecurePassword123!",
+        )
+
+        self.secondary_b = User.objects.create_adult(
+            email=(
+                f"m4-conc-secondary-b-"
+                f"{uuid.uuid4().hex[:8]}@example.com"
+            ),
+            alias=(
+                f"m4.conc.secondary.b."
+                f"{uuid.uuid4().hex[:8]}"
+            ),
+            password="SecurePassword123!",
+        )
+
+        for family, primary, secondary, child in (
             (
                 self.family_a,
                 self.primary_a,
+                self.secondary_a,
                 self.child_a,
             ),
             (
                 self.family_b,
                 self.primary_b,
+                self.secondary_b,
                 self.child_b,
             ),
         ):
             FamilyMembership.objects.create(
                 family=family,
-                user=guardian,
+                user=primary,
             )
+
+            FamilyMembership.objects.create(
+                family=family,
+                user=secondary,
+            )
+
             FamilyMembership.objects.create(
                 family=family,
                 user=child,
@@ -127,11 +166,20 @@ class MessagingConcurrencyTests(TransactionTestCase):
 
             GuardianRelationship.objects.create(
                 family=family,
-                guardian=guardian,
+                guardian=primary,
                 child=child,
                 role=GuardianRole.PRIMARY,
-                created_by=guardian,
+                created_by=primary,
             )
+
+            GuardianRelationship.objects.create(
+                family=family,
+                guardian=secondary,
+                child=child,
+                role=GuardianRole.SECONDARY,
+                created_by=primary,
+            )
+
 
         request = create_contact_request_by_alias(
             requester=self.child_a,
@@ -667,14 +715,19 @@ class MessagingConcurrencyTests(TransactionTestCase):
         revoke_started = threading.Event()
         revoke_completed = threading.Event()
 
-        real_get_relationship = (
-            get_current_communication_relationship
-        )
+        # M4.5 — Interceptar la autorización efectiva utilizada
+        # actualmente por send_message().
+        #
+        # El resolver se ejecuta dentro de authorization_transaction(),
+        # después de adquirir el advisory lock compartido.
 
-        def controlled_get_relationship(
+        real_authorization = current_communication_authorization
+
+        def controlled_authorization(
             *,
-            child_a,
-            child_b,
+            child_id,
+            counterpart_id,
+            now=None,
         ):
             if (
                 threading.current_thread().name
@@ -687,9 +740,10 @@ class MessagingConcurrencyTests(TransactionTestCase):
                         "Timeout esperando liberar send."
                     )
 
-            return real_get_relationship(
-                child_a=child_a,
-                child_b=child_b,
+            return real_authorization(
+                child_id=child_id,
+                counterpart_id=counterpart_id,
+                now=now,
             )
 
         def sender_worker():
@@ -744,11 +798,8 @@ class MessagingConcurrencyTests(TransactionTestCase):
                 close_old_connections()
 
         with patch(
-            (
-                "modules.messaging.services."
-                "get_current_communication_relationship"
-            ),
-            new=controlled_get_relationship,
+            "modules.messaging.services.current_communication_authorization",
+            new=controlled_authorization,
         ):
             sender_thread = threading.Thread(
                 target=sender_worker,

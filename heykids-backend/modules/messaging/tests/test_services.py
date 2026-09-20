@@ -1,5 +1,6 @@
 import uuid
 from unittest.mock import patch
+from datetime import timedelta
 
 from django.test import TestCase
 from django.utils import timezone
@@ -21,6 +22,10 @@ from modules.families.models import (
     FamilyMembership,
     GuardianRelationship,
     GuardianRole,
+    GuardianGraceStatus,
+    GuardianReplacementGrace,
+    MembershipStatus,
+    RelationshipStatus,
 )
 from modules.messaging.crypto import (
     EnvKeyProvider,
@@ -42,7 +47,11 @@ from modules.messaging.services import (
     resolve_conversation,
     send_message,
 )
-
+from modules.messaging.read_services import (
+    get_conversation_for_child,
+    get_message_page_for_child,
+    get_realtime_message_for_child,
+)
 
 class MessagingServiceTests(TestCase):
     @classmethod
@@ -74,22 +83,48 @@ class MessagingServiceTests(TestCase):
             created_by=cls.primary_b,
         )
 
-        for family, guardian, child in (
+        # M4.5 — Tutores secundarios de los menores participantes.
+
+        cls.secondary_a = User.objects.create_adult(
+            email="m4-service-secondary-a@example.com",
+            alias="m4.service.secondary.a",
+            password="SecurePassword123!",
+        )
+
+        cls.secondary_b = User.objects.create_adult(
+            email="m4-service-secondary-b@example.com",
+            alias="m4.service.secondary.b",
+            password="SecurePassword123!",
+        )
+
+        # Cada menor mantiene su PRIMARY original y recibe
+        # un SECONDARY diferente, ambos miembros activos
+        # de la misma familia.
+
+        for family, primary, secondary, child in (
             (
                 cls.family_a,
                 cls.primary_a,
+                cls.secondary_a,
                 cls.child_a,
             ),
             (
                 cls.family_b,
                 cls.primary_b,
+                cls.secondary_b,
                 cls.child_b,
             ),
         ):
             FamilyMembership.objects.create(
                 family=family,
-                user=guardian,
+                user=primary,
             )
+
+            FamilyMembership.objects.create(
+                family=family,
+                user=secondary,
+            )
+
             FamilyMembership.objects.create(
                 family=family,
                 user=child,
@@ -97,11 +132,20 @@ class MessagingServiceTests(TestCase):
 
             GuardianRelationship.objects.create(
                 family=family,
-                guardian=guardian,
+                guardian=primary,
                 child=child,
                 role=GuardianRole.PRIMARY,
-                created_by=guardian,
+                created_by=primary,
             )
+
+            GuardianRelationship.objects.create(
+                family=family,
+                guardian=secondary,
+                child=child,
+                role=GuardianRole.SECONDARY,
+                created_by=primary,
+            )
+
 
         contact_request = create_contact_request_by_alias(
             requester=cls.child_a,
@@ -201,6 +245,14 @@ class MessagingServiceTests(TestCase):
         FamilyMembership.objects.create(
             family=self.family_a,
             user=child_c,
+        )
+
+        GuardianRelationship.objects.create(
+            family=self.family_a,
+            guardian=self.secondary_a,
+            child=child_c,
+            role=GuardianRole.SECONDARY,
+            created_by=self.primary_a,
         )
 
         GuardianRelationship.objects.create(
@@ -904,4 +956,300 @@ class MessagingServiceTests(TestCase):
         self.assertEqual(
             conversation.next_message_sequence,
             2,
+        )
+
+
+    def test_m45_cc_001_single_guardian_blocks_new_conversation(self):
+        """Un contacto aprobado no reemplaza la elegibilidad familiar."""
+
+        # El menor B pierde su tutor secundario.
+        # Su PRIMARY y la relación de Contacts permanecen vigentes.
+        FamilyMembership.objects.filter(
+            family=self.family_b,
+            user=self.secondary_b,
+        ).update(
+            status=MembershipStatus.REMOVED,
+        )
+
+        with self.assertRaises(CommunicationUnavailableError):
+            self._resolve()
+
+        # La autorización fallida no crea una conversación histórica.
+        self.assertEqual(
+            Conversation.objects.count(),
+            0,
+        )
+
+        self.assertTrue(
+            ContactRelationship.objects.filter(
+                pk=self.relationship.pk,
+            ).exists()
+        )
+
+
+    def test_m45_cc_002_loss_of_eligibility_blocks_send_and_realtime(self):
+        """La pérdida de elegibilidad bloquea nuevos envíos y entregas."""
+
+        conversation = self._resolve()
+
+        identifier = uuid.uuid4()
+
+        first = self._send(
+            conversation=conversation,
+            body="Mensaje anterior a la pérdida de tutela",
+            client_message_id=identifier,
+        )
+
+        self.assertTrue(first.created)
+
+        # El menor B pierde su elegibilidad familiar.
+        # No se modifica la autorización histórica del mensaje.
+        FamilyMembership.objects.filter(
+            family=self.family_b,
+            user=self.secondary_b,
+        ).update(
+            status=MembershipStatus.REMOVED,
+        )
+
+        # Un mensaje nuevo debe ser rechazado.
+        with self.assertRaises(CommunicationUnavailableError):
+            self._send(
+                conversation=conversation,
+                body="Mensaje nuevo no permitido",
+            )
+
+        self.assertEqual(
+            Message.objects.filter(
+                conversation=conversation,
+            ).count(),
+            1,
+        )
+
+        # El inbox debe informar que la comunicación ya no
+        # se encuentra habilitada.
+        conversation_view = get_conversation_for_child(
+            child=self.child_a,
+            conversation_id=conversation.pk,
+        )
+
+        self.assertFalse(
+            conversation_view.communication_enabled,
+        )
+
+        # El mensaje previamente persistido no puede entregarse
+        # ahora como evento realtime a ninguno de los participantes.
+        for participant in (
+            self.child_a,
+            self.child_b,
+        ):
+            item = get_realtime_message_for_child(
+                child=participant,
+                conversation_id=conversation.pk,
+                message_id=first.message.pk,
+                key_provider=self.provider,
+            )
+
+            self.assertIsNone(item)
+
+        # La pérdida de elegibilidad no elimina el historial.
+        history = get_message_page_for_child(
+            child=self.child_a,
+            conversation_id=conversation.pk,
+            key_provider=self.provider,
+        )
+
+        self.assertEqual(
+            [
+                item.message.body
+                for item in history.results
+            ],
+            ["Mensaje anterior a la pérdida de tutela"],
+        )
+
+        # Un replay idéntico conserva la semántica histórica:
+        # devuelve el Message existente sin crear otro.
+        replay = self._send(
+            conversation=conversation,
+            body="Mensaje anterior a la pérdida de tutela",
+            client_message_id=identifier,
+        )
+
+        self.assertFalse(replay.created)
+
+        self.assertEqual(
+            replay.message.pk,
+            first.message.pk,
+        )
+
+        self.assertEqual(
+            Message.objects.filter(
+                conversation=conversation,
+            ).count(),
+            1,
+        )
+
+
+    def test_m45_cc_003_active_grace_allows_communication(self):
+        """La gracia extraordinaria vigente mantiene la elegibilidad."""
+
+        conversation = self._resolve()
+
+        now = timezone.now()
+
+        # Revocación del SECONDARY del menor B.
+        secondary_relationship = GuardianRelationship.objects.get(
+            family=self.family_b,
+            child=self.child_b,
+            guardian=self.secondary_b,
+            role=GuardianRole.SECONDARY,
+        )
+
+        GuardianRelationship.objects.filter(
+            pk=secondary_relationship.pk,
+        ).update(
+            status=RelationshipStatus.REVOKED,
+            revoked_by=self.primary_b,
+            revoked_at=now,
+        )
+
+        # Una concesión histórica vigente, de siete días,
+        # permite mantener temporalmente la comunicación.
+        started_at = now - timedelta(days=1)
+
+        GuardianReplacementGrace.objects.create(
+            family=self.family_b,
+            child=self.child_b,
+            revoked_relationship=secondary_relationship,
+            started_at=started_at,
+            expires_at=started_at + timedelta(days=7),
+            status=GuardianGraceStatus.ACTIVE,
+        )
+
+        # La conversación histórica puede seguir utilizándose
+        # mientras la gracia se encuentra vigente.
+        result = self._send(
+            conversation=conversation,
+            body="Mensaje durante la gracia",
+        )
+
+        self.assertTrue(result.created)
+
+        self.assertEqual(
+            result.message.sequence,
+            1,
+        )
+
+        # El estado informativo debe coincidir con la autorización.
+        conversation_view = get_conversation_for_child(
+            child=self.child_a,
+            conversation_id=conversation.pk,
+        )
+
+        self.assertTrue(
+            conversation_view.communication_enabled,
+        )
+
+        # La entrega realtime también debe continuar permitida.
+        item = get_realtime_message_for_child(
+            child=self.child_b,
+            conversation_id=conversation.pk,
+            message_id=result.message.pk,
+            key_provider=self.provider,
+        )
+
+        self.assertIsNotNone(item)
+
+        self.assertEqual(
+            item.message.body,
+            "Mensaje durante la gracia",
+        )
+
+
+    def test_m45_cc_004_expired_grace_blocks_new_communication(self):
+        """La gracia vencida suspende nuevos envíos y entregas realtime."""
+
+        conversation = self._resolve()
+
+        first = self._send(
+            conversation=conversation,
+            body="Mensaje anterior al vencimiento",
+        )
+
+        now = timezone.now()
+
+        secondary_relationship = GuardianRelationship.objects.get(
+            family=self.family_b,
+            child=self.child_b,
+            guardian=self.secondary_b,
+            role=GuardianRole.SECONDARY,
+        )
+
+        GuardianRelationship.objects.filter(
+            pk=secondary_relationship.pk,
+        ).update(
+            status=RelationshipStatus.REVOKED,
+            revoked_by=self.primary_b,
+            revoked_at=now,
+        )
+
+        # La concesión sigue registrada como ACTIVE,
+        # pero su intervalo temporal ya terminó.
+        #
+        # El permiso no debe depender únicamente del estado
+        # persistido de la gracia: también debe validar expires_at.
+        expires_at = now - timedelta(seconds=1)
+
+        GuardianReplacementGrace.objects.create(
+            family=self.family_b,
+            child=self.child_b,
+            revoked_relationship=secondary_relationship,
+            started_at=expires_at - timedelta(days=7),
+            expires_at=expires_at,
+            status=GuardianGraceStatus.ACTIVE,
+        )
+
+        with self.assertRaises(CommunicationUnavailableError):
+            self._send(
+                conversation=conversation,
+                body="Mensaje posterior al vencimiento",
+            )
+
+        conversation_view = get_conversation_for_child(
+            child=self.child_a,
+            conversation_id=conversation.pk,
+        )
+
+        self.assertFalse(
+            conversation_view.communication_enabled,
+        )
+
+        item = get_realtime_message_for_child(
+            child=self.child_b,
+            conversation_id=conversation.pk,
+            message_id=first.message.pk,
+            key_provider=self.provider,
+        )
+
+        self.assertIsNone(item)
+
+        # Un evento no entregable sigue siendo un mensaje histórico.
+        history = get_message_page_for_child(
+            child=self.child_b,
+            conversation_id=conversation.pk,
+            key_provider=self.provider,
+        )
+
+        self.assertEqual(
+            [
+                item.message.body
+                for item in history.results
+            ],
+            ["Mensaje anterior al vencimiento"],
+        )
+
+        self.assertEqual(
+            Message.objects.filter(
+                conversation=conversation,
+            ).count(),
+            1,
         )

@@ -119,22 +119,45 @@ class MessagingWebSocketRealtimeTests(
             created_by=self.primary_b,
         )
 
-        for family, guardian, child in (
+                # M4.5 — Doble tutela de los menores participantes.
+        # El usuario outsider conserva su configuración original.
+
+        self.secondary_a = User.objects.create_adult(
+            email="m4.ws.rt.secondary.a@example.com",
+            alias="m4.ws.rt.secondary.a",
+            password="SecurePassword123!",
+        )
+
+        self.secondary_b = User.objects.create_adult(
+            email="m4.ws.rt.secondary.b@example.com",
+            alias="m4.ws.rt.secondary.b",
+            password="SecurePassword123!",
+        )
+
+        for family, primary, secondary, child in (
             (
                 self.family_a,
                 self.primary_a,
+                self.secondary_a,
                 self.child_a,
             ),
             (
                 self.family_b,
                 self.primary_b,
+                self.secondary_b,
                 self.child_b,
             ),
         ):
             FamilyMembership.objects.create(
                 family=family,
-                user=guardian,
+                user=primary,
             )
+
+            FamilyMembership.objects.create(
+                family=family,
+                user=secondary,
+            )
+
             FamilyMembership.objects.create(
                 family=family,
                 user=child,
@@ -142,11 +165,20 @@ class MessagingWebSocketRealtimeTests(
 
             GuardianRelationship.objects.create(
                 family=family,
-                guardian=guardian,
+                guardian=primary,
                 child=child,
                 role=GuardianRole.PRIMARY,
-                created_by=guardian,
+                created_by=primary,
             )
+
+            GuardianRelationship.objects.create(
+                family=family,
+                guardian=secondary,
+                child=child,
+                role=GuardianRole.SECONDARY,
+                created_by=primary,
+            )
+
 
         request = (
             create_contact_request_by_alias(

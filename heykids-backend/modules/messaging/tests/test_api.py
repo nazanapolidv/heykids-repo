@@ -64,34 +64,66 @@ class MessagingAPITests(TestCase):
             created_by=cls.primary_b,
         )
 
-        for family, guardian, child in (
+        cls.secondary_a = User.objects.create_adult(
+            email="m4-api-secondary-a@example.com",
+            alias="m4.api.secondary.a",
+            password="SecurePassword123!",
+        )
+
+        cls.secondary_b = User.objects.create_adult(
+            email="m4-api-secondary-b@example.com",
+            alias="m4.api.secondary.b",
+            password="SecurePassword123!",
+        )
+
+        for family, primary, secondary, child in (
             (
                 cls.family_a,
                 cls.primary_a,
+                cls.secondary_a,
                 cls.child_a,
             ),
             (
                 cls.family_b,
                 cls.primary_b,
+                cls.secondary_b,
                 cls.child_b,
             ),
         ):
+            # Membresías originales y nueva membresía secundaria.
             FamilyMembership.objects.create(
                 family=family,
-                user=guardian,
+                user=primary,
             )
+
+            FamilyMembership.objects.create(
+                family=family,
+                user=secondary,
+            )
+
             FamilyMembership.objects.create(
                 family=family,
                 user=child,
             )
 
+            # Tutela principal original.
             GuardianRelationship.objects.create(
                 family=family,
-                guardian=guardian,
+                guardian=primary,
                 child=child,
                 role=GuardianRole.PRIMARY,
-                created_by=guardian,
+                created_by=primary,
             )
+
+            # Segunda tutela incorporada en M4.5.
+            GuardianRelationship.objects.create(
+                family=family,
+                guardian=secondary,
+                child=child,
+                role=GuardianRole.SECONDARY,
+                created_by=primary,
+            )
+
 
         request = create_contact_request_by_alias(
             requester=cls.child_a,

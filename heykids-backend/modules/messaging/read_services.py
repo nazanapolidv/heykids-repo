@@ -7,9 +7,7 @@ from modules.accounts.models import (
 from modules.common.locking import (
     authorization_transaction,
 )
-from modules.contacts.services import (
-    get_current_communication_relationship,
-)
+from modules.contacts.models import ContactRelationship
 from modules.messaging.crypto import (
     EnvKeyProvider,
     decrypt_message,
@@ -48,7 +46,9 @@ from modules.messaging.selectors import (
     list_message_models_page,
     message_cursor_anchor_exists,
 )
-
+from modules.messaging.authorization import (
+    current_communication_authorization,
+)
 
 def _provider_or_default(key_provider):
     if key_provider is not None:
@@ -154,18 +154,22 @@ def _communication_enabled(
     child,
     counterpart,
 ) -> bool:
-    """
-    Estado ACTUAL de comunicación.
+    """Estado informativo de comunicación CHILD_CHILD.
 
-    No controla el acceso al historial.
+    No concede autorización para enviar mensajes.
+    Cada SEND y entrega realtime revalida el permiso dentro
+    de su propia compuerta transaccional.
     """
+
+    authorization = current_communication_authorization(
+        child_id=child.pk,
+        counterpart_id=counterpart.pk,
+    )
 
     return (
-        get_current_communication_relationship(
-            child_a=child,
-            child_b=counterpart,
-        )
-        is not None
+        authorization is not None
+        and authorization.conversation_type == "CHILD_CHILD"
+        and authorization.authorization_type == "CONTACT_RELATIONSHIP"
     )
 
 
@@ -578,21 +582,30 @@ def get_realtime_message_for_child(
             child_id=current_child.pk,
         )
 
-        current_relationship = (
-            get_current_communication_relationship(
-                child_a=current_child,
-                child_b=counterpart,
-            )
+        authorization = current_communication_authorization(
+            child_id=current_child.pk,
+            counterpart_id=counterpart.pk,
         )
 
         if (
-            current_relationship is None
-            or current_relationship.pair_id
-            != conversation.pair_id
+            authorization is None
+            or authorization.conversation_type != "CHILD_CHILD"
+            or authorization.authorization_type
+            != "CONTACT_RELATIONSHIP"
         ):
-            # Block/revoke/inconsistencia después del COMMIT:
-            # el Message permanece histórico, pero no se
-            # admite este delivery realtime.
+            return None
+
+        # El permiso efectivo debe corresponder al ContactPair
+        # histórico de esta conversación.
+
+        relationship_matches = (
+            ContactRelationship.objects.filter(
+                pk=authorization.relationship_id,
+                pair_id=conversation.pair_id,
+            ).exists()
+        )
+
+        if not relationship_matches:
             return None
 
         # El plaintext sólo se obtiene después de que la

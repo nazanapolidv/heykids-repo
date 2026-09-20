@@ -108,22 +108,46 @@ class MessagingReadServiceTests(TestCase):
             created_by=cls.primary_b,
         )
 
-        for family, guardian, child in (
+
+        # M4.5 — Tutores secundarios para las pruebas
+        # históricas de lectura CHILD_CHILD.
+
+        cls.secondary_a = User.objects.create_adult(
+            email="m4-read-secondary-a@example.com",
+            alias="m4.read.secondary.a",
+            password="SecurePassword123!",
+        )
+
+        cls.secondary_b = User.objects.create_adult(
+            email="m4-read-secondary-b@example.com",
+            alias="m4.read.secondary.b",
+            password="SecurePassword123!",
+        )
+
+        for family, primary, secondary, child in (
             (
                 cls.family_a,
                 cls.primary_a,
+                cls.secondary_a,
                 cls.child_a,
             ),
             (
                 cls.family_b,
                 cls.primary_b,
+                cls.secondary_b,
                 cls.child_b,
             ),
         ):
             FamilyMembership.objects.create(
                 family=family,
-                user=guardian,
+                user=primary,
             )
+
+            FamilyMembership.objects.create(
+                family=family,
+                user=secondary,
+            )
+
             FamilyMembership.objects.create(
                 family=family,
                 user=child,
@@ -131,11 +155,20 @@ class MessagingReadServiceTests(TestCase):
 
             GuardianRelationship.objects.create(
                 family=family,
-                guardian=guardian,
+                guardian=primary,
                 child=child,
                 role=GuardianRole.PRIMARY,
-                created_by=guardian,
+                created_by=primary,
             )
+
+            GuardianRelationship.objects.create(
+                family=family,
+                guardian=secondary,
+                child=child,
+                role=GuardianRole.SECONDARY,
+                created_by=primary,
+            )
+
 
         request = create_contact_request_by_alias(
             requester=cls.child_a,
@@ -213,6 +246,14 @@ class MessagingReadServiceTests(TestCase):
             guardian=self.primary_a,
             child=child_c,
             role=GuardianRole.PRIMARY,
+            created_by=self.primary_a,
+        )
+
+        GuardianRelationship.objects.create(
+            family=self.family_a,
+            guardian=self.secondary_a,
+            child=child_c,
+            role=GuardianRole.SECONDARY,
             created_by=self.primary_a,
         )
 
