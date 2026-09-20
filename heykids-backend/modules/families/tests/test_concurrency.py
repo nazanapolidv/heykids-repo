@@ -721,6 +721,11 @@ class GuardianRevocationConcurrencyTests(TransactionTestCase):
                 created_by=self.primary,
             )
         )
+        _add_continuity_replacement(
+            family=self.family, child=self.child, creator=self.primary,
+            label="conc_revoke",
+        )
+
 
     def test_concurrent_revocations_produce_single_effective_transition(
         self,
@@ -881,3 +886,21 @@ class GuardianRevocationConcurrencyTests(TransactionTestCase):
             ).count(),
             1,
         )
+
+def _add_continuity_replacement(*, family, child, creator, label):
+    """Tercer tutor distinto para los casos LEGACY donde la salida sigue permitida."""
+    from hashlib import sha256
+    label_key = sha256(label.encode("utf-8")).hexdigest()[:14]
+    replacement = register_adult(
+        email=f"continuity.{label_key}@example.com",
+        alias=f"continuity.{label_key}",
+        password="StrongPass-8472!x",
+    )
+    FamilyMembership.objects.create(
+        family=family, user=replacement, status=MembershipStatus.ACTIVE,
+    )
+    return GuardianRelationship.objects.create(
+        family=family, child=child, guardian=replacement,
+        role=GuardianRole.SECONDARY, status=RelationshipStatus.ACTIVE,
+        created_by=creator,
+    )

@@ -748,6 +748,11 @@ class FamilyAPITests(APITestCase):
             created_by=self.adult,
         )
 
+        _add_continuity_replacement(
+            family=self.family, child=child, creator=self.adult,
+            label="api_leave",
+        )
+
         self._authenticate(secondary)
 
         response = self.client.post(
@@ -1436,6 +1441,11 @@ class GuardianAPITests(APITestCase):
         )
 
     def test_primary_can_revoke_secondary(self):
+        _add_continuity_replacement(
+            family=self.family, child=self.child, creator=self.primary,
+            label="api_st_primary_can_revoke_secondary",
+        )
+
         self._authenticate(self.primary)
 
         response = self.client.post(
@@ -1471,6 +1481,11 @@ class GuardianAPITests(APITestCase):
         )
 
     def test_revoking_last_guardianship_removes_secondary_membership(self):
+        _add_continuity_replacement(
+            family=self.family, child=self.child, creator=self.primary,
+            label="api_ip_removes_secondary_membership",
+        )
+
         self._authenticate(self.primary)
 
         response = self.client.post(
@@ -2393,3 +2408,21 @@ class GuardianInvitationAPITests(APITestCase):
                 invitee=self.invitee,
             ).exists()
         )
+
+def _add_continuity_replacement(*, family, child, creator, label):
+    """Tercer tutor distinto para los casos LEGACY donde la salida sigue permitida."""
+    from hashlib import sha256
+    label_key = sha256(label.encode("utf-8")).hexdigest()[:14]
+    replacement = register_adult(
+        email=f"continuity.{label_key}@example.com",
+        alias=f"continuity.{label_key}",
+        password="StrongPass-8472!x",
+    )
+    FamilyMembership.objects.create(
+        family=family, user=replacement, status=MembershipStatus.ACTIVE,
+    )
+    return GuardianRelationship.objects.create(
+        family=family, child=child, guardian=replacement,
+        role=GuardianRole.SECONDARY, status=RelationshipStatus.ACTIVE,
+        created_by=creator,
+    )

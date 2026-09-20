@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from django.db import transaction
 
 from .authorization import family_authorization_transaction
+from .continuity import require_ordinary_guardian_continuity
 from django.utils import timezone
 
 from modules.accounts.models import User, UserType
@@ -18,6 +19,7 @@ from .exceptions import (
     PrimaryGuardianCannotLeaveError,
     PrimaryGuardianRequiredError,
     SecondaryGuardianRequiredError,
+    GuardianMinimumRequiredError,
     PrimaryTransferTargetNotEligibleError,
     GuardianInvitationAlreadyPendingError,
     GuardianInvitationEligibilityError,
@@ -314,6 +316,23 @@ def leave_family(
         if active_adult_count <= 1:
             raise FamilyRequiresAdultMemberError()
 
+        # Primero validar TODOS los menores tutelados por el adulto.
+        # No ejecutar revocaciones parciales ante un solo menor no elegible.
+        affected_child_ids = list(
+            GuardianRelationship.objects.filter(
+                family=locked_family,
+                guardian=actor,
+                role=GuardianRole.SECONDARY,
+                status=RelationshipStatus.ACTIVE,
+            ).values_list("child_id", flat=True).distinct()
+        )
+        for affected_child_id in affected_child_ids:
+            require_ordinary_guardian_continuity(
+                family_id=locked_family.pk,
+                child_id=affected_child_id,
+                departing_guardian_id=actor.pk,
+            )
+
         now = timezone.now()
 
         (
@@ -497,6 +516,14 @@ def revoke_secondary_guardian(
 
         if target_membership is None:
             raise SecondaryGuardianRequiredError()
+
+        # El procedimiento ordinario solo es válido si, tras retirar
+        # la tutela objetivo, quedan dos adultos elegibles y un PRIMARY.
+        require_ordinary_guardian_continuity(
+            family_id=locked_family.pk,
+            child_id=child.pk,
+            departing_guardian_id=locked_relationship.guardian_id,
+        )
 
         now = timezone.now()
 

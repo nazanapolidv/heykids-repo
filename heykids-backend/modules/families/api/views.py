@@ -26,6 +26,7 @@ from modules.families.exceptions import (
     PrimaryGuardianRequiredError,
     PrimaryTransferTargetNotEligibleError,
     SecondaryGuardianRequiredError,
+    GuardianMinimumRequiredError,
 )
 from modules.families.selectors import (
     get_child_for_guardian,
@@ -281,6 +282,7 @@ class FamilyLeaveView(APIView):
             FamilyNotActiveError,
             PrimaryGuardianCannotLeaveError,
             FamilyRequiresAdultMemberError,
+            GuardianMinimumRequiredError,
         ) as exc:
             raise ConflictError(
                 detail=str(exc)
@@ -500,6 +502,7 @@ class GuardianRevokeView(APIView):
         except (
             FamilyNotActiveError,
             SecondaryGuardianRequiredError,
+            GuardianMinimumRequiredError,
         ) as exc:
             raise ConflictError(
                 detail=str(exc)

@@ -181,3 +181,13 @@ class GuardianInvitationAcceptanceConflictError(FamilyDomainError):
         super().__init__(
             "La invitación no puede aceptarse en el estado actual."
         )
+
+class GuardianMinimumRequiredError(FamilyDomainError):
+    """Una salida o revocación ordinaria dejaría al menor sin doble tutela."""
+
+    def __init__(self):
+        super().__init__(
+            "La operación ordinaria requiere conservar al menos dos tutores "
+            "adultos vigentes y distintos, incluido un PRIMARY. "
+            "Utilizá el procedimiento extraordinario si se requiere retiro inmediato."
+        )

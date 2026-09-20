@@ -726,6 +726,11 @@ class LeaveFamilyTests(TestCase):
             created_by=self.creator,
         )
 
+        _add_continuity_replacement(
+            family=self.family, child=child, creator=self.creator,
+            label="leave_tive_secondary_relationships",
+        )
+
         leave_family(
             family=self.family,
             actor=self.member,
@@ -929,6 +934,19 @@ class LeaveFamilyTests(TestCase):
             alias="leave.rollback.child",
         )
 
+        # PRIMARY vigente requerido para que la salida
+        # conserve dos tutores elegibles y permita
+        # alcanzar el fallo simulado de la membresia.
+
+        GuardianRelationship.objects.create(
+            family=self.family,
+            guardian=self.creator,
+            child=child,
+            role=GuardianRole.PRIMARY,
+            status=RelationshipStatus.ACTIVE,
+            created_by=self.creator,
+        )
+
         secondary = GuardianRelationship.objects.create(
             family=self.family,
             guardian=self.member,
@@ -936,6 +954,11 @@ class LeaveFamilyTests(TestCase):
             role=GuardianRole.SECONDARY,
             status=RelationshipStatus.ACTIVE,
             created_by=self.creator,
+        )
+
+        _add_continuity_replacement(
+            family=self.family, child=child, creator=self.creator,
+            label="leave_ion_if_membership_save_fails",
         )
 
         with patch.object(
@@ -1000,6 +1023,11 @@ class LeaveFamilyTests(TestCase):
             child=child,
             actor=self.creator,
             target_relationship=secondary_relationship,
+        )
+
+        _add_continuity_replacement(
+            family=self.family, child=child, creator=self.creator,
+            label="leave_e_after_transferring_primary",
         )
 
         leave_family(
@@ -1401,6 +1429,11 @@ class RevokeSecondaryGuardianTests(TestCase):
             status=RelationshipStatus.ACTIVE,
             created_by=self.primary,
         )
+        _add_continuity_replacement(
+            family=self.family, child=self.child, creator=self.primary,
+            label="revoke_class",
+        )
+
 
     def test_primary_can_revoke_active_secondary_guardian(self):
         relationship = revoke_secondary_guardian(
@@ -2816,6 +2849,11 @@ class AcceptGuardianInvitationTests(TestCase):
             actor=self.invitee,
         )
 
+        _add_continuity_replacement(
+            family=self.family, child=self.child, creator=self.primary,
+            label="accepted_invitation",
+        )
+
         revoke_secondary_guardian(
             family=self.family,
             child=self.child,
@@ -3254,3 +3292,21 @@ class AdditionalFamilyMatrixTests(TestCase):
                 second.id,
             },
         )
+
+def _add_continuity_replacement(*, family, child, creator, label):
+    """Tercer tutor distinto para los casos LEGACY donde la salida sigue permitida."""
+    from hashlib import sha256
+    label_key = sha256(label.encode("utf-8")).hexdigest()[:14]
+    replacement = register_adult(
+        email=f"continuity.{label_key}@example.com",
+        alias=f"continuity.{label_key}",
+        password="StrongPass-8472!x",
+    )
+    FamilyMembership.objects.create(
+        family=family, user=replacement, status=MembershipStatus.ACTIVE,
+    )
+    return GuardianRelationship.objects.create(
+        family=family, child=child, guardian=replacement,
+        role=GuardianRole.SECONDARY, status=RelationshipStatus.ACTIVE,
+        created_by=creator,
+    )
