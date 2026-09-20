@@ -352,3 +352,100 @@ class GuardianInvitation(models.Model):
             f"Invitación {self.invitee} para {self.child} "
             f"({self.status})"
         )
+
+class GuardianGraceStatus(models.TextChoices):
+    ACTIVE = "ACTIVE", "Vigente"
+    RESOLVED = "RESOLVED", "Resuelta"
+    EXPIRED = "EXPIRED", "Expirada"
+
+
+class GuardianReplacementGrace(models.Model):
+    """Única concesión histórica de gracia extraordinaria por menor durante MVP."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    family = models.ForeignKey(
+        "families.Family", on_delete=models.PROTECT,
+        related_name="guardian_replacement_graces",
+    )
+    child = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name="guardian_replacement_grace",
+    )
+    revoked_relationship = models.ForeignKey(
+        "families.GuardianRelationship", on_delete=models.PROTECT,
+        related_name="replacement_graces_caused",
+    )
+    started_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    status = models.CharField(
+        max_length=10, choices=GuardianGraceStatus.choices,
+        default=GuardianGraceStatus.ACTIVE,
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(expires_at__gt=models.F("started_at")),
+                name="families_grace_positive_duration",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(status=GuardianGraceStatus.ACTIVE, resolved_at__isnull=True)
+                    | models.Q(
+                        status__in=[GuardianGraceStatus.RESOLVED, GuardianGraceStatus.EXPIRED],
+                        resolved_at__isnull=False,
+                    )
+                ),
+                name="families_grace_status_resolution",
+            ),
+        ]
+
+    def clean(self):
+        from datetime import timedelta
+        from django.core.exceptions import ValidationError
+
+        super().clean()
+        errors = {}
+        if self.started_at is not None and self.expires_at is not None:
+            if self.expires_at != self.started_at + timedelta(days=7):
+                errors["expires_at"] = "La gracia debe durar exactamente siete días corridos."
+        if self.revoked_relationship_id and self.child_id and self.family_id:
+            relation = self.revoked_relationship
+            if relation.child_id != self.child_id or relation.family_id != self.family_id:
+                errors["revoked_relationship"] = "La tutela histórica no corresponde al menor y familia."
+        if errors:
+            raise ValidationError(errors)
+
+
+class FamilyExtraordinaryRevocation(models.Model):
+    """Operación durable: un UUID explícito por intervención extraordinaria."""
+
+    id = models.UUIDField(primary_key=True, editable=False)
+    family = models.ForeignKey(
+        "families.Family", on_delete=models.PROTECT,
+        related_name="extraordinary_revocations",
+    )
+    child = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name="extraordinary_revocations_as_child",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name="extraordinary_revocations_requested",
+    )
+    revoked_relationship = models.ForeignKey(
+        "families.GuardianRelationship", on_delete=models.PROTECT,
+        related_name="extraordinary_revocation_events",
+    )
+    promoted_relationship = models.ForeignKey(
+        "families.GuardianRelationship", on_delete=models.PROTECT,
+        null=True, blank=True,
+        related_name="extraordinary_primary_promotions",
+    )
+    grace = models.ForeignKey(
+        "families.GuardianReplacementGrace", on_delete=models.PROTECT,
+        null=True, blank=True,
+        related_name="extraordinary_revocations",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)

@@ -919,6 +919,35 @@ def accept_guardian_invitation(
                     created_relationship.full_clean()
                     created_relationship.save()
 
+                    # La aceptación de una nueva tutela puede resolver una gracia
+                    # histórica, sin reiniciar ni ampliar sus siete días.
+                    from .models import GuardianReplacementGrace, GuardianGraceStatus
+                    from .extraordinary_services import refresh_guardian_grace_after_replacement
+                    from modules.audit.services import record_audit_event
+                    previous_grace = GuardianReplacementGrace.objects.filter(
+                        child_id=locked_invitation.child_id,
+                        family_id=locked_family.pk,
+                        status=GuardianGraceStatus.ACTIVE,
+                    ).first()
+                    refreshed_grace = refresh_guardian_grace_after_replacement(
+                        family_id=locked_family.pk,
+                        child_id=locked_invitation.child_id,
+                    )
+                    if previous_grace and refreshed_grace.status != GuardianGraceStatus.ACTIVE:
+                        record_audit_event(
+                            operation_id=locked_invitation.pk,
+                            actor_id=actor.pk,
+                            event_type="family.guardian_replacement_grace_closed",
+                            resource_type="guardian_replacement_grace",
+                            resource_id=refreshed_grace.pk,
+                            child_id=locked_invitation.child_id,
+                            metadata={
+                                "family_id": str(locked_family.pk),
+                                "status": refreshed_grace.status,
+                                "new_relationship_id": str(created_relationship.pk),
+                            },
+                        )
+
                     locked_invitation.status = InvitationStatus.ACCEPTED
                     locked_invitation.resolved_at = now
                     locked_invitation.full_clean()
