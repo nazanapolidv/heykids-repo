@@ -366,6 +366,15 @@ class AdultContactApproval(models.Model):
         related_name="adult_contact_approvals",
     )
 
+    # Snapshot inmutable del rol al registrar la decision.
+    # NULL conserva historicos anteriores: nunca cuentan para activar ADD.
+    guardian_role_at_decision = models.CharField(
+        max_length=10,
+        choices=[("PRIMARY", "Principal"), ("SECONDARY", "Secundario")],
+        null=True,
+        blank=True,
+    )
+
     decision = models.CharField(
         max_length=12,
         choices=AdultContactApprovalDecision.choices,
