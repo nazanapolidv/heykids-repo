@@ -151,3 +151,34 @@ urlpatterns += [
         name="adult-intervention-decision",
     ),
 ]
+
+# M4.5.18D — Consultas administrativas de solo lectura; flag apagada por defecto.
+from .adult_read_views import (
+    AdultAdministrativeRequestDetailView,
+    AdultGuardianRelationshipsView,
+    AdultGuardianRequestsView,
+    AdultPendingInvitationsView,
+)
+
+urlpatterns += [
+    path(
+        "adult/children/<uuid:child_id>/requests/",
+        AdultGuardianRequestsView.as_view(),
+        name="adult-guardian-requests",
+    ),
+    path(
+        "adult/children/<uuid:child_id>/relationships/",
+        AdultGuardianRelationshipsView.as_view(),
+        name="adult-guardian-relationships",
+    ),
+    path(
+        "adult/invitations/",
+        AdultPendingInvitationsView.as_view(),
+        name="adult-pending-invitations",
+    ),
+    path(
+        "adult/requests/<uuid:request_id>/",
+        AdultAdministrativeRequestDetailView.as_view(),
+        name="adult-administrative-request-detail",
+    ),
+]
