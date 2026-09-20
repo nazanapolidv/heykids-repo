@@ -1,5 +1,7 @@
 from datetime import date, timedelta
 from django.db import transaction
+
+from .authorization import family_authorization_transaction
 from django.utils import timezone
 
 from modules.accounts.models import User, UserType
@@ -65,7 +67,7 @@ def create_family(
     ):
         raise FamilyCreatorNotEligibleError()
 
-    with transaction.atomic():
+    with family_authorization_transaction():
         family = Family(
             name=normalized_name,
             status=FamilyStatus.ACTIVE,
@@ -106,7 +108,7 @@ def update_family(
     ):
         raise FamilyAccessDeniedError()
 
-    with transaction.atomic():
+    with family_authorization_transaction():
         locked_family = (
             Family.objects
             .select_for_update()
@@ -158,7 +160,7 @@ def archive_family(
     outcome = "invalid"
     archived_family = None
 
-    with transaction.atomic():
+    with family_authorization_transaction():
         locked_family = (
             Family.objects
             .select_for_update()
@@ -268,7 +270,7 @@ def leave_family(
     ):
         raise FamilyAccessDeniedError()
 
-    with transaction.atomic():
+    with family_authorization_transaction():
         locked_family = (
             Family.objects
             .select_for_update()
@@ -361,7 +363,7 @@ def create_child_in_family(
     ):
         raise FamilyAccessDeniedError()
 
-    with transaction.atomic():
+    with family_authorization_transaction():
         locked_family = (
             Family.objects
             .select_for_update()
@@ -428,7 +430,7 @@ def revoke_secondary_guardian(
     ):
         raise FamilyAccessDeniedError()
 
-    with transaction.atomic():
+    with family_authorization_transaction():
         locked_family = (
             Family.objects
             .select_for_update()
@@ -552,7 +554,7 @@ def transfer_primary_guardian(
     ):
         raise FamilyAccessDeniedError()
 
-    with transaction.atomic():
+    with family_authorization_transaction():
         locked_family = (
             Family.objects
             .select_for_update()
@@ -676,7 +678,7 @@ def create_guardian_invitation(
         else ""
     )
 
-    with transaction.atomic():
+    with family_authorization_transaction():
         locked_family = (
             Family.objects
             .select_for_update()
@@ -802,7 +804,7 @@ def accept_guardian_invitation(
     outcome = None
     created_relationship = None
 
-    with transaction.atomic():
+    with family_authorization_transaction():
         locked_family = (
             Family.objects
             .select_for_update()
@@ -965,7 +967,7 @@ def reject_guardian_invitation(
     outcome = None
     resolved_invitation = None
 
-    with transaction.atomic():
+    with family_authorization_transaction():
         locked_family = (
             Family.objects
             .select_for_update()
@@ -1055,7 +1057,7 @@ def cancel_guardian_invitation(
     outcome = None
     resolved_invitation = None
 
-    with transaction.atomic():
+    with family_authorization_transaction():
         locked_family = (
             Family.objects
             .select_for_update()
