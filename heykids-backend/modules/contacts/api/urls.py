@@ -117,3 +117,37 @@ urlpatterns = [
         name="relationship-revoke",
     ),
 ]
+
+# M4.5.18A — Rutas administrativas ADD, feature flag deshabilitada por defecto.
+from .adult_admin_views import (
+    AdultAddCreateView,
+    AdultAddGuardianDecisionView,
+    AdultAddInvitationDecisionView,
+)
+
+urlpatterns += [
+    path('adult/requests/', AdultAddCreateView.as_view(), name='adult-add-create'),
+    path('adult/requests/<uuid:request_id>/guardian-decision/',
+         AdultAddGuardianDecisionView.as_view(), name='adult-add-guardian-decision'),
+    path('adult/requests/<uuid:request_id>/invitation-decision/',
+         AdultAddInvitationDecisionView.as_view(), name='adult-add-invitation-decision'),
+]
+
+# M4.5.18B — Intervenciones administrativas. Feature flag de ADD compartida.
+from .adult_intervention_views import (
+    AdultContactInterventionCreateView,
+    AdultContactInterventionDecisionView,
+)
+
+urlpatterns += [
+    path(
+        "adult/relationships/<uuid:relationship_id>/<str:action>/",
+        AdultContactInterventionCreateView.as_view(),
+        name="adult-intervention-create",
+    ),
+    path(
+        "adult/requests/<uuid:request_id>/intervention-decision/",
+        AdultContactInterventionDecisionView.as_view(),
+        name="adult-intervention-decision",
+    ),
+]
