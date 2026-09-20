@@ -288,6 +288,20 @@ MESSAGING_KEK_B64 = os.environ.get(
     "",
 )
 
+# M4.5 — API administrativa de contactos adultos.
+#
+# Incluye ADD, intervenciones y consultas administrativas.
+# Independiente de la API de supervisión parental.
+#
+# Deshabilitada por defecto. Su activación requiere
+# habilitación explícita mediante variable de entorno.
+
+M45_ADULT_ADMIN_API_ENABLED = (
+    os.environ.get(
+        "M45_ADULT_ADMIN_API_ENABLED",
+        "False",
+    ).lower() in {"true", "1", "yes"}
+)
 
 # M4.5 — Supervisión parental HTTP.
 #
