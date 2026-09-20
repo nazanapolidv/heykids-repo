@@ -25,13 +25,15 @@ from modules.families.models import (
 )
 from modules.messaging.crypto import (
     CryptoIntegrityError,
+    encrypt_message_for_authorization,
+    unwrap_dek,
 )
 from modules.messaging.exceptions import (
     ConversationNotFoundError,
     InvalidCursorError,
     MessagingInvalidRequestError,
 )
-from modules.messaging.models import Message
+from modules.messaging.models import Message, Conversation
 from modules.messaging.pagination import (
     CONVERSATION_CURSOR_SALT,
     CONVERSATION_CURSOR_VERSION,
@@ -52,8 +54,11 @@ from modules.messaging.read_services import (
 from modules.messaging.services import (
     resolve_conversation,
     send_message,
+    _get_or_create_active_key,
 )
-
+from modules.messaging.supervision_services import (
+    get_supervised_message_page,
+)
 
 class StaticKeyProvider:
     def __init__(self):
@@ -1037,6 +1042,78 @@ class MessagingReadServiceTests(TestCase):
                 cursor="cursor-invalido",
             )
 
+
+    def test_m45_supervision_decrypts_legacy_aad_v1(self):
+        """La supervisión conserva el contrato criptográfico histórico de M4."""
+
+        conversation = Conversation.objects.create(
+            pair=self.relationship.pair,
+        )
+
+        key = _get_or_create_active_key(
+            conversation=conversation,
+            key_provider=self.provider,
+        )
+
+        dek = unwrap_dek(
+            wrapped_dek=bytes(key.wrapped_dek),
+            nonce=bytes(key.wrap_nonce),
+            conversation_key_id=key.pk,
+            conversation_id=key.conversation_id,
+            key_version=key.version,
+            kek_version=key.kek_version,
+            key_provider=self.provider,
+        )
+
+        message_id = uuid.uuid4()
+        client_message_id = uuid.uuid4()
+
+        encrypted = encrypt_message_for_authorization(
+            plaintext="Mensaje histórico AAD v1",
+            dek=dek,
+            aad_version=1,
+            message_id=message_id,
+            conversation_id=conversation.pk,
+            sender_id=self.child_a.pk,
+            client_message_id=client_message_id,
+            conversation_key_id=key.pk,
+            authorization_relationship_id=self.relationship.pk,
+        )
+
+        message = Message.objects.create(
+            id=message_id,
+            conversation=conversation,
+            sequence=1,
+            sender=self.child_a,
+            authorization_relationship=self.relationship,
+            aad_version=1,
+            client_message_id=client_message_id,
+            conversation_key=key,
+            ciphertext=encrypted.ciphertext,
+            nonce=encrypted.nonce,
+        )
+
+        page = get_supervised_message_page(
+            guardian=self.primary_a,
+            child_id=self.child_a.pk,
+            conversation_id=conversation.pk,
+            key_provider=self.provider,
+        )
+
+        self.assertEqual(
+            len(page.results),
+            1,
+        )
+
+        self.assertEqual(
+            page.results[0].message.id,
+            message.pk,
+        )
+
+        self.assertEqual(
+            page.results[0].message.body,
+            "Mensaje histórico AAD v1",
+        )
 
 class MessageCursorUnitTests(SimpleTestCase):
     def test_cursor_001_roundtrip(self):

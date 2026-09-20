@@ -21,7 +21,9 @@ from modules.messaging.exceptions import (
     IdempotencyConflictError,
 )
 from modules.messaging.models import ConversationKey, Message
-
+from modules.messaging.supervision_services import (
+    get_supervised_message_page,
+)
 
 class M45AdultMessageServiceTests(TestCase):
     def setUp(self):
@@ -183,3 +185,68 @@ class M45AdultMessageServiceTests(TestCase):
             self.send(conversation, sender=self.adult, client_message_id=identifier)
         self.assertEqual(Message.objects.count(), 1)
         self.assertEqual(Message.objects.get().pk, first.message.pk)
+
+
+    def test_m45_supervision_decrypts_authorized_adult_aad_v3(self):
+        """Un tutor vigente puede supervisar mensajes de un adulto autorizado."""
+
+        self.double_guardianship()
+
+        relation = self.authorized_adult()
+
+        conversation = self.resolve()
+
+        first = self.send(
+            conversation,
+            sender=self.child,
+            body="Mensaje del menor AAD v3",
+        )
+
+        second = self.send(
+            conversation,
+            sender=self.adult,
+            body="Respuesta del adulto AAD v3",
+        )
+
+        self.assertEqual(
+            first.message.aad_version,
+            3,
+        )
+
+        self.assertEqual(
+            second.message.aad_version,
+            3,
+        )
+
+        self.assertEqual(
+            first.message.adult_contact_relationship_id,
+            relation.pk,
+        )
+
+        page = get_supervised_message_page(
+            guardian=self.primary,
+            child_id=self.child.pk,
+            conversation_id=conversation.pk,
+        )
+
+        self.assertEqual(
+            [
+                item.message.body
+                for item in page.results
+            ],
+            [
+                "Mensaje del menor AAD v3",
+                "Respuesta del adulto AAD v3",
+            ],
+        )
+
+        self.assertEqual(
+            [
+                item.message.sender_id
+                for item in page.results
+            ],
+            [
+                self.child.pk,
+                self.adult.pk,
+            ],
+        )

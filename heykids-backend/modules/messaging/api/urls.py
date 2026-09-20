@@ -15,6 +15,11 @@ from .views import (
     WSTicketView,
 )
 
+from .supervision_views import (
+    SupervisedConversationListView,
+    SupervisedConversationDetailView,
+    SupervisedConversationMessagesView,
+)
 
 app_name = "messaging"
 
@@ -59,5 +64,22 @@ urlpatterns = [
         "conversations/<uuid:conversation_id>/messages/",
         ConversationMessagesView.as_view(),
         name="conversation-messages",
+    ),
+    path(
+        "supervision/children/<uuid:child_id>/conversations/",
+        SupervisedConversationListView.as_view(),
+        name="supervision-conversation-list",
+    ),
+
+    path(
+        "supervision/children/<uuid:child_id>/conversations/<uuid:conversation_id>/",
+        SupervisedConversationDetailView.as_view(),
+        name="supervision-conversation-detail",
+    ),
+
+    path(
+        "supervision/children/<uuid:child_id>/conversations/<uuid:conversation_id>/messages/",
+        SupervisedConversationMessagesView.as_view(),
+        name="supervision-conversation-messages",
     ),
 ]

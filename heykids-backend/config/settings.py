@@ -287,3 +287,17 @@ MESSAGING_KEK_B64 = os.environ.get(
     "MESSAGING_KEK_B64",
     "",
 )
+
+
+# M4.5 — Supervisión parental HTTP.
+#
+# Independiente de M45_ADULT_ADMIN_API_ENABLED.
+# Deshabilitada por defecto hasta completar la validación funcional
+# y de seguridad del milestone.
+
+M45_SUPERVISION_API_ENABLED = (
+    os.environ.get(
+        "M45_SUPERVISION_API_ENABLED",
+        "False",
+    ).lower() in {"true", "1", "yes"}
+)
