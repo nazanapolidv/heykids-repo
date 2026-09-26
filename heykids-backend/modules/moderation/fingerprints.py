@@ -215,6 +215,7 @@ def build_body_fingerprint(
     client_message_id,
     normalized_body: str,
     key_provider: FingerprintKeyProvider | None = None,
+    key_version: str | None = None,
 ) -> BodyFingerprint:
     provider = (
         key_provider
@@ -222,8 +223,23 @@ def build_body_fingerprint(
         else EnvFingerprintKeyProvider()
     )
 
-    key_version = provider.current_version
-    key = provider.get_key(key_version)
+    resolved_version = (
+        provider.current_version
+        if key_version is None
+        else key_version
+    )
+
+    if (
+        not isinstance(resolved_version, str)
+        or not resolved_version.strip()
+    ):
+        raise ModerationConfigurationError(
+            "La versión de clave HMAC de Moderation "
+            "no es válida."
+        )
+
+    resolved_version = resolved_version.strip()
+    key = provider.get_key(resolved_version)
 
     if (
         not isinstance(key, bytes)
@@ -249,5 +265,5 @@ def build_body_fingerprint(
 
     return BodyFingerprint(
         digest=digest,
-        key_version=key_version,
+        key_version=resolved_version,
     )

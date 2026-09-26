@@ -16,3 +16,12 @@ class FingerprintKeyUnavailableError(ModerationDomainError):
 
 class ModerationStateError(ModerationDomainError):
     """Estado persistente o resultado interno inconsistente."""
+
+
+class ModerationIdempotencyConflictError(
+    ModerationDomainError
+):
+    """
+    client_message_id ya fue utilizado para una operación
+    de Moderation con otro target o contenido.
+    """

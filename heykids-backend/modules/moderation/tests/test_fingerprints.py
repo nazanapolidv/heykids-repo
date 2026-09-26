@@ -208,3 +208,71 @@ class ModerationFingerprintTests(SimpleTestCase):
             FingerprintKeyUnavailableError
         ):
             provider.get_key("old-v1")
+
+    def test_explicit_key_version_is_used(self):
+        old_key = b"o" * 32
+        current_key = b"n" * 32
+
+        class RotatingProvider:
+            current_version = "test-v2"
+
+            def get_key(self, version):
+                keys = {
+                    "test-v1": old_key,
+                    "test-v2": current_key,
+                }
+                if version not in keys:
+                    raise FingerprintKeyUnavailableError(
+                        "Versión no disponible."
+                    )
+                return keys[version]
+
+        fingerprint = build_body_fingerprint(
+            sender_id=SENDER_ID,
+            conversation_id=CONVERSATION_ID,
+            client_message_id=CLIENT_MESSAGE_ID,
+            normalized_body="mensaje histórico",
+            key_provider=RotatingProvider(),
+            key_version="test-v1",
+        )
+
+        self.assertEqual(
+            fingerprint.key_version,
+            "test-v1",
+        )
+
+        current = build_body_fingerprint(
+            sender_id=SENDER_ID,
+            conversation_id=CONVERSATION_ID,
+            client_message_id=CLIENT_MESSAGE_ID,
+            normalized_body="mensaje histórico",
+            key_provider=RotatingProvider(),
+        )
+
+        self.assertNotEqual(
+            fingerprint.digest,
+            current.digest,
+        )
+
+    def test_explicit_unavailable_key_version_fails(self):
+        class CurrentOnlyProvider:
+            current_version = "test-v2"
+
+            def get_key(self, version):
+                if version != self.current_version:
+                    raise FingerprintKeyUnavailableError(
+                        "Versión no disponible."
+                    )
+                return b"n" * 32
+
+        with self.assertRaises(
+            FingerprintKeyUnavailableError
+        ):
+            build_body_fingerprint(
+                sender_id=SENDER_ID,
+                conversation_id=CONVERSATION_ID,
+                client_message_id=CLIENT_MESSAGE_ID,
+                normalized_body="mensaje histórico",
+                key_provider=CurrentOnlyProvider(),
+                key_version="test-v1",
+            )
