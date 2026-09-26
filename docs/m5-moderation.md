@@ -1,17 +1,21 @@
 # M5 — Moderation
-## Baseline de decisiones funcionales y preguntas abiertas
+## As-Built Final v1.0
 
 **Proyecto:** HeyKids!
 
 **Fecha de corte funcional original:** 19/09/2026.
 
-**Fecha de actualización técnica M5.0:** 26/09/2026.
+**Fecha de contrato técnico M5.0:** 26/09/2026.
 
-**Estado:** DISEÑO FUNCIONAL AVANZADO + CONTRATO TÉCNICO M5.0 DEFINIDO; implementación, migraciones, pruebas y staging de M5 aún no iniciados.
+**Fecha de cierre técnico y operativo M5:** 26/09/2026.
 
-**Dependencia vigente:** M4.5 — Family Messaging & Dual Guardianship cerrado en backend y staging (`m4.5-family-messaging-v1.0`, `24d3a07`). El runtime validado de M4.5 corresponde al último commit de código `b3f70f1`; `24d3a07` agrega únicamente el cierre documental.
+**Estado:** CERRADO — diseño técnico, implementación, migración, pruebas locales, integración con Messaging, despliegue en staging, smoke funcional, reboot y persistencia validados.
 
-**Carácter:** documento evolutivo de requisitos y decisiones. Los ejemplos y las reglas propuestas NO son detectores ya aprobados ni garantías de clasificación correcta.
+**Dependencia vigente:** M4.5 — Family Messaging & Dual Guardianship cerrado en backend y staging (`m4.5-family-messaging-v1.0`, `24d3a07`). El runtime histórico validado de M4.5 corresponde al último commit de código `b3f70f1`; `24d3a07` agrega únicamente el cierre documental.
+
+**Checkpoint de código M5 desplegado y validado:** `b5b95e0`.
+
+**Carácter:** documento as-built de M5. Las secciones funcionales iniciales se preservan como contexto y fundamento de diseño; ante diferencias entre una propuesta histórica y la implementación final, prevalecen el contrato técnico consolidado, el catálogo ejecutable `m5-v1` y el código validado de M5.
 
 ---
 
@@ -105,87 +109,183 @@ Para el MVP académico, las alertas graves **están previstas para todos los adu
 
 ## 4. Política de múltiples reglas y de pedidos de ayuda
 
-**Regla general:** evaluar todas las detecciones relevantes; no seleccionar la primera coincidencia. Una regla de observación no anula una regla de bloqueo. Una regla de bloqueo no anula una señal de protección prioritaria. Un resultado debe poder explicar qué reglas se activaron, sin exponer el texto sensible en logs o notificaciones externas.
+M5 evalúa todas las reglas relevantes para el mensaje. Una coincidencia no cancela las demás.
 
-**Caso especial confirmado después de descartar una propuesta anterior:**
+La combinación final conserva dos ejes independientes:
 
-- Si un mensaje destinado a **otro menor** combina un pedido de ayuda/peligro identificado con suficiente certeza **y** información personal bloqueable (p. ej., domicilio exacto), **no entregar el original al menor destinatario**. Generar señal prioritaria y activar el circuito de alertas a los adultos autorizados cuando esté operativo.
-- El menor puede comunicar información necesaria para pedir ayuda a sus **propios** tutores a través del chat `CHILD_ADULT` implementado en M4.5, sujeto a la política específica de Moderation definida para `CHILD_TO_GUARDIAN`.
-- Un relato grave sin divulgación de información prohibida puede entregarse con observación y señal prioritaria de acuerdo con la política de su categoría.
-- No se aprueba por ahora redacción automática ni sustitución silenciosa del texto por una versión editada.
-- La UI no debe decir «tus padres ya recibieron el aviso» si solamente se creó una señal, hay una alerta pendiente o la entrega falló. Si la ruta de alerta aún no está disponible, usar exclusivamente datos sintéticos y no habilitar este flujo para menores reales.
+- decisión de entrega: `BLOCK > ALLOW_WITH_FLAG > ALLOW`;
+- nivel de protección: `PRIORITY_SIGNAL > ORDINARY_SIGNAL > NONE`.
 
-**Sin definición técnica todavía:** cómo representar el intento bloqueado sin `Message` entregable; cómo conservar evidencia estrictamente necesaria de un pedido de ayuda que contenga ubicación; cómo impedir señales/alertas duplicadas por reintentos; y qué comunicar si falla la persistencia o la entrega.
+Por lo tanto, una regla de bloqueo no elimina una señal prioritaria y una señal prioritaria no obliga por sí sola a bloquear el mensaje.
+
+Para `CHILD_TO_CHILD`, si un mensaje combina un pedido de ayuda o peligro suficientemente claro con información personal bloqueable, el original no se entrega al otro menor. La `ModerationDecision` puede quedar en `BLOCK` mientras conserva una `PRIORITY_SIGNAL`.
+
+Los relatos graves sin información personal bloqueable pueden producir `ALLOW_WITH_FLAG + PRIORITY_SIGNAL`.
+
+Para `CHILD_TO_GUARDIAN`, la política preserva la capacidad del menor de comunicar información necesaria a su propio tutor. Las reglas de información personal aplicables a `CHILD_TO_CHILD` no se trasladan automáticamente a ese scope.
+
+No se implementa redacción automática ni sustitución silenciosa del body.
+
+Una `PRIORITY_SIGNAL` no significa que exista una alerta creada, enviada, entregada o leída. Esos estados pertenecen a M7.
+
+Mientras M7 no implemente un circuito seguro de alertas, los escenarios sensibles se validan únicamente con datos sintéticos. No se considera seguro habilitar pruebas con menores reales sólo por haber cerrado M5.
 
 ---
 
 ## 5. Políticas diferenciadas por tipo de conversación
 
-| Conversación | Regla funcional |
-|---|---|
-| CHILD↔CHILD | Sólo participantes infantiles autorizados por Contacts; aplicar políticas de no divulgación personal y de prevención. |
-| CHILD↔ADULT propio | Implementado en M4.5 cuando existe autorización actual de tutela o contacto adulto válida. Moderation distingue dirección y fuente de autorización para aplicar políticas diferentes. |
-| CHILD↔adulto ajeno | No autorizado por ser ADULT ni por ser tutor de otro niño. |
-| ADULT↔ADULT / grupos | Fuera del MVP. |
+La implementación final utiliza cinco `PolicyScope`:
 
-Los tutores PRIMARY y SECONDARY vigentes pueden supervisar mediante backend las conversaciones autorizadas del menor conforme al contrato de M4.5. La API de supervisión permanece deshabilitada por defecto mediante `M45_SUPERVISION_API_ENABLED=False`. El chat familiar NO debe presentarse como confidencial frente al otro tutor autorizado.
+- `CHILD_TO_CHILD`;
+- `CHILD_TO_GUARDIAN`;
+- `GUARDIAN_TO_CHILD`;
+- `CHILD_TO_AUTHORIZED_ADULT`;
+- `AUTHORIZED_ADULT_TO_CHILD`.
 
-**Nota histórica, supersedida por §20 y §26:** inicialmente quedó pendiente definir la política de contenido adulto→menor. El contrato técnico M5.0 posterior estableció que `GUARDIAN_TO_CHILD` y `AUTHORIZED_ADULT_TO_CHILD` también están sujetos a Moderation; ser tutor o adulto autorizado no exime amenazas, solicitudes sexuales ni otras reglas explícitamente habilitadas.
+`CHILD_TO_CHILD` utiliza la autorización vigente de Contacts.
+
+Las conversaciones entre menor y adulto utilizan la `Conversation` física `CHILD_ADULT` incorporada en M4.5. El scope se deriva de la dirección del mensaje y de la fuente vigente de autorización.
+
+Cuando el adulto es tutor propio del menor, la autorización proviene de `GuardianRelationship` y los scopes son `CHILD_TO_GUARDIAN` o `GUARDIAN_TO_CHILD`.
+
+Cuando el adulto es un contacto autorizado no tutor, la autorización proviene de Contacts y los scopes son `CHILD_TO_AUTHORIZED_ADULT` o `AUTHORIZED_ADULT_TO_CHILD`.
+
+Ser una cuenta `ADULT`, pertenecer a la misma familia o ser tutor de otro menor no concede por sí mismo permiso de comunicación.
+
+El contenido enviado por adultos también atraviesa Moderation. La condición de tutor o contacto autorizado no exime amenazas explícitas, solicitudes sexuales dirigidas ni otras reglas activas de `m5-v1`.
+
+`ADULT_TO_ADULT`, grupos y audio/media permanecen fuera del alcance de M5.
 
 ---
 
 ## 6. Protección de datos, criptografía y responsabilidades
 
-- M4 implementa cifrado de aplicación con AES-256-GCM, `ConversationKey` lazy, KEK separada y autorización transaccional; M5 debe integrarse sin debilitar esas garantías.
-- Propuesta pendiente de diseño técnico: la evaluación preventiva trabaja sobre plaintext sólo durante el procesamiento autorizado; evitar copias en claro persistidas por Moderation. El alcance exacto de la transacción y el lugar de evaluación no están decididos.
-- Minimizar resultados, señales, auditoría y notificaciones: no registrar contraseñas, PIN, teléfonos, domicilios ni el texto íntegro del mensaje en logs/metricas/alertas externas.
-- Asegurar aislamiento por menor, familia y conversación; las señales tampoco deben filtrar datos de un menor a los tutores de otro.
-- La supervisión ordinaria de los adultos es una capacidad prevista, no una justificación para divulgar contenido indiscriminadamente por canales externos.
+Messaging conserva su cifrado de aplicación AES-256-GCM, `ConversationKey`, DEK y KEK externa. M5 no modifica el contrato criptográfico histórico de los Messages.
+
+El body normalizado se utiliza en plaintext únicamente durante el procesamiento autorizado en memoria.
+
+Para una operación nueva, Moderation se ejecuta después de la revalidación de autorización actual y antes de crear una nueva `ConversationKey`, cifrar o persistir un nuevo `Message`.
+
+`ModerationDecision` persiste metadata estructurada y un fingerprint HMAC-SHA256 versionado. No persiste el body del mensaje ni fragmentos coincidentes.
+
+`ModerationSignal` persiste categoría, `rule_code`, efecto de entrega, nivel de protección y timestamps. No persiste teléfonos, correos, domicilios, PIN, passwords ni otros valores sensibles detectados.
+
+Un resultado `BLOCK`:
+
+- persiste `ModerationDecision` y sus señales;
+- no crea `Message`;
+- no consume `sequence`;
+- no produce realtime.
+
+Un resultado `ALLOW` o `ALLOW_WITH_FLAG` persiste el `Message` y su `ModerationDecision` dentro de la misma frontera transaccional.
+
+El contenido plaintext no forma parte del contrato ordinario M5→M6.
+
+La existencia de supervisión parental tampoco autoriza a Moderation a duplicar o divulgar plaintext mediante logs, métricas, auditoría o notificaciones externas.
 
 ---
 
-## 7. Backlog de diseño técnico / decisiones que FALTAN antes de implementar
+## 7. Resolución del backlog técnico y pendientes posteriores a M5
 
-- [ ] **Arquitectura de dependencia:** ubicar la extensión de Families y chat familiar en el roadmap y verificar la compatibilidad de modelos actuales (`Conversation`/`ContactPair` y `GuardianRelationship`).
-- [ ] **Activación por doble tutela:** identidad/autorización de los dos adultos, aceptación, cuentas existentes, revocaciones y estado del chat ante pérdida de un tutor.
-- [ ] **Flujo de evaluación:** orden exacto con autorización, idempotencia, locks y transacciones de M4; latencia/timeout; fallo de reglas o infraestructura; comportamiento seguro sin bloquear injustificadamente pedidos de ayuda.
-- [ ] **Detección concreta:** catálogo/versionado de reglas, normalización, español rioplatense, variaciones y pruebas de frases citadas, negación, apodos, relatos y false positives/negatives.
-- [ ] **Precedencia final:** combinación de reglas de BLOCK, observación, señal prioritaria y mensajes dirigidos a adultos propios. Política explícita de contenido adulto→menor.
-- [ ] **Persistencia:** qué se guarda de decisiones y mensajes bloqueados, retención/borrado, acceso, protección de metadatos y evidencia mínima para un pedido grave sin duplicar plaintext.
-- [ ] **Idempotencia y concurrencia:** retry de `client_message_id`, cambios de política/reglas durante un retry, reintentos de alertas y eventos post-commit.
-- [ ] **Contrato M5→M6/M7:** tipado de señales, severidad prioritaria, deduplicación y responsabilidades; no fingir disponibilidad de alertas M7 antes de implementarlas.
-- [ ] **Alertas y supervisión:** experiencia de entrega fallida, exposición de contenido, acceso cruzado y límite de protección familiar; evaluación de seguridad/protección infantil antes de usar menores reales.
-- [ ] **Pruebas de aceptación:** matriz de categorías, falsos positivos/negativos, seguridad, control de acceso, privacidad, cifrado, fallos, API/WebSocket y E2E Web/Mobile.
-- [ ] **Salida al usuario:** copy infantil comprensible que distinga «mensaje no enviado», «se registró un aviso» y «adulto notificado» según el estado real.
+Los puntos que condicionaban la implementación de Moderation quedaron resueltos durante M5:
 
-**Puerta de implementación actualizada:** la rama `feat/m5-moderation` ya fue creada desde el cierre de M4.5. Antes de crear modelos o migraciones de M5 debe quedar versionado el contrato técnico de persistencia, idempotencia, integración con Messaging, protección de plaintext y respuesta de bloqueo. Antes de utilizar mensajes de menores reales sigue siendo obligatorio validar el circuito efectivo de alertas, los riesgos de acceso por tutores implicados, la comunicación segura y el manejo de fallos. M5 por sí solo NO satisface esa puerta de seguridad.
+- [x] arquitectura de dependencia sobre M4.5;
+- [x] integración con los dos SEND paths;
+- [x] orden de evaluación dentro de `authorization_transaction()`;
+- [x] catálogo determinístico versionado `m5-v1`;
+- [x] normalización y matching derivados sólo en memoria;
+- [x] precedencia de múltiples reglas;
+- [x] persistencia de `ModerationDecision` y `ModerationSignal`;
+- [x] representación durable de `BLOCK` sin `Message`;
+- [x] fingerprint HMAC-SHA256 versionado;
+- [x] idempotencia de mensajes admitidos y bloqueados;
+- [x] compatibilidad con replays históricos pre-M5;
+- [x] concurrencia sobre PostgreSQL;
+- [x] respuesta HTTP segura para `BLOCK`;
+- [x] minimización de plaintext;
+- [x] contrato estructurado M5→M6/M7.
+
+Permanecen fuera del alcance de M5:
+
+- [ ] correlación temporal, contexto y recurrencia de señales: M6 Risk;
+- [ ] creación, persistencia, destinatarios, reintentos y entrega de alertas: M7 Alerts & Notifications;
+- [ ] panel completo de supervisión Web/Mobile: M8 Supervision;
+- [ ] clasificación lingüística general o basada en IA;
+- [ ] redacción automática del contenido bloqueado;
+- [ ] reglas standalone completas para `VERBAL_AGGRESSION` y `MEETING_REQUEST`;
+- [ ] validación con menores reales.
+
+La última restricción es deliberada: antes de trabajar con menores reales debe revisarse el circuito de protección y, en particular, el riesgo de que una futura alerta pueda llegar a un tutor potencialmente implicado.
+
+M5 no afirma que una señal prioritaria haya producido una alerta real.
 
 ---
 
 ## 8. Evidencia y estado
 
-Al corte de este documento, las decisiones de M5 son **funcionales**. No se registran aquí nuevos commits, migraciones, tests ni despliegues de M5 porque todavía no existen. El tag `m4-messaging-v1.0` acredita únicamente M4.
+M5 fue desarrollado sobre la rama `feat/m5-moderation`, creada desde el cierre de M4.5.
 
-**Próximo trabajo acordable:** auditar los contratos existentes de Families/Messaging para las extensiones, congelar el roadmap de implementación, definir el contrato técnico de Moderation y la política operativa de alertas antes de cualquier validación con menores reales.
+El checkpoint de código desplegado y validado en staging es `b5b95e0`.
+
+La validación local final registró:
+
+- 7/7 pruebas específicas de concurrencia y privacidad de M5;
+- 13/13 pruebas conjuntas de concurrencia M4 + M5;
+- 212/212 pruebas del gate dirigido Messaging + Moderation;
+- 1454/1454 pruebas de regresión completa del backend;
+- `makemigrations --check --dry-run` sin cambios;
+- `manage.py check` sin issues;
+- `git diff --check` limpio.
+
+El candidato construido en staging superó 136/136 pruebas específicas antes de aplicar la migración.
+
+La única migración nueva de M5 es `moderation.0001_initial`, aplicada correctamente en staging.
+
+El smoke funcional de staging validó con datos sintéticos:
+
+- `ALLOW`;
+- replay idempotente de `ALLOW`;
+- `ALLOW_WITH_FLAG + PRIORITY_SIGNAL`;
+- `BLOCK`;
+- replay idempotente de `BLOCK`;
+- conflicto `409` al reutilizar el mismo `client_message_id` con contenido incompatible;
+- respuesta pública `422 message_blocked` sin detalles de reglas;
+- `CHILD_TO_CHILD`;
+- `CHILD_TO_GUARDIAN`;
+- AAD v2 para mensajería con tutor;
+- ausencia de `Message` para `BLOCK`;
+- ausencia de consumo de `sequence` para `BLOCK`;
+- persistencia de Decisions y Signals;
+- fingerprints HMAC de 32 bytes;
+- ausencia de campos de plaintext en los modelos de Moderation.
+
+Después del reboot completo de staging se verificó nuevamente:
+
+- recuperación automática mediante `heykids-staging.service`;
+- runtime M5 preservado;
+- PostgreSQL y Redis recuperados correctamente;
+- migración `moderation.0001_initial` aplicada;
+- clave HMAC disponible con versión `moderation-staging-v1`;
+- cinco `ModerationDecision` de smoke preservadas;
+- tres Messages admitidos preservados;
+- dos operaciones `BLOCK` todavía sin `Message`;
+- replays idempotentes sin crear nuevas Decisions;
+- sequences sin cambios;
+- health final correcto;
+- logs finales sin errores.
+
+El cierre operativo de M5 queda acreditado por esta evidencia.
 
 ---
 
-# Adenda M5.0 — Contrato técnico de Moderation sobre M4.5
-
-**Fecha:** 26/09/2026.
-
-**Branch:** `feat/m5-moderation`.
-
-**Baseline de partida:** `m4.5-family-messaging-v1.0` / `24d3a07`.
-
-**Estado:** contrato técnico aprobado para iniciar implementación incremental. Esta adenda no acredita modelos, migraciones, reglas, tests ni despliegue de M5 todavía.
-
 ## 9. Estado real auditado al iniciar M5
+
+> Esta sección conserva el snapshot técnico previo a la implementación de M5 para trazabilidad histórica. No describe el estado final del milestone.
 
 Al abrir M5 se verificó que:
 
-- `modules/moderation` todavía no existe;
-- Moderation todavía no está registrado en `INSTALLED_APPS`;
+- al abrir M5, `modules/moderation` todavía no existía;
+- al abrir M5, Moderation todavía no estaba registrado en `INSTALLED_APPS`;
 - Messaging posee dos caminos productivos de escritura:
   - `modules.messaging.services.send_message()` para `CHILD_CHILD`;
   - `modules.messaging.adult_message_services.send_child_adult_message()` para `CHILD_ADULT`;
@@ -212,7 +312,7 @@ Messaging sigue siendo responsable de:
 - idempotencia histórica de mensajes ya creados;
 - realtime posterior al commit.
 
-Moderation será responsable de:
+Moderation es responsable de:
 
 - evaluar el plaintext normalizado únicamente durante procesamiento autorizado;
 - ejecutar reglas determinísticas locales;
@@ -289,7 +389,7 @@ El engine puede construir representaciones derivadas exclusivamente en memoria p
 
 Estas representaciones no reemplazan el body canónico de Messaging y no deben persistirse como copias completas del mensaje.
 
-## 13. Persistencia propuesta y aprobada
+## 13. Persistencia aprobada e implementada
 
 ### 13.1. `ModerationDecision`
 
@@ -587,7 +687,7 @@ El engine puro no depende de infraestructura externa.
 
 Errores esperables de configuración del módulo —por ejemplo, ausencia o invalidez de la clave HMAC— son errores de infraestructura/configuración y no deben transformarse silenciosamente en `ALLOW`.
 
-La política inicial será fail-closed respecto de la creación del Message cuando Moderation no puede producir y persistir una decisión confiable:
+La política implementada es fail-closed respecto de la creación del Message cuando Moderation no puede producir y persistir una decisión confiable:
 
 ```text
 no Decision durable
@@ -645,27 +745,45 @@ READ
 
 Esos estados siguen perteneciendo a Alerts & Notifications.
 
-## 24. Primer bloque de implementación
+## 24. Roadmap de implementación y estado final
 
-El orden aprobado para iniciar código es:
+La secuencia original fue ajustada durante el desarrollo para separar la persistencia idempotente de la integración de los SEND paths.
 
-```text
-M5.1  scaffold modules.moderation
-M5.2  enums + DTOs + fingerprint provider
-M5.3  ModerationDecision + ModerationSignal + migration
-M5.4  engine puro y combinación de resultados
-M5.5  catálogo de reglas determinísticas v1
-M5.6  integración CHILD_CHILD
-M5.7  integración CHILD_ADULT
-M5.8  BLOCK HTTP + replay idempotente
-M5.9  concurrencia, privacidad y regresión
-M5.10 staging / smoke / reboot
-M5.11 cierre as-built
-```
+Estado as-built:
 
-No se implementarán detectores antes de contar con persistencia e idempotencia probadas.
+- `M5.0` — contrato técnico: CERRADO.
+- `M5.1` — scaffold `modules.moderation`: CERRADO.
+- `M5.2` — enums, DTOs y fingerprint provider: CERRADO.
+- `M5.3` — `ModerationDecision`, `ModerationSignal` y migración: CERRADO.
+- `M5.4` — engine puro y combinación de resultados: CERRADO.
+- `M5.5` — catálogo determinístico `m5-v1`: CERRADO.
+- `M5.6` — persistencia y replay idempotente: CERRADO.
+- `M5.7A` — integración `CHILD_CHILD`: CERRADO.
+- `M5.7B` — integración `CHILD_ADULT`: CERRADO.
+- `M5.8` — BLOCK HTTP y replay: CUBIERTO POR M5.7.
+- `M5.9` — concurrencia, privacidad y regresión: CERRADO.
+- `M5.10` — staging, smoke y reboot: CERRADO.
+- `M5.11` — cierre as-built: CERRADO.
 
-## 25. Definition of Ready para comenzar M5.1
+Commits principales:
+
+- `eb14c1e` — contrato técnico M5;
+- `51db80a` — scaffold Moderation;
+- `c109dc8` — contratos y fingerprint;
+- `520b17b` — persistencia Decision/Signal;
+- `b101a57` — engine puro;
+- `ce3f579` — catálogo determinístico M5 v1;
+- `175d135` — reglas determinísticas;
+- `70baf4a` — persistencia idempotente;
+- `90676ec` — documentación de HMAC;
+- `f2a98fc` — integración CHILD_CHILD;
+- `ec19eaa` — hardening CHILD_CHILD;
+- `776cf68` — integración CHILD_ADULT;
+- `b5b95e0` — concurrencia y privacidad.
+
+M5.8 no necesitó un commit artificial separado: el contrato HTTP `422`, el replay de operaciones `BLOCK` y los conflictos idempotentes quedaron implementados y probados dentro de las integraciones de Messaging.
+
+## 25. Definition of Ready histórica para comenzar M5.1
 
 ```text
 Branch M5 creada                         OK
@@ -684,7 +802,7 @@ plaintext minimization definida         OK
 contrato M5→M6/M7 definido              OK
 ```
 
-**Resultado: M5.0 — Technical Contract listo para versionar y habilitar M5.1.**
+**Resultado histórico:** este Definition of Ready habilitó M5.1 y quedó satisfecho antes de iniciar la implementación.
 
 ---
 
@@ -808,3 +926,284 @@ PRIORITY_SIGNAL > ORDINARY_SIGNAL > NONE
 `m5-v1` prioriza precisión sobre cobertura. No detectar una construcción
 lingüística indirecta no autoriza a ampliar regex de manera especulativa
 sin actualizar primero este catálogo y sus pruebas.
+---
+
+## 27. Arquitectura as-built de M5
+
+M5 quedó implementado como un módulo interno del monolito modular Django, sin incorporar un servicio distribuido ni una dependencia de IA.
+
+Los dos caminos productivos de escritura integrados son:
+
+- `modules.messaging.services.send_message()` para `CHILD_CHILD`;
+- `modules.messaging.adult_message_services.send_child_adult_message()` para `CHILD_ADULT`.
+
+Para una operación nueva, el flujo efectivo es:
+
+1. normalización canónica del body en Messaging;
+2. resolución de replay histórico;
+3. controles previos de admisión y rate limiting;
+4. entrada a `authorization_transaction()`;
+5. adquisición de locks de negocio;
+6. segunda comprobación de idempotencia;
+7. revalidación de autorización vigente;
+8. derivación del `PolicyScope`;
+9. ejecución local de `Moderation.evaluate()`;
+10. persistencia según la decisión;
+11. commit transaccional;
+12. realtime post-commit únicamente si existe un `Message` admitido.
+
+Para `ALLOW` y `ALLOW_WITH_FLAG`:
+
+- se crea el `Message`;
+- se persiste `ModerationDecision`;
+- se persisten las señales aplicables;
+- se consume exactamente una `sequence`;
+- el realtime se despacha después del commit.
+
+Para `BLOCK`:
+
+- se persiste `ModerationDecision`;
+- se persisten las señales aplicables;
+- no se crea `Message`;
+- no se crea una nueva `ConversationKey` por esa operación;
+- no se consume `sequence`;
+- no se despacha realtime;
+- después del commit se expone el resultado público de bloqueo.
+
+El engine es determinístico y local. Durante la evaluación no realiza llamadas HTTP, Redis, IA ni dependencias de red.
+
+Los scopes finales son:
+
+- `CHILD_TO_CHILD`;
+- `CHILD_TO_GUARDIAN`;
+- `GUARDIAN_TO_CHILD`;
+- `CHILD_TO_AUTHORIZED_ADULT`;
+- `AUTHORIZED_ADULT_TO_CHILD`.
+
+Los dos ejes de decisión permanecen independientes:
+
+- delivery: `BLOCK > ALLOW_WITH_FLAG > ALLOW`;
+- protection: `PRIORITY_SIGNAL > ORDINARY_SIGNAL > NONE`.
+
+---
+
+## 28. Persistencia, fingerprint e idempotencia as-built
+
+`ModerationDecision` representa la decisión durable correspondiente a una operación identificada por `(sender, client_message_id)`.
+
+La entidad persiste:
+
+- `conversation`;
+- `sender`;
+- `client_message_id`;
+- `policy_scope`;
+- `delivery_decision`;
+- `protection_level`;
+- `policy_version`;
+- `body_fingerprint`;
+- `fingerprint_key_version`;
+- `message`, nullable;
+- `created_at`.
+
+La base impone unicidad sobre `(sender, client_message_id)`.
+
+Una decisión `BLOCK` debe tener `message = NULL`.
+
+Una decisión `ALLOW` o `ALLOW_WITH_FLAG` debe estar asociada al `Message` admitido.
+
+`ModerationSignal` persiste:
+
+- `decision`;
+- `category`;
+- `rule_code`;
+- `delivery_effect`;
+- `protection_level`;
+- `created_at`.
+
+La combinación `(decision, rule_code)` es única.
+
+Moderation no persiste el body, snippets coincidentes, teléfono, correo, domicilio, PIN, password ni otros secretos detectados.
+
+El fingerprint utiliza HMAC-SHA256 con clave externa versionada. El material canónico incorpora:
+
+- dominio de uso;
+- sender;
+- conversation;
+- `client_message_id`;
+- body normalizado por Messaging.
+
+La semántica final de replay es:
+
+- un `Message` histórico pre-M5 conserva su mecanismo de replay mediante descifrado y comparación;
+- una operación M5 admitida valida el fingerprint histórico y devuelve el mismo `Message`;
+- una operación M5 `BLOCK` valida el fingerprint histórico y vuelve a producir `message_blocked` sin ejecutar nuevamente la política;
+- reutilizar el mismo `client_message_id` con body o destino incompatibles produce `idempotency_conflict`;
+- un replay no consume una nueva `sequence`;
+- un replay no genera una nueva Decision;
+- un replay admitido no vuelve a cifrar ni redispatcha realtime.
+
+La serialización de operaciones concurrentes se apoya en `authorization_transaction()` y en las restricciones de unicidad de PostgreSQL.
+
+---
+
+## 29. Staging, backup, rollback y recuperación
+
+El código productivo desplegado y validado corresponde a:
+
+- commit: `b5b95e079aafb2c9d214ea8f1b3db1b786a73a2f`;
+- imagen: `sha256:b8ba9e0008ce85735a02dffc314f7b6b62aac6e59141eb0f822ca294d0610f56`;
+- tag: `heykids-staging-backend:m5-b5b95e0`.
+
+Antes del despliegue M5 se preservó explícitamente el runtime anterior mediante:
+
+- `heykids-staging-backend:rollback-pre-m5-m4.5-b3f70f1`.
+
+El backup PostgreSQL pre-M5 quedó en:
+
+- `/opt/heykids/staging/backups/postgres-pre-m5-20260926-143743.dump`.
+
+Su SHA-256 es:
+
+- `4e360ad777251e7f3955f4e17bcc5f35adb6642578c6c2aff0c27f94a192c37d`.
+
+`pg_restore --list` validó el dump con 375 líneas de inventario.
+
+El environment pre-M5 quedó respaldado en:
+
+- `/opt/heykids/staging/env/staging.env.pre-m5-20260926-143743`.
+
+La clave de fingerprint de Moderation se generó directamente en la VPS después de ese checkpoint, sin imprimir su material.
+
+Configuración validada:
+
+- versión: `moderation-staging-v1`;
+- longitud efectiva: 32 bytes;
+- Base64 válido;
+- distinta de `DJANGO_SECRET_KEY`;
+- distinta de `MESSAGING_KEK_B64`.
+
+El material HMAC no forma parte de PostgreSQL, Git ni de la imagen Docker. La recuperación de decisiones M5 que requieran validar fingerprints históricos depende de conservar externamente la clave correspondiente a su `fingerprint_key_version`.
+
+La migración aplicada en staging es:
+
+- `moderation.0001_initial`.
+
+El candidato previo al cutover superó 136/136 pruebas específicas.
+
+El smoke funcional válido quedó registrado en:
+
+- `/opt/heykids/staging/backups/m5-smoke-pre-reboot-20260926-145109.log`.
+
+SHA-256 del smoke válido:
+
+- `3e524f2d1c77a2b2b26cd2d1d93baec6904b178c0bba92b01bdabddf439fc0a4`.
+
+El primer intento del harness de smoke falló antes de efectuar una operación funcional porque el script utilizaba atributos inexistentes de `Conversation` para identificar participantes `CHILD_CHILD`.
+
+El error se corrigió exclusivamente en el harness de validación. No se modificó código productivo, no se requirió rollback y el smoke posterior quedó completamente GREEN.
+
+Durante el reboot completo se verificó:
+
+- `heykids-staging.service` habilitado;
+- recuperación automática del stack;
+- recreación prevista del backend;
+- preservación de PostgreSQL;
+- preservación de Redis;
+- misma imagen M5 después del reboot;
+- `moderation.0001_initial` aplicada;
+- HMAC disponible;
+- health de Django, PostgreSQL y Redis correcto.
+
+La validación post-reboot confirmó:
+
+- 5/5 `ModerationDecision` del smoke preservadas;
+- 3/3 Messages admitidos preservados;
+- 2/2 operaciones `BLOCK` todavía sin `Message`;
+- IDs de las Decisions preservados;
+- fingerprints de 32 bytes preservados;
+- `fingerprint_key_version` preservada;
+- replays `ALLOW`, `ALLOW_WITH_FLAG` y `BLOCK` idempotentes;
+- ninguna nueva Decision creada por los replays;
+- ninguna `sequence` modificada por los replays;
+- logs finales sin errores.
+
+La advertencia de deprecación emitida por Uvicorn sobre la implementación `websockets` es deuda técnica de runtime y no un fallo funcional de M5.
+
+---
+
+## 30. Límites explícitos de M5
+
+M5 no utiliza IA.
+
+`m5-v1` prioriza precisión sobre cobertura y no pretende resolver lenguaje natural general ni inferir intención.
+
+Permanecen fuera de M5:
+
+- correlación temporal y recurrencia: M6 Risk;
+- creación y entrega de alertas: M7 Alerts & Notifications;
+- panel completo de supervisión: M8 Supervision;
+- clasificación lingüística general;
+- redacción automática de contenido bloqueado;
+- E2EE;
+- grupos;
+- audio y media.
+
+`VERBAL_AGGRESSION` no incorpora en `m5-v1` un diccionario automático general de insultos ni una regla standalone de `BLOCK`.
+
+`MEETING_REQUEST` tampoco incorpora una regla standalone completa. Los casos explícitos de información personal, amenazas o coerción se procesan mediante las categorías correspondientes.
+
+Una `PRIORITY_SIGNAL` no equivale a:
+
+- alerta creada;
+- alerta enviada;
+- alerta entregada;
+- alerta leída.
+
+M5 tampoco intenta determinar si un relato describe un hecho real.
+
+Antes de utilizar mensajes o datos de menores reales sigue siendo obligatoria una revisión específica de seguridad y protección infantil, especialmente por el riesgo de que un futuro circuito de alertas notifique a un tutor potencialmente implicado.
+
+---
+
+## 31. Estado final del milestone
+
+Estado técnico final:
+
+- contrato funcional: CERRADO;
+- contrato técnico: CERRADO;
+- scaffold Moderation: CERRADO;
+- persistencia Decision/Signal: CERRADO;
+- migración `moderation.0001_initial`: CERRADO;
+- fingerprint HMAC versionado: CERRADO;
+- engine determinístico: CERRADO;
+- catálogo `m5-v1`: CERRADO;
+- integración `CHILD_CHILD`: CERRADO;
+- integración `CHILD_ADULT`: CERRADO;
+- HTTP `BLOCK`: CERRADO;
+- replay idempotente: CERRADO;
+- concurrencia: CERRADO;
+- privacidad: CERRADO;
+- regresión backend 1454/1454: GREEN;
+- gate candidato staging 136/136: GREEN;
+- smoke funcional staging: GREEN;
+- backup pre-M5: VALIDADO;
+- rollback de imagen: PREPARADO;
+- reboot: GREEN;
+- recuperación automática systemd: GREEN;
+- persistencia post-reboot: GREEN;
+- health final: GREEN;
+- logs finales: SIN ERRORES.
+
+M5 — Moderation queda implementado, probado y validado operacionalmente en staging.
+
+El milestone entrega moderación preventiva determinística integrada con ambos SEND paths productivos y mantiene una frontera explícita con Risk, Alerts & Notifications y Supervision.
+
+El checkpoint de código productivo desplegado es `b5b95e0`.
+
+El cierre de M5.11 es exclusivamente documental y no requiere reconstruir la imagen desplegada.
+
+El tag final definido para el milestone es `m5-moderation-v1.0`.
+
+---
+
+**Fin — M5 Moderation / As-Built Final v1.0**
