@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "modules.families.apps.FamiliesConfig",
     "modules.contacts.apps.ContactsConfig",
     "modules.messaging.apps.MessagingConfig",
+    "modules.moderation.apps.ModerationConfig",
     "modules.audit.apps.AuditConfig",
 ]
 
