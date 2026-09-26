@@ -1,5 +1,14 @@
 from rest_framework.exceptions import APIException
 
+from modules.moderation.exceptions import (
+    FingerprintKeyUnavailableError,
+    ModerationConfigurationError,
+    ModerationDomainError,
+    ModerationIdempotencyConflictError,
+    ModerationStateError,
+    ModerationValidationError,
+)
+
 from modules.messaging.crypto import (
     CryptoConfigurationError,
     CryptoIntegrityError,
@@ -10,6 +19,7 @@ from modules.messaging.exceptions import (
     CommunicationUnavailableError,
     ConversationScopeError,
     IdempotencyConflictError,
+    MessageBlockedError,
     MessagingDomainError,
     MessagingInvalidRequestError,
     MessagingResourceNotFoundError,
@@ -71,6 +81,18 @@ class MessagingIdempotencyConflictAPIError(
     messaging_code = "idempotency_conflict"
 
 
+class MessagingMessageBlockedAPIError(
+    MessagingAPIException
+):
+    status_code = 422
+    default_detail = (
+        "El mensaje no se envió por las reglas "
+        "de seguridad del chat."
+    )
+    default_code = "message_blocked"
+    messaging_code = "message_blocked"
+
+
 class MessagingServiceUnavailableAPIError(
     MessagingAPIException
 ):
@@ -117,7 +139,16 @@ def translate_messaging_error(exc):
 
     if isinstance(
         exc,
-        IdempotencyConflictError,
+        MessageBlockedError,
+    ):
+        return MessagingMessageBlockedAPIError()
+
+    if isinstance(
+        exc,
+        (
+            IdempotencyConflictError,
+            ModerationIdempotencyConflictError,
+        ),
     ):
         return MessagingIdempotencyConflictAPIError()
 
@@ -132,6 +163,8 @@ def translate_messaging_error(exc):
         (
             CryptoConfigurationError,
             KeyUnavailableError,
+            ModerationConfigurationError,
+            FingerprintKeyUnavailableError,
         ),
     ):
         return MessagingServiceUnavailableAPIError()
@@ -142,13 +175,18 @@ def translate_messaging_error(exc):
             CryptoIntegrityError,
             CryptoValidationError,
             MessagingStateError,
+            ModerationValidationError,
+            ModerationStateError,
         ),
     ):
         return MessagingInternalAPIError()
 
     if isinstance(
         exc,
-        MessagingDomainError,
+        (
+            MessagingDomainError,
+            ModerationDomainError,
+        ),
     ):
         return MessagingInternalAPIError()
 

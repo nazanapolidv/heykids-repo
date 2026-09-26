@@ -15,6 +15,7 @@ from rest_framework.views import APIView
 from modules.accounts.permissions import IsChild
 from modules.contacts.permissions import IsActiveAccount
 from modules.messaging.crypto import MessagingCryptoError
+from modules.moderation.exceptions import ModerationDomainError
 from modules.messaging.exceptions import (
     MessagingDomainError,
 )
@@ -200,6 +201,7 @@ def _translate_domain_call(callable_, *args, **kwargs):
     except (
         MessagingDomainError,
         MessagingCryptoError,
+        ModerationDomainError,
     ) as exc:
         raise translate_messaging_error(exc) from exc
 

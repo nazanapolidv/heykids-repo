@@ -24,6 +24,7 @@ from modules.messaging.exceptions import (
     ConversationNotFoundError,
     ConversationScopeError,
     IdempotencyConflictError,
+    MessageBlockedError,
     MessagingStateError,
     RelationshipNotFoundError,
 )
@@ -42,6 +43,21 @@ from modules.messaging.validation import (
 )
 from modules.messaging.authorization import (
     current_communication_authorization,
+)
+
+from modules.moderation.enums import (
+    DeliveryDecision,
+    PolicyScope,
+)
+from modules.moderation.exceptions import (
+    ModerationIdempotencyConflictError,
+    ModerationStateError,
+)
+from modules.moderation.rules import evaluate_message
+from modules.moderation.services import (
+    find_moderation_decision,
+    persist_moderation_decision,
+    resolve_moderation_replay,
 )
 
 @dataclass(frozen=True)
@@ -437,6 +453,93 @@ def resolve_conversation(
             created=False,
         )
 
+def _resolve_moderation_send_replay(
+    *,
+    existing_decision,
+    requested_conversation_id,
+    normalized_body,
+) -> SendMessageResult:
+    """
+    Resuelve una operación idempotente ya gobernada por M5.
+
+    No vuelve a ejecutar la policy actual. El body se verifica
+    contra el fingerprint histórico de la Decision.
+    """
+
+    try:
+        replay = resolve_moderation_replay(
+            existing_decision=existing_decision,
+            requested_conversation_id=(
+                requested_conversation_id
+            ),
+            normalized_body=normalized_body,
+        )
+    except ModerationIdempotencyConflictError as exc:
+        # Conserva el contrato público/histórico de Messaging.
+        raise IdempotencyConflictError(
+            "client_message_id ya fue utilizado "
+            "de forma incompatible."
+        ) from exc
+
+    decision = replay.decision
+
+    if (
+        decision.policy_scope
+        != PolicyScope.CHILD_TO_CHILD
+    ):
+        raise ModerationStateError(
+            "ModerationDecision posee un scope "
+            "incompatible con CHILD_CHILD."
+        )
+
+    if (
+        decision.delivery_decision
+        == DeliveryDecision.BLOCK
+    ):
+        if decision.message_id is not None:
+            raise ModerationStateError(
+                "Una ModerationDecision BLOCK no puede "
+                "referenciar un Message."
+            )
+
+        raise MessageBlockedError(
+            "El mensaje fue bloqueado por Moderation."
+        )
+
+    if decision.delivery_decision not in {
+        DeliveryDecision.ALLOW,
+        DeliveryDecision.ALLOW_WITH_FLAG,
+    }:
+        raise ModerationStateError(
+            "ModerationDecision posee una decisión "
+            "de entrega inválida."
+        )
+
+    message = decision.message
+
+    if message is None:
+        raise ModerationStateError(
+            "ModerationDecision admitida no posee Message."
+        )
+
+    if (
+        message.conversation_id
+        != decision.conversation_id
+        or message.sender_id != decision.sender_id
+        or message.client_message_id
+        != decision.client_message_id
+    ):
+        raise ModerationStateError(
+            "ModerationDecision y Message históricos "
+            "son inconsistentes."
+        )
+
+    return SendMessageResult(
+        message=message,
+        created=False,
+    )
+
+
 def send_message(
     *,
     conversation_id,
@@ -449,9 +552,12 @@ def send_message(
     """
     Crea un Message o resuelve un replay idempotente.
 
-    Un replay idéntico puede resolverse incluso si posteriormente
-    la comunicación fue bloqueada o revocada. Un mensaje nuevo
-    siempre revalida autorización actual dentro del gate global.
+    Desde M5, toda operación nueva CHILD_CHILD se evalúa antes
+    de materializar ConversationKey o Message.
+
+    Los Message históricos previos a M5 conservan el mecanismo
+    de replay basado en descifrado. Las operaciones M5 utilizan
+    ModerationDecision + fingerprint histórico.
     """
 
     normalized_body = normalize_message_body(body)
@@ -462,40 +568,63 @@ def send_message(
     )
     provider = _provider_or_default(key_provider)
 
-    # Scope antes de consultar idempotencia para no permitir
-    # probing de mensajes pertenecientes a otra Conversation.
+    # Scope antes de consultar idempotencia para impedir probing
+    # de operaciones pertenecientes a otra Conversation.
     initial_conversation = _get_scoped_conversation(
         conversation_id=conversation_id,
         sender=sender,
     )
 
+    # M5: Decision es la fuente idempotente primaria.
+    existing_decision = find_moderation_decision(
+        sender_id=sender.pk,
+        client_message_id=(
+            normalized_client_message_id
+        ),
+    )
+
+    if existing_decision is not None:
+        return _resolve_moderation_send_replay(
+            existing_decision=existing_decision,
+            requested_conversation_id=(
+                initial_conversation.pk
+            ),
+            normalized_body=normalized_body,
+        )
+
+    # Compatibilidad con Message históricos previos a M5.
     existing = _find_idempotent_message(
         sender_id=sender.pk,
-        client_message_id=normalized_client_message_id,
+        client_message_id=(
+            normalized_client_message_id
+        ),
     )
 
     if existing is not None:
         return _resolve_idempotent_message(
             existing_message=existing,
-            requested_conversation_id=initial_conversation.pk,
+            requested_conversation_id=(
+                initial_conversation.pk
+            ),
             normalized_body=normalized_body,
             key_provider=provider,
         )
 
-    # Admission control operacional para una creación
-    # aparentemente nueva.
+    # Admission control operacional únicamente para una
+    # operación aparentemente nueva.
     #
-    # Se ejecuta deliberadamente antes del authorization gate:
-    # nunca mantenemos el advisory lock global de PostgreSQL
-    # mientras esperamos una dependencia de red como Redis.
+    # Sigue ejecutándose fuera del authorization gate porque
+    # puede depender de Redis.
     if before_create is not None:
         before_create()
 
-    with authorization_transaction():
-        # Orden de locks M4:
-        # authorization gate -> ContactPair -> Conversation
-        # -> ConversationKey -> Message INSERT.
+    blocked = False
+    send_result = None
 
+    with authorization_transaction():
+        # Orden:
+        # authorization gate -> ContactPair -> Conversation
+        # -> Moderation -> ConversationKey -> Message.
         pair = (
             ContactPair.objects
             .select_for_update()
@@ -528,9 +657,23 @@ def send_message(
                 "Conversation no disponible."
             ) from exc
 
-        # Segunda comprobación de idempotencia dentro de la
-        # frontera serializada. Es imprescindible para retries
-        # concurrentes.
+        # Segunda comprobación M5 dentro de la frontera
+        # serializada.
+        existing_decision = find_moderation_decision(
+            sender_id=sender.pk,
+            client_message_id=(
+                normalized_client_message_id
+            ),
+        )
+
+        if existing_decision is not None:
+            return _resolve_moderation_send_replay(
+                existing_decision=existing_decision,
+                requested_conversation_id=conversation.pk,
+                normalized_body=normalized_body,
+            )
+
+        # Compatibilidad con retries históricos pre-M5.
         existing = _find_idempotent_message(
             sender_id=sender.pk,
             client_message_id=(
@@ -558,7 +701,8 @@ def send_message(
 
         if (
             authorization is None
-            or authorization.conversation_type != "CHILD_CHILD"
+            or authorization.conversation_type
+            != "CHILD_CHILD"
             or authorization.authorization_type
             != "CONTACT_RELATIONSHIP"
         ):
@@ -576,79 +720,129 @@ def send_message(
                 "La comunicación no está disponible."
             )
 
-        key = _get_or_create_active_key(
-            conversation=conversation,
-            key_provider=provider,
+        evaluation = evaluate_message(
+            normalized_body=normalized_body,
+            policy_scope=PolicyScope.CHILD_TO_CHILD,
         )
 
-        dek = unwrap_dek(
-            wrapped_dek=bytes(key.wrapped_dek),
-            nonce=bytes(key.wrap_nonce),
-            conversation_key_id=key.pk,
-            conversation_id=conversation.pk,
-            key_version=key.version,
-            kek_version=key.kek_version,
-            key_provider=provider,
-        )
+        if (
+            evaluation.delivery_decision
+            == DeliveryDecision.BLOCK
+        ):
+            # Debe persistirse y COMMIT antes de convertirlo
+            # en la excepción pública message_blocked.
+            persist_moderation_decision(
+                conversation=conversation,
+                sender=sender,
+                client_message_id=(
+                    normalized_client_message_id
+                ),
+                normalized_body=normalized_body,
+                evaluation=evaluation,
+            )
+            blocked = True
 
-        sequence = conversation.next_message_sequence
-        message_id = uuid.uuid4()
+        else:
+            # Sólo los mensajes admitidos materializan key,
+            # cifrado, Message y sequence.
+            key = _get_or_create_active_key(
+                conversation=conversation,
+                key_provider=provider,
+            )
 
-        encrypted = encrypt_message(
-            plaintext=normalized_body,
-            dek=dek,
-            message_id=message_id,
-            conversation_id=conversation.pk,
-            sender_id=sender.pk,
-            authorization_relationship_id=relationship.pk,
-            client_message_id=(
-                normalized_client_message_id
-            ),
-            conversation_key_id=key.pk,
-        )
+            dek = unwrap_dek(
+                wrapped_dek=bytes(key.wrapped_dek),
+                nonce=bytes(key.wrap_nonce),
+                conversation_key_id=key.pk,
+                conversation_id=conversation.pk,
+                key_version=key.version,
+                kek_version=key.kek_version,
+                key_provider=provider,
+            )
 
-        message = Message.objects.create(
-            id=message_id,
-            conversation=conversation,
-            sequence=sequence,
-            sender=sender,
-            authorization_relationship=relationship,
-            client_message_id=(
-                normalized_client_message_id
-            ),
-            conversation_key=key,
-            ciphertext=encrypted.ciphertext,
-            nonce=encrypted.nonce,
-        )
+            sequence = (
+                conversation.next_message_sequence
+            )
+            message_id = uuid.uuid4()
 
-        conversation.next_message_sequence = sequence + 1
-        conversation.save(
-            update_fields=[
-                "next_message_sequence",
-            ]
-        )
-
-        # Sólo un Message realmente nuevo registra realtime.
-        #
-        # El callback queda asociado a la transacción exterior de
-        # authorization_transaction(). Django lo ejecuta después
-        # del COMMIT, cuando PostgreSQL ya liberó el advisory lock.
-        #
-        # robust=True aporta una segunda barrera: incluso un bug
-        # inesperado del callback no transforma un Message ya
-        # committed en un error durable de la operación.
-        transaction.on_commit(
-            partial(
-                dispatch_message_created,
-                message_id=message.pk,
+            encrypted = encrypt_message(
+                plaintext=normalized_body,
+                dek=dek,
+                message_id=message_id,
                 conversation_id=conversation.pk,
                 sender_id=sender.pk,
-                recipient_id=counterpart.pk,
-            ),
-            robust=True,
+                authorization_relationship_id=(
+                    relationship.pk
+                ),
+                client_message_id=(
+                    normalized_client_message_id
+                ),
+                conversation_key_id=key.pk,
+            )
+
+            message = Message.objects.create(
+                id=message_id,
+                conversation=conversation,
+                sequence=sequence,
+                sender=sender,
+                authorization_relationship=(
+                    relationship
+                ),
+                client_message_id=(
+                    normalized_client_message_id
+                ),
+                conversation_key=key,
+                ciphertext=encrypted.ciphertext,
+                nonce=encrypted.nonce,
+            )
+
+            # Message y Decision quedan bajo la misma
+            # authorization_transaction().
+            persist_moderation_decision(
+                conversation=conversation,
+                sender=sender,
+                client_message_id=(
+                    normalized_client_message_id
+                ),
+                normalized_body=normalized_body,
+                evaluation=evaluation,
+                message=message,
+            )
+
+            conversation.next_message_sequence = (
+                sequence + 1
+            )
+            conversation.save(
+                update_fields=[
+                    "next_message_sequence",
+                ]
+            )
+
+            transaction.on_commit(
+                partial(
+                    dispatch_message_created,
+                    message_id=message.pk,
+                    conversation_id=conversation.pk,
+                    sender_id=sender.pk,
+                    recipient_id=counterpart.pk,
+                ),
+                robust=True,
+            )
+
+            send_result = SendMessageResult(
+                message=message,
+                created=True,
+            )
+
+    # BLOCK nuevo: la Decision ya está committed.
+    if blocked:
+        raise MessageBlockedError(
+            "El mensaje fue bloqueado por Moderation."
         )
 
-        return SendMessageResult(
-            message=message,
-            created=True,
+    if send_result is None:
+        raise ModerationStateError(
+            "SEND CHILD_CHILD finalizó sin resultado."
         )
+
+    return send_result

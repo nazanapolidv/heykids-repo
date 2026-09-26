@@ -50,3 +50,12 @@ class MessagingInvalidRequestError(MessagingDomainError):
 
 class InvalidCursorError(MessagingInvalidRequestError):
     """El cursor de Messaging no es válido para esta operación."""
+
+
+class MessageBlockedError(MessagingDomainError):
+    """
+    El mensaje fue rechazado preventivamente por Moderation.
+
+    No debe transportar categorías, reglas, matches ni contenido
+    sensible hacia la capa HTTP.
+    """
