@@ -289,6 +289,20 @@ MESSAGING_KEK_B64 = os.environ.get(
     "",
 )
 
+# M5 — Moderation fingerprinting.
+#
+# Clave independiente utilizada exclusivamente para HMAC-SHA256
+# sobre el body normalizado y su contexto idempotente.
+# No reutilizar DJANGO_SECRET_KEY ni MESSAGING_KEK_B64.
+MODERATION_FINGERPRINT_KEY_VERSION = os.environ.get(
+    "MODERATION_FINGERPRINT_KEY_VERSION",
+    "",
+)
+MODERATION_FINGERPRINT_KEY_B64 = os.environ.get(
+    "MODERATION_FINGERPRINT_KEY_B64",
+    "",
+)
+
 # M4.5 — API administrativa de contactos adultos.
 #
 # Incluye ADD, intervenciones y consultas administrativas.
