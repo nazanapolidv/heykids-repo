@@ -48,6 +48,10 @@ from modules.moderation.enums import (
     PolicyScope,
     ProtectionLevel,
 )
+from modules.moderation.exceptions import (
+    ModerationConfigurationError,
+    ModerationStateError,
+)
 from modules.moderation.models import (
     ModerationDecision,
     ModerationSignal,
@@ -291,15 +295,18 @@ class M5ChildChildModerationServiceTests(
             "modules.messaging.services."
             "dispatch_message_created"
         ) as dispatch:
-            with self.assertRaises(
-                MessageBlockedError
-            ):
-                self._send(
-                    body="Te voy a matar",
-                    client_message_id=(
-                        client_message_id
-                    ),
-                )
+            with self.captureOnCommitCallbacks(
+                execute=True
+            ) as callbacks:
+                with self.assertRaises(
+                    MessageBlockedError
+                ):
+                    self._send(
+                        body="Te voy a matar",
+                        client_message_id=(
+                            client_message_id
+                        ),
+                    )
 
         decision = ModerationDecision.objects.get(
             sender=self.child_a,
@@ -339,6 +346,10 @@ class M5ChildChildModerationServiceTests(
         self.assertEqual(
             self.conversation.next_message_sequence,
             1,
+        )
+        self.assertEqual(
+            callbacks,
+            [],
         )
         dispatch.assert_not_called()
 
@@ -745,4 +756,118 @@ class M5ChildChildModerationHTTPTests(
         self.assertEqual(
             Message.objects.count(),
             0,
+        )
+
+    def test_m5cc_http_004_moderation_configuration_failure_is_503(
+        self,
+    ):
+        client_message_id = uuid.uuid4()
+
+        with patch(
+            "modules.messaging.services."
+            "persist_moderation_decision",
+            side_effect=ModerationConfigurationError(
+                "secret interno que no debe exponerse"
+            ),
+        ):
+            response = self._post(
+                body="Mensaje permitido",
+                client_message_id=client_message_id,
+            )
+
+        self.assertEqual(
+            response.status_code,
+            503,
+            response.data,
+        )
+        self.assertEqual(
+            response.data,
+            {
+                "error": {
+                    "code": "service_unavailable",
+                    "detail": (
+                        "No se pudo completar la operación."
+                    ),
+                }
+            },
+        )
+        self.assertNotIn(
+            "secret interno",
+            str(response.data),
+        )
+
+        self.assertEqual(
+            Message.objects.count(),
+            0,
+        )
+        self.assertEqual(
+            ModerationDecision.objects.count(),
+            0,
+        )
+        self.assertEqual(
+            ConversationKey.objects.filter(
+                conversation=self.conversation,
+            ).count(),
+            0,
+        )
+
+        self.conversation.refresh_from_db()
+
+        self.assertEqual(
+            self.conversation.next_message_sequence,
+            1,
+        )
+
+    def test_m5cc_http_005_moderation_state_failure_is_500(
+        self,
+    ):
+        client_message_id = uuid.uuid4()
+
+        with patch(
+            "modules.messaging.services."
+            "persist_moderation_decision",
+            side_effect=ModerationStateError(
+                "estado interno que no debe exponerse"
+            ),
+        ):
+            response = self._post(
+                body="Mensaje permitido",
+                client_message_id=client_message_id,
+            )
+
+        self.assertEqual(
+            response.status_code,
+            500,
+            response.data,
+        )
+        self.assertEqual(
+            response.data,
+            {
+                "error": {
+                    "code": "internal_error",
+                    "detail": (
+                        "No se pudo completar la operación."
+                    ),
+                }
+            },
+        )
+        self.assertNotIn(
+            "estado interno",
+            str(response.data),
+        )
+
+        self.assertEqual(
+            Message.objects.count(),
+            0,
+        )
+        self.assertEqual(
+            ModerationDecision.objects.count(),
+            0,
+        )
+
+        self.conversation.refresh_from_db()
+
+        self.assertEqual(
+            self.conversation.next_message_sequence,
+            1,
         )

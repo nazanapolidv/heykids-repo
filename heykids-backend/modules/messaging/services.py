@@ -502,6 +502,17 @@ def _resolve_moderation_send_replay(
                 "referenciar un Message."
             )
 
+        if Message.objects.filter(
+            sender_id=decision.sender_id,
+            client_message_id=(
+                decision.client_message_id
+            ),
+        ).exists():
+            raise ModerationStateError(
+                "Una ModerationDecision BLOCK posee un "
+                "Message durable incompatible."
+            )
+
         raise MessageBlockedError(
             "El mensaje fue bloqueado por Moderation."
         )
