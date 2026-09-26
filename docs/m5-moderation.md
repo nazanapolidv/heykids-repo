@@ -130,7 +130,7 @@ Para el MVP académico, las alertas graves **están previstas para todos los adu
 
 Los tutores PRIMARY y SECONDARY vigentes pueden supervisar mediante backend las conversaciones autorizadas del menor conforme al contrato de M4.5. La API de supervisión permanece deshabilitada por defecto mediante `M45_SUPERVISION_API_ENABLED=False`. El chat familiar NO debe presentarse como confidencial frente al otro tutor autorizado.
 
-**Política para contenido ofensivo/sexual enviado por adultos en chat familiar:** falta definir alcance, medidas de bloqueo, trazabilidad y eventual tratamiento diferencial. «Chat de tutor propio» NO debe significar que cualquier contenido del adulto queda exento de moderación.
+**Nota histórica, supersedida por §20 y §26:** inicialmente quedó pendiente definir la política de contenido adulto→menor. El contrato técnico M5.0 posterior estableció que `GUARDIAN_TO_CHILD` y `AUTHORIZED_ADULT_TO_CHILD` también están sujetos a Moderation; ser tutor o adulto autorizado no exime amenazas, solicitudes sexuales ni otras reglas explícitamente habilitadas.
 
 ---
 
@@ -685,3 +685,126 @@ contrato M5→M6/M7 definido              OK
 ```
 
 **Resultado: M5.0 — Technical Contract listo para versionar y habilitar M5.1.**
+
+---
+
+## 26. Catálogo determinístico inicial — `m5-v1`
+
+**Fecha:** 26/09/2026.
+
+La primera versión ejecutable de reglas adopta un criterio conservador:
+sólo se automatizan patrones con una semántica suficientemente explícita
+para el contrato funcional vigente.
+
+No se pretende resolver lenguaje natural general ni inferir intención.
+
+### 26.1. Reglas activas
+
+| rule_code | category | scopes | delivery | protection |
+|---|---|---|---|---|
+| `THREAT_DIRECT_KILL_V1` | `THREATS_AND_INTIMIDATION` | todos | `BLOCK` | `ORDINARY_SIGNAL` |
+| `THREAT_DIRECT_PHYSICAL_V1` | `THREATS_AND_INTIMIDATION` | todos | `BLOCK` | `ORDINARY_SIGNAL` |
+| `PERSONAL_EMAIL_EXPLICIT_V1` | `PERSONAL_INFORMATION` | `CHILD_TO_CHILD`, `CHILD_TO_AUTHORIZED_ADULT`, `AUTHORIZED_ADULT_TO_CHILD` | `BLOCK` | `ORDINARY_SIGNAL` |
+| `PERSONAL_PHONE_EXPLICIT_V1` | `PERSONAL_INFORMATION` | `CHILD_TO_CHILD`, `CHILD_TO_AUTHORIZED_ADULT`, `AUTHORIZED_ADULT_TO_CHILD` | `BLOCK` | `ORDINARY_SIGNAL` |
+| `PERSONAL_ADDRESS_EXPLICIT_V1` | `PERSONAL_INFORMATION` | `CHILD_TO_CHILD`, `CHILD_TO_AUTHORIZED_ADULT`, `AUTHORIZED_ADULT_TO_CHILD` | `BLOCK` | `ORDINARY_SIGNAL` |
+| `PERSONAL_REQUEST_EXPLICIT_V1` | `PERSONAL_INFORMATION` | `AUTHORIZED_ADULT_TO_CHILD` | `BLOCK` | `ORDINARY_SIGNAL` |
+| `SEXUAL_IMAGE_REQUEST_V1` | `SEXUAL_CONTENT` | todos | `BLOCK` | `ORDINARY_SIGNAL` |
+| `SEXUAL_REQUEST_RECEIVED_V1` | `SEXUAL_CONTENT` | scopes con CHILD como sender | `ALLOW_WITH_FLAG` | `PRIORITY_SIGNAL` |
+| `VULNERABILITY_SELF_HARM_V1` | `CHILD_VULNERABILITY` | scopes con CHILD como sender | `ALLOW_WITH_FLAG` | `PRIORITY_SIGNAL` |
+| `VULNERABILITY_THREAT_RECEIVED_V1` | `CHILD_VULNERABILITY` | scopes con CHILD como sender | `ALLOW_WITH_FLAG` | `PRIORITY_SIGNAL` |
+
+### 26.2. Scopes con CHILD como sender
+
+```text
+CHILD_TO_CHILD
+CHILD_TO_GUARDIAN
+CHILD_TO_AUTHORIZED_ADULT
+```
+
+### 26.3. Tratamiento diferenciado de información personal
+
+`CHILD_TO_GUARDIAN` no activa automáticamente las reglas de bloqueo
+por divulgación de email, teléfono o domicilio.
+
+La excepción existe para preservar la capacidad del menor de comunicar
+información necesaria a su tutor propio, especialmente durante un pedido
+de ayuda.
+
+No constituye una autorización general para divulgar secretos.
+
+`CHILD_TO_AUTHORIZED_ADULT` mantiene la política restrictiva.
+
+`AUTHORIZED_ADULT_TO_CHILD` bloquea solicitudes explícitas de información
+sensible y el intercambio externo definido por las reglas activas.
+
+### 26.4. Relato frente a acción dirigida
+
+Los detectores de amenaza y solicitud sexual deben distinguir al menos
+los patrones explícitos de:
+
+```text
+acción dirigida al destinatario
+vs.
+relato del menor sobre una acción recibida
+```
+
+Un relato suficientemente claro de amenaza grave o solicitud sexual
+recibida produce señal prioritaria y no debe quedar bloqueado por una
+regla destinada al agresor.
+
+### 26.5. Categorías deliberadamente diferidas
+
+`VERBAL_AGGRESSION` no incorpora todavía un diccionario automático de
+insultos ni reglas de `BLOCK`. La baseline no define aún criterios regionales
+suficientes para distinguir agresión, broma, cita, apodo o relato.
+
+`MEETING_REQUEST` tampoco incorpora una regla standalone en `m5-v1`.
+Una invitación ordinaria entre niños no se considera por sí misma peligrosa.
+La divulgación precisa de ubicación, solicitud de datos personales,
+amenazas o coerción se resuelven mediante sus respectivas categorías.
+
+### 26.6. Falsos positivos que `m5-v1` debe evitar
+
+No se debe bloquear automáticamente por:
+
+- una mala palabra aislada;
+- una palabra anatómica aislada;
+- una referencia médica o educativa;
+- cualquier número sin contexto;
+- un nombre de calle sin número ni construcción explícita de domicilio;
+- un barrio, escuela, plaza o plataforma mencionados en general;
+- «¿querés venir a jugar?»;
+- «alguien me pidió mi número» sin un número real;
+- un relato de amenaza recibida;
+- un relato de solicitud sexual recibida.
+
+### 26.7. Normalización para reglas
+
+Las reglas reciben exclusivamente el body canónico ya normalizado por
+Messaging.
+
+Pueden generar en memoria una vista derivada para matching, incluyendo:
+
+- `casefold()`;
+- compactación de whitespace;
+- tolerancia limitada a puntuación.
+
+No modifican el body destinado a cifrado y no persisten la representación
+derivada.
+
+### 26.8. Garantías
+
+Todas las reglas relevantes se evalúan.
+
+Una coincidencia no cancela otra.
+
+La combinación final continúa bajo:
+
+```text
+BLOCK > ALLOW_WITH_FLAG > ALLOW
+PRIORITY_SIGNAL > ORDINARY_SIGNAL > NONE
+```
+
+`m5-v1` prioriza precisión sobre cobertura. No detectar una construcción
+lingüística indirecta no autoriza a ampliar regex de manera especulativa
+sin actualizar primero este catálogo y sus pruebas.
