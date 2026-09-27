@@ -77,20 +77,24 @@ export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
   }
 
   async function handleCancel(invitationId: string) {
+    setFormError(null);
     try {
       const cancelled = await familyService.cancelInvitation(invitationId);
       setInvitations((prev) => prev.filter((inv) => inv.id !== cancelled.id));
-    } catch {
-      setFormError('No pudimos cancelar la invitación. Probá de nuevo.');
+    } catch (error) {
+      setFormError(
+        error instanceof ApiError ? error.message : 'No pudimos cancelar la invitación. Probá de nuevo.',
+      );
     }
   }
 
   async function handleRevoke(relationshipId: string) {
+    setFormError(null);
     try {
       const revoked = await familyService.revokeGuardian(familyId, childId, relationshipId);
       setGuardians((prev) => prev.map((g) => (g.id === revoked.id ? revoked : g)));
-    } catch {
-      setFormError('No pudimos revocar al tutor. Probá de nuevo.');
+    } catch (error) {
+      setFormError(error instanceof ApiError ? error.message : 'No pudimos revocar al tutor. Probá de nuevo.');
     }
   }
 
