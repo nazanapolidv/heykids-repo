@@ -463,11 +463,229 @@ class M5ChildAdultModerationServiceTests(
             conversation.next_message_sequence,
             1,
         )
+        # BLOCK no genera realtime, pero desde M6 agenda
+        # exactamente un procesamiento Risk post-commit.
         self.assertEqual(
-            callbacks,
-            [],
+            len(callbacks),
+            1,
         )
         dispatch.assert_not_called()
+
+    def test_m6ca_001_allow_processes_risk_only_post_commit(
+        self,
+    ):
+        conversation = self.resolve_guardian_conversation()
+
+        with patch(
+            "modules.risk.integration."
+            "process_moderation_decision"
+        ) as processor, patch(
+            "modules.messaging.adult_message_services."
+            "dispatch_message_created"
+        ) as dispatch:
+            with self.captureOnCommitCallbacks(
+                execute=True
+            ) as callbacks:
+                result = self.send(
+                    conversation,
+                    sender=self.child,
+                    body="Hola tutor",
+                )
+
+                decision = (
+                    ModerationDecision.objects.get(
+                        message=result.message,
+                    )
+                )
+
+                processor.assert_not_called()
+                dispatch.assert_not_called()
+
+            processor.assert_called_once_with(
+                decision.pk
+            )
+            dispatch.assert_called_once()
+
+        self.assertTrue(result.created)
+        self.assertEqual(
+            len(callbacks),
+            2,
+        )
+
+    def test_m6ca_002_block_processes_risk_post_commit_without_realtime(
+        self,
+    ):
+        conversation = self.resolve_guardian_conversation()
+        identifier = uuid.uuid4()
+
+        with patch(
+            "modules.risk.integration."
+            "process_moderation_decision"
+        ) as processor, patch(
+            "modules.messaging.adult_message_services."
+            "dispatch_message_created"
+        ) as dispatch:
+            with self.captureOnCommitCallbacks(
+                execute=True
+            ) as callbacks:
+                with self.assertRaises(
+                    MessageBlockedError
+                ):
+                    self.send(
+                        conversation,
+                        sender=self.child,
+                        body="Te voy a matar",
+                        client_message_id=identifier,
+                    )
+
+                processor.assert_not_called()
+                dispatch.assert_not_called()
+
+            decision = (
+                ModerationDecision.objects.get(
+                    sender=self.child,
+                    client_message_id=identifier,
+                )
+            )
+
+            processor.assert_called_once_with(
+                decision.pk
+            )
+            dispatch.assert_not_called()
+
+        self.assertEqual(
+            len(callbacks),
+            1,
+        )
+        self.assertEqual(
+            decision.delivery_decision,
+            DeliveryDecision.BLOCK,
+        )
+        self.assertIsNone(
+            decision.message_id
+        )
+
+    def test_m6ca_003_risk_failure_does_not_rollback_m5(
+        self,
+    ):
+        conversation = self.resolve_guardian_conversation()
+        identifier = uuid.uuid4()
+
+        with patch(
+            "modules.risk.integration."
+            "process_moderation_decision",
+            side_effect=RuntimeError(
+                "forced post-commit Risk failure"
+            ),
+        ), patch(
+            "modules.risk.integration.logger"
+        ) as risk_logger, patch(
+            "modules.messaging.adult_message_services."
+            "dispatch_message_created"
+        ):
+            with self.captureOnCommitCallbacks(
+                execute=True
+            ):
+                result = self.send(
+                    conversation,
+                    sender=self.child,
+                    body="Me dijo: te voy a matar",
+                    client_message_id=identifier,
+                )
+
+        self.assertTrue(result.created)
+
+        self.assertTrue(
+            Message.objects.filter(
+                pk=result.message.pk
+            ).exists()
+        )
+
+        decision = (
+            ModerationDecision.objects.get(
+                sender=self.child,
+                client_message_id=identifier,
+            )
+        )
+
+        self.assertEqual(
+            decision.message_id,
+            result.message.pk,
+        )
+        self.assertEqual(
+            decision.delivery_decision,
+            DeliveryDecision.ALLOW_WITH_FLAG,
+        )
+        self.assertEqual(
+            decision.protection_level,
+            ProtectionLevel.PRIORITY_SIGNAL,
+        )
+
+        self.assertTrue(
+            decision.signals.filter(
+                rule_code=(
+                    "VULNERABILITY_THREAT_RECEIVED_V1"
+                ),
+            ).exists()
+        )
+
+        risk_logger.exception.assert_called_once()
+
+    def test_m6ca_004_m5_replay_does_not_schedule_risk_again(
+        self,
+    ):
+        conversation = self.resolve_guardian_conversation()
+        identifier = uuid.uuid4()
+        body = "Me dijo: te voy a matar"
+
+        with patch(
+            "modules.risk.integration."
+            "process_moderation_decision"
+        ), patch(
+            "modules.messaging.adult_message_services."
+            "dispatch_message_created"
+        ):
+            with self.captureOnCommitCallbacks(
+                execute=True
+            ):
+                first = self.send(
+                    conversation,
+                    sender=self.child,
+                    body=body,
+                    client_message_id=identifier,
+                )
+
+        with patch(
+            "modules.messaging.adult_message_services."
+            "schedule_risk_after_commit"
+        ) as scheduler, patch(
+            "modules.messaging.adult_message_services."
+            "dispatch_message_created"
+        ) as dispatch:
+            second = self.send(
+                conversation,
+                sender=self.child,
+                body=body,
+                client_message_id=identifier,
+            )
+
+        self.assertTrue(first.created)
+        self.assertFalse(second.created)
+        self.assertEqual(
+            first.message.pk,
+            second.message.pk,
+        )
+
+        scheduler.assert_not_called()
+        dispatch.assert_not_called()
+
+        self.assertEqual(
+            ModerationDecision.objects.filter(
+                sender=self.child,
+                client_message_id=identifier,
+            ).count(),
+            1,
+        )
 
     def test_m5ca_005_adult_blocked_replay_requires_current_permission(
         self,

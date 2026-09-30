@@ -54,6 +54,8 @@ from modules.moderation.exceptions import (
     ModerationStateError,
 )
 from modules.moderation.rules import evaluate_message
+from modules.risk.integration import schedule_risk_after_commit
+
 from modules.moderation.services import (
     find_moderation_decision,
     persist_moderation_decision,
@@ -742,7 +744,7 @@ def send_message(
         ):
             # Debe persistirse y COMMIT antes de convertirlo
             # en la excepción pública message_blocked.
-            persist_moderation_decision(
+            moderation_result = persist_moderation_decision(
                 conversation=conversation,
                 sender=sender,
                 client_message_id=(
@@ -751,6 +753,14 @@ def send_message(
                 normalized_body=normalized_body,
                 evaluation=evaluation,
             )
+
+            if moderation_result.created:
+                schedule_risk_after_commit(
+                    decision_id=(
+                        moderation_result
+                        .decision.pk
+                    ),
+                )
             blocked = True
 
         else:
@@ -809,7 +819,7 @@ def send_message(
 
             # Message y Decision quedan bajo la misma
             # authorization_transaction().
-            persist_moderation_decision(
+            moderation_result = persist_moderation_decision(
                 conversation=conversation,
                 sender=sender,
                 client_message_id=(
@@ -819,6 +829,14 @@ def send_message(
                 evaluation=evaluation,
                 message=message,
             )
+
+            if moderation_result.created:
+                schedule_risk_after_commit(
+                    decision_id=(
+                        moderation_result
+                        .decision.pk
+                    ),
+                )
 
             conversation.next_message_sequence = (
                 sequence + 1
