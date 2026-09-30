@@ -498,6 +498,221 @@ class RiskServicesTests(TestCase):
             ).exists()
         )
 
+    def test_out_of_order_commit_preserves_observable_recurrence(
+        self,
+    ):
+        now = timezone.now()
+
+        # D2 ocurre después y es procesada primero.
+        later = self._physical_decision(
+            created_at=now,
+        )
+
+        first_result = process_moderation_decision(
+            later.id
+        )
+
+        self.assertTrue(first_result.created)
+        self.assertEqual(
+            {
+                assessment.assessment_rule_code
+                for assessment in first_result.assessments
+            },
+            {
+                NO_ESCALATION,
+            },
+        )
+
+        # D1 aparece/commitea después, aunque su event-time
+        # sea anterior. Al procesarla, D2 ya es durable y debe
+        # poder formar parte de la ventana.
+        earlier = self._physical_decision(
+            created_at=now - timedelta(hours=2),
+        )
+
+        second_result = process_moderation_decision(
+            earlier.id
+        )
+
+        self.assertTrue(second_result.created)
+
+        self.assertEqual(
+            {
+                assessment.assessment_rule_code
+                for assessment in second_result.assessments
+            },
+            {
+                DIRECT_PHYSICAL_REPEAT_24H,
+            },
+        )
+        self.assertEqual(
+            {
+                assessment.outcome
+                for assessment in second_result.assessments
+            },
+            {
+                RiskOutcome.ESCALATED,
+            },
+        )
+
+    def test_different_counterparty_does_not_correlate(
+        self,
+    ):
+        now = timezone.now()
+
+        self._physical_decision(
+            created_at=now - timedelta(hours=2),
+        )
+
+        child_c = User.objects.create_child(
+            alias=f"m6.service.child.c.{uuid.uuid4().hex[:8]}",
+        )
+
+        ordered = sorted(
+            (self.child_a, child_c),
+            key=lambda user: user.id.int,
+        )
+
+        pair_ac = ContactPair.objects.create(
+            child_a=ordered[0],
+            child_b=ordered[1],
+        )
+
+        conversation_ac = Conversation.objects.create(
+            conversation_type=(
+                ConversationType.CHILD_CHILD
+            ),
+            pair=pair_ac,
+        )
+
+        trigger = self._create_decision(
+            sender=self.child_a,
+            conversation=conversation_ac,
+            created_at=now,
+        )
+        self._create_signal(
+            decision=trigger,
+        )
+
+        result = process_moderation_decision(
+            trigger.id
+        )
+
+        self.assertTrue(result.created)
+        self.assertEqual(
+            {
+                assessment.assessment_rule_code
+                for assessment in result.assessments
+            },
+            {
+                NO_ESCALATION,
+            },
+        )
+        self.assertEqual(
+            {
+                assessment.outcome
+                for assessment in result.assessments
+            },
+            {
+                RiskOutcome.NO_ESCALATION,
+            },
+        )
+
+    def test_different_perspective_roles_do_not_correlate(
+        self,
+    ):
+        now = timezone.now()
+
+        # A amenaza a B: A=ACTOR, B=TARGET.
+        previous = self._physical_decision(
+            sender=self.child_a,
+            created_at=now - timedelta(hours=2),
+        )
+
+        # B amenaza a A: para los mismos participantes,
+        # A=TARGET y B=ACTOR.
+        trigger = self._physical_decision(
+            sender=self.child_b,
+            created_at=now,
+        )
+
+        self.assertNotEqual(
+            previous.sender_id,
+            trigger.sender_id,
+        )
+
+        result = process_moderation_decision(
+            trigger.id
+        )
+
+        self.assertTrue(result.created)
+        self.assertEqual(
+            {
+                assessment.assessment_rule_code
+                for assessment in result.assessments
+            },
+            {
+                NO_ESCALATION,
+            },
+        )
+        self.assertEqual(
+            {
+                assessment.outcome
+                for assessment in result.assessments
+            },
+            {
+                RiskOutcome.NO_ESCALATION,
+            },
+        )
+
+    def test_different_correlation_families_do_not_correlate(
+        self,
+    ):
+        now = timezone.now()
+
+        sexual = self._create_decision(
+            sender=self.child_a,
+            created_at=now - timedelta(hours=2),
+        )
+        self._create_signal(
+            decision=sexual,
+            rule_code="SEXUAL_IMAGE_REQUEST_V1",
+            category=ModerationCategory.SEXUAL_CONTENT,
+        )
+
+        trigger = self._physical_decision(
+            sender=self.child_a,
+            created_at=now,
+        )
+
+        result = process_moderation_decision(
+            trigger.id
+        )
+
+        self.assertTrue(result.created)
+
+        # El evento sexual usa también normalización DIRECT,
+        # pero pertenece a otra correlation_family. No puede
+        # completar recurrencia de DIRECT_THREAT.
+        self.assertEqual(
+            {
+                assessment.assessment_rule_code
+                for assessment in result.assessments
+            },
+            {
+                NO_ESCALATION,
+            },
+        )
+        self.assertEqual(
+            {
+                assessment.outcome
+                for assessment in result.assessments
+            },
+            {
+                RiskOutcome.NO_ESCALATION,
+            },
+        )
+
     def test_partial_assessment_set_is_rejected(self):
         decision = self._physical_decision()
         signal = decision.signals.get()

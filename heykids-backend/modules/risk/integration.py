@@ -65,10 +65,10 @@ def process_risk_after_commit(*, decision_id) -> bool:
         return False
 
     except Exception as exc:
-        # Risk trabaja exclusivamente con metadata estructurada;
-        # el traceback ayuda a diagnosticar fallos inesperados sin
-        # transportar contenido del Message hacia este adaptador.
-        logger.exception(
+        # No incluir traceback ni el mensaje de la excepción:
+        # una excepción inesperada se considera input no confiable
+        # para logging y podría contener información sensible.
+        logger.error(
             "Falló inesperadamente Risk post-commit. "
             "decision_id=%s error_type=%s",
             decision_id,

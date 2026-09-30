@@ -304,7 +304,8 @@ class ProcessPendingRiskCommandTests(TestCase):
             ],
         )
 
-        logger.exception.assert_called_once()
+        logger.error.assert_called_once()
+        logger.exception.assert_not_called()
 
         self.assertEqual(
             output,
@@ -377,6 +378,62 @@ class ProcessPendingRiskCommandTests(TestCase):
         self.assertEqual(
             RiskAssessment.objects.count(),
             assessment_count,
+        )
+
+    def test_unexpected_error_log_does_not_expose_exception_message(
+        self,
+    ):
+        decision = self._create_decision()
+        self._create_signal(
+            decision=decision
+        )
+
+        sensitive_marker = (
+            "SENSITIVE_RECOVERY_LOG_SENTINEL"
+        )
+
+        with patch(
+            "modules.risk.management.commands."
+            "process_pending_risk."
+            "process_moderation_decision",
+            side_effect=RuntimeError(
+                sensitive_marker
+            ),
+        ):
+            with self.assertLogs(
+                "modules.risk.management.commands."
+                "process_pending_risk",
+                level="ERROR",
+            ) as captured:
+                output = self._run(
+                    limit=10
+                )
+
+        logged = "\n".join(
+            captured.output
+        )
+
+        self.assertIn(
+            str(decision.pk),
+            logged,
+        )
+        self.assertIn(
+            "RuntimeError",
+            logged,
+        )
+        self.assertNotIn(
+            sensitive_marker,
+            logged,
+        )
+
+        self.assertEqual(
+            output,
+            (
+                "candidatas=1 "
+                "creadas=0 "
+                "replays=0 "
+                "fallidas=1"
+            ),
         )
 
     def test_limit_must_be_positive(self):

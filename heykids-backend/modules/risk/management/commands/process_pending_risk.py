@@ -75,7 +75,9 @@ class Command(BaseCommand):
             except Exception as exc:
                 failed += 1
 
-                logger.exception(
+                # No incluir traceback ni el mensaje de la
+                # excepción en logs operativos.
+                logger.error(
                     "Falló inesperadamente recuperación Risk. "
                     "decision_id=%s error_type=%s",
                     decision.pk,

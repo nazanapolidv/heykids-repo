@@ -629,7 +629,8 @@ class M5ChildAdultModerationServiceTests(
             ).exists()
         )
 
-        risk_logger.exception.assert_called_once()
+        risk_logger.error.assert_called_once()
+        risk_logger.exception.assert_not_called()
 
     def test_m6ca_004_m5_replay_does_not_schedule_risk_again(
         self,

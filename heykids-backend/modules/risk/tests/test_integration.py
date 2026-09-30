@@ -135,10 +135,10 @@ class RiskPostCommitIntegrationTests(SimpleTestCase):
             decision_id
         )
 
-        logger.exception.assert_called_once()
+        logger.error.assert_called_once()
 
         logged_args = (
-            logger.exception.call_args.args
+            logger.error.call_args.args
         )
 
         self.assertIn(
@@ -150,7 +150,51 @@ class RiskPostCommitIntegrationTests(SimpleTestCase):
             logged_args,
         )
 
-        logger.error.assert_not_called()
+        logger.exception.assert_not_called()
+
+    @patch(
+        "modules.risk.integration."
+        "process_moderation_decision"
+    )
+    def test_unexpected_error_log_does_not_expose_exception_message(
+        self,
+        processor,
+    ):
+        decision_id = uuid.uuid4()
+        sensitive_marker = (
+            "SENSITIVE_RISK_LOG_SENTINEL"
+        )
+
+        processor.side_effect = RuntimeError(
+            sensitive_marker
+        )
+
+        with self.assertLogs(
+            "modules.risk.integration",
+            level="ERROR",
+        ) as captured:
+            result = process_risk_after_commit(
+                decision_id=decision_id
+            )
+
+        self.assertFalse(result)
+
+        logged = "\n".join(
+            captured.output
+        )
+
+        self.assertIn(
+            str(decision_id),
+            logged,
+        )
+        self.assertIn(
+            "RuntimeError",
+            logged,
+        )
+        self.assertNotIn(
+            sensitive_marker,
+            logged,
+        )
 
     @patch(
         "modules.risk.integration."
