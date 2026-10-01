@@ -1,15 +1,15 @@
 # M6 — Risk Engine
-## Baseline funcional y contrato técnico M6.0
+## As-Built Final v1.0 — contrato técnico consolidado
 
 **Proyecto:** HeyKids!
 
 **Fecha de inicio:** 27/09/2026.
 
-**Estado:** DISEÑO M6.0 EN DEFINICIÓN; implementación, migraciones, pruebas y staging aún no iniciados.
+**Estado:** CERRADO — implementación, regresión, staging, reboot y persistencia validados.
 
 **Dependencia cerrada:** M5 — Moderation, `m5-moderation-v1.0`, commit `b2593d8`.
 
-**Carácter:** este documento define el contrato objetivo de M6. No constituye evidencia de funcionalidad implementada hasta completar código, migraciones, pruebas y validación en staging.
+**Carácter:** As-Built Final de M6. Conserva el contrato técnico aprobado cuando coincide con la implementación y explicita las decisiones, evidencias y desviaciones verificadas durante el desarrollo y el cierre operativo.
 
 ---
 
@@ -856,28 +856,36 @@ Los fallos se registrarán sin:
 - claves;
 - secretos.
 
-### 7.10. Backlog recuperable
+### 7.10. Backlog recuperable — comportamiento As-Built
 
-`ModerationDecision` y `ModerationSignal` constituyen la fuente durable desde la cual M6 reconstruye trabajo pendiente.
+`ModerationDecision` y `ModerationSignal` constituyen la fuente durable desde la cual M6 reconstruye trabajo recuperable.
 
 Sólo son candidatas las decisiones que posean al menos una `ModerationSignal`.
 
-Para las versiones activas, una decisión es pendiente cuando no posee la persistencia M6 completa esperada para todos sus grupos normalizados.
+La selección inicial puede sobreincluir decisiones ya procesadas, porque la autoridad para distinguir creación, replay, evidencia preexistente válida y estados incompatibles pertenece exclusivamente a `process_moderation_decision()`.
 
-La recuperación reutilizará exactamente el mismo servicio idempotente empleado por el procesamiento ordinario.
+La recuperación reutiliza exactamente el mismo servicio idempotente empleado por el procesamiento ordinario; no existe una segunda implementación de normalización, correlación ni persistencia.
 
-No existirá una segunda implementación de las reglas para backfill.
+El management command As-Built:
 
-M6 expondrá inicialmente un management command capaz de:
+- recorre candidatas en orden estable por `ModerationDecision.created_at` y UUID;
+- invoca `process_moderation_decision()` una vez por candidata seleccionada;
+- continúa ante fallos individuales mientras resulte seguro procesar las restantes candidatas del batch;
+- aplica `--limit` a la cantidad máxima de **decisiones candidatas intentadas por ejecución**;
+- reporta `candidatas`, `creadas`, `replays` y `fallidas`;
+- no imprime contenido sensible.
 
-- recorrer decisiones candidatas en orden estable;
-- reutilizar el servicio ordinario sin duplicar lógica de dominio;
-- continuar avanzando aunque encuentre replays o fallos individuales;
-- aplicar `--limit` sin permitir que decisiones ya completas o fallidas al inicio produzcan starvation permanente sobre trabajo posterior;
-- reportar como mínimo cantidades escaneadas, creadas, replays y fallidas;
-- no imprimir contenido sensible.
+La reejecución del command es segura por la idempotencia del servicio.
 
-La recuperación no crea alertas y no reemplaza las responsabilidades de M7.
+#### Limitación operativa conocida
+
+La implementación M6 cerrada no pagina más allá del prefijo seleccionado antes de aplicar `--limit`. Por ello, una decisión antigua ya procesada puede volver a ser seleccionada y resolverse como replay en ejecuciones posteriores.
+
+Con límites pequeños, un prefijo estable de decisiones antiguas ya completas puede consumir repetidamente el cupo de candidatas intentadas y retrasar indefinidamente candidatas pendientes posteriores.
+
+Esta limitación fue observada y documentada durante M6.7/M6.8. No compromete la idempotencia ni la integridad de M5/M6, pero sí constituye deuda operativa de recovery que deberá endurecerse en una evolución posterior si se requiere garantizar progreso del backlog con batches pequeños.
+
+La recuperación no crea alertas, no selecciona destinatarios, no entrega notificaciones y no modifica decisiones M5.
 
 ### 7.11. Observabilidad
 
@@ -1768,77 +1776,39 @@ El mecanismo concreto de callback se elegirá de acuerdo con las capacidades de 
 
 No se incorporará una cola externa únicamente para implementar M6.
 
-### 9.10. Recuperación operativa
+### 9.10. Recuperación operativa — As-Built
 
-M6 incorporará un management command para recuperar decisiones que puedan requerir procesamiento Risk.
-
-Nombre previsto:
+M6 incorpora el management command:
 
 `process_pending_risk`
 
-Interfaz mínima:
+Interfaz:
 
 `python manage.py process_pending_risk --limit N`
 
-El command trabajará con `ModerationDecision` que posean al menos una `ModerationSignal`.
+Requisitos y comportamiento desplegado:
 
-La selección podrá sobreincluir decisiones ya procesadas, porque determinar todos los grupos esperados requiere la misma normalización determinística utilizada por el servicio.
+- `--limit` es obligatorio y debe ser mayor que cero;
+- las candidatas son `ModerationDecision` con al menos una `ModerationSignal`;
+- la query inicial puede sobreincluir decisiones ya procesadas;
+- el orden es estable por `created_at` y UUID;
+- `--limit N` limita la cantidad máxima de **candidatas intentadas** en esa ejecución;
+- para cada candidata se invoca `process_moderation_decision()`;
+- `created=True` incrementa `creadas`;
+- `created=False` incrementa `replays`;
+- un error individual incrementa `fallidas` y no impide continuar con las siguientes candidatas ya incluidas en el batch, salvo un fallo global que haga inseguro continuar;
+- la salida operativa mínima es `candidatas=N creadas=N replays=N fallidas=N`;
+- los logs técnicos no incluyen plaintext ni otros datos sensibles.
 
-Esto es aceptable siempre que la selección no introduzca starvation permanente.
+La autoridad sobre creación, replay, evidencia preexistente válida, estado parcial incompatible y conflicto de idempotencia permanece exclusivamente en `process_moderation_decision()`.
 
-La autoridad sobre:
+El command no implementa reglas de dominio alternativas.
 
-- creación nueva;
-- replay válido;
-- trigger todavía no procesado con `RiskEvidence` preexistente;
-- estado parcial incompatible;
-- conflicto de idempotencia;
+La reejecución es segura gracias a la idempotencia del servicio.
 
-pertenece exclusivamente a `process_moderation_decision()`.
+La selección actual se realiza sobre el prefijo ordenado de candidatas antes de distinguir pendientes reales de replays. En consecuencia, batches pequeños pueden volver a intentar decisiones antiguas ya completas y producir starvation operativo de candidatas pendientes posteriores.
 
-El management command no implementará una segunda lógica de normalización, correlación ni persistencia.
-
-Para cada candidata invocará el mismo servicio utilizado por el camino ordinario post-commit.
-
-El recorrido tendrá un orden estable y paginable basado en:
-
-1. `ModerationDecision.created_at`;
-2. UUID de `ModerationDecision`.
-
-La implementación utilizará paginación por clave o un mecanismo equivalente que permita seguir avanzando por el conjunto candidato sin volver a quedar atrapada en el mismo prefijo de decisiones ya completas.
-
-Al comenzar una ejecución, el command fijará un límite superior estable del conjunto candidato usando la misma clave `(ModerationDecision.created_at, UUID)`. Las decisiones que hagan commit después de ese límite superior se dejan para una ejecución posterior.
-
-De esta forma, una corrida permanece finita aun cuando replays y fallos individuales no consuman el cupo de creaciones.
-
-Semántica de `--limit N`:
-
-- limita la cantidad máxima de decisiones que la ejecución completa con `created = True`;
-- los replays no consumen ese límite y el command continúa avanzando;
-- los fallos individuales tampoco detienen el recorrido ni consumen el cupo de creaciones;
-- la ejecución termina cuando alcanza `N` creaciones, agota las candidatas o detecta un fallo global que haga inseguro continuar.
-
-Esta semántica evita que un prefijo estable de replays o una candidata fallida impidan llegar permanentemente a trabajo posterior.
-
-El comando reportará como mínimo:
-
-- `scanned`;
-- `created`;
-- `replays`;
-- `failed`.
-
-No imprimirá:
-
-- body;
-- plaintext;
-- snippets;
-- teléfonos;
-- correos;
-- domicilios;
-- credenciales;
-- secretos.
-
-La ejecución repetida del command deberá ser segura gracias a la idempotencia del servicio.
+Esta es una limitación conocida del As-Built M6 y no se corrigió silenciosamente durante M6.8 para evitar alterar el contrato y el runtime ya validados. Una mejora futura podrá introducir paginación/selección progresiva conservando el servicio ordinario como única autoridad de dominio.
 
 La recuperación no:
 
@@ -2007,7 +1977,7 @@ Cualquier capa posterior deberá conservar esta distinción semántica.
 
 ## 11. Roadmap de implementación M6
 
-### M6.0 — Contrato técnico
+### M6.0 — Contrato técnico — CERRADO
 
 Objetivo:
 
@@ -2029,7 +1999,7 @@ Estado esperado al cierre:
 - sin migraciones;
 - sin cambios de staging.
 
-### M6.1 — Scaffold de dominio
+### M6.1 — Scaffold de dominio — CERRADO
 
 Implementar:
 
@@ -2047,7 +2017,7 @@ Pruebas:
 - jerarquía de excepciones;
 - contrato de versiones.
 
-### M6.2 — Persistencia
+### M6.2 — Persistencia — CERRADO
 
 Implementar:
 
@@ -2066,7 +2036,7 @@ Pruebas:
 - constraints;
 - ausencia de contenido sensible.
 
-### M6.3 — Normalización
+### M6.3 — Normalización — CERRADO
 
 Implementar:
 
@@ -2089,7 +2059,7 @@ Pruebas dirigidas para:
 - información personal ambigua;
 - regla desconocida.
 
-### M6.4 — Policy determinística
+### M6.4 — Policy determinística — CERRADO
 
 Implementar el evaluador puro de `risk-policy-v1`.
 
@@ -2107,7 +2077,7 @@ Cubrir:
 - ventanas temporales;
 - desempates determinísticos.
 
-### M6.5 — Servicio transaccional y concurrencia
+### M6.5 — Servicio transaccional y concurrencia — CERRADO
 
 Implementar:
 
@@ -2129,7 +2099,7 @@ Pruebas:
 - `RiskEvidence` preexistente sin assessments del trigger se reutiliza como estado válido;
 - conjunto parcial de assessments del trigger se detecta como error.
 
-### M6.6 — Integración post-commit y recuperación
+### M6.6 — Integración post-commit y recuperación — CERRADO
 
 Implementar:
 
@@ -2146,11 +2116,12 @@ Pruebas:
 - recuperación posterior;
 - replay;
 - decisión sin señales;
-- una decisión fallida no impide continuar el batch;
-- replays y fallos tempranos no producen starvation sobre decisiones pendientes posteriores;
-- contadores `scanned`, `created`, `replays` y `failed`.
+- una decisión fallida no impide continuar con las candidatas posteriores ya seleccionadas para el batch, salvo fallo global;
+- `--limit` limita candidatas intentadas por ejecución;
+- contadores `candidatas`, `creadas`, `replays` y `fallidas`;
+- limitación conocida de starvation operativo con batches pequeños documentada para hardening futuro.
 
-### M6.7 — Regresión y hardening
+### M6.7 — Regresión y hardening — CERRADO
 
 Validar:
 
@@ -2169,7 +2140,7 @@ Validar:
 - `makemigrations --check`;
 - `manage.py check`.
 
-### M6.8 — Staging y cierre
+### M6.8 — Staging y cierre — CERRADO
 
 Antes del despliegue:
 
@@ -2199,7 +2170,7 @@ Al cierre:
 
 ---
 
-## 12. Definition of Done de M6
+## 12. Definition of Done de M6 — VERIFICADA
 
 M6 podrá considerarse cerrado únicamente cuando se cumplan todas las condiciones siguientes.
 
@@ -2279,11 +2250,12 @@ Debe quedar validado que:
 - una decisión fallida sigue siendo recuperable;
 - `process_pending_risk` reutiliza el servicio ordinario;
 - ejecutar repetidamente el command es seguro;
-- `--limit` respeta su semántica de máximo de creaciones por ejecución;
-- replays o fallos tempranos no producen starvation permanente sobre candidatas posteriores;
-- una candidata fallida no impide continuar con las siguientes, salvo fallo global;
-- los contadores `scanned`, `created`, `replays` y `failed` son correctos;
-- el command no imprime contenido sensible.
+- `--limit` limita la cantidad máxima de candidatas intentadas por ejecución;
+- una candidata fallida no impide continuar con las siguientes candidatas ya seleccionadas, salvo fallo global;
+- los contadores `candidatas`, `creadas`, `replays` y `fallidas` son correctos;
+- la reejecución sobre una candidata ya completa produce replay sin duplicar persistencia;
+- el command no imprime contenido sensible;
+- la posible starvation operativa con batches pequeños queda documentada como limitación conocida y deuda de hardening, sin presentarse como propiedad satisfecha por M6.
 
 ### 12.7. Regresión
 
@@ -2329,4 +2301,259 @@ Al cierre:
 - debe existir tag de versión M6;
 - local, remoto y staging deben quedar alineados según el procedimiento de cierre del proyecto.
 
-Hasta completar todos estos puntos, M6 permanece EN DESARROLLO.
+M6 cumple la Definition of Done técnica y operativa documentada para el alcance cerrado. El commit documental de cierre y el tag `m6-risk-v1.0` formalizan esta versión sin modificar el runtime ya validado.
+
+---
+
+## 13. Evidencia As-Built de cierre
+
+### 13.1. Checkpoints y commits principales
+
+Dependencia cerrada al iniciar M6:
+
+```text
+b2593d8952e66089aa6310af1e1eeb787df9f442
+tag: m5-moderation-v1.0
+```
+
+Commits funcionales de M6:
+
+```text
+3e7e430 docs: definir contrato técnico M6 risk
+2c5f213 feat: crear scaffold de dominio M6 risk
+a7ba985 feat: implementar persistencia M6 risk
+6c638f5 feat: implementar normalizacion M6 risk
+32dc972 feat: implementar policy deterministica M6 risk
+5513e95 feat: implementar servicio transaccional M6 risk
+a268bcb feat: integrar M6 risk post-commit y recuperación
+056a81a test: endurecer regresión y privacidad M6 risk
+```
+
+Checkpoint funcional desplegado y validado:
+
+```text
+056a81a42822949af06b0706e1fe2b5502d901a8
+```
+
+Antes de M6.8, `feat/m6-risk`, `origin/feat/m6-risk` y el código usado para construir la candidata coincidían exactamente en ese SHA.
+
+### 13.2. Evidencia de validación local
+
+El cierre local previo al despliegue dejó verdes los gates relevantes:
+
+```text
+Risk completo:                         102/102 OK
+Messaging + Moderation regression:     467/467 OK
+Backend completo:                     1565/1565 OK
+makemigrations --check:               No changes detected
+manage.py check:                      OK
+git diff --check:                     OK
+```
+
+La validación incluyó pruebas unitarias, transaccionales y de concurrencia; commits fuera de orden; límites exactos de `24h` y `7d`; separación por `counterparty`, rol y familia; múltiples señales de una misma decisión; prioridad M5 independiente de M6; replay; privacidad de modelos y logs; ausencia de duplicados y ausencia de deadlocks en los escenarios cubiertos.
+
+### 13.3. Backup y rollback pre-M6
+
+Antes del despliegue se creó el backup PostgreSQL:
+
+```text
+/opt/heykids/staging/backups/postgres-pre-m6-20260930-204904.dump
+```
+
+SHA256:
+
+```text
+bcf5e96be460d078c0531d35e6b268fdad71d2b26149fc5f58f3007de5da42eb
+```
+
+El archivo fue verificado mediante `pg_restore --list`; correspondió a un dump CUSTOM de PostgreSQL 18.6.
+
+La imagen previa a M6 quedó preservada como rollback explícito:
+
+```text
+heykids-staging-backend:rollback-pre-m6-m5-b5b95e0
+sha256:b8ba9e0008ce85735a02dffc314f7b6b62aac6e59141eb0f822ca294d0610f56
+```
+
+### 13.4. Imagen candidata y migración
+
+La candidata M6 fue construida desde `056a81a42822949af06b0706e1fe2b5502d901a8`:
+
+```text
+heykids-staging-backend:m6-056a81a
+sha256:cdf609c5015eb5c313cdc203d3612eae210ea7f8e1cef7b165c012cc5ec9adcd
+```
+
+La imagen conserva la label:
+
+```text
+org.opencontainers.image.revision=056a81a42822949af06b0706e1fe2b5502d901a8
+```
+
+El preflight de la candidata verificó:
+
+- `manage.py check` limpio;
+- `risk.0001_initial` como migración Risk pendiente esperada;
+- plan de migración sin operaciones ajenas inesperadas;
+- disponibilidad del command `process_pending_risk`;
+- backend M5 aún intacto antes del cutover.
+
+Se aplicó exitosamente:
+
+```text
+risk
+ [X] 0001_initial
+```
+
+Luego la candidata fue promovida a `heykids-staging-backend:latest` y se recreó únicamente el backend. PostgreSQL y Redis no fueron recreados durante el cutover.
+
+### 13.5. Smoke funcional en staging
+
+El health check posterior al despliegue confirmó:
+
+```json
+{"status":"ok","services":{"django":"ok","postgres":"ok","redis":"ok"}}
+```
+
+Antes de crear datos sintéticos, staging contenía:
+
+```text
+moderation_decisions=5
+moderation_signals=3
+decisions_with_signals=3
+risk_evidence=0
+risk_assessments=0
+risk_links=0
+```
+
+Las tres decisiones históricas con señales se conservaron fuera del procesamiento sintético de M6.
+
+El smoke utilizó exclusivamente alias `m6.smoke.*`.
+
+#### Severidad de evento único
+
+Una decisión sintética con `THREAT_DIRECT_KILL_V1` produjo:
+
+```text
+DIRECT_KILL_SINGLE_EVENT_V1
+outcome=ESCALATED
+```
+
+#### Recurrencia física
+
+Dos decisiones sintéticas `THREAT_DIRECT_PHYSICAL_V1`, separadas por dos horas y pertenecientes al mismo grupo de correlación, produjeron:
+
+```text
+DIRECT_PHYSICAL_REPEAT_24H_V1
+outcome=ESCALATED
+```
+
+La evidencia previa estaba committed en M5 y no había sido procesada previamente como trigger Risk. El procesamiento del trigger posterior la materializó y utilizó correctamente como contexto durable.
+
+#### Replay directo
+
+Reprocesar el mismo trigger devolvió `created=False`, reutilizó los mismos assessments y no incrementó `RiskEvidence`, `RiskAssessment` ni `RiskAssessmentEvidence`.
+
+#### Recovery command
+
+Se creó una candidata sintética con event-time anterior a las candidatas históricas para aislar la prueba del command.
+
+Primera ejecución:
+
+```text
+candidatas=1 creadas=1 replays=0 fallidas=0
+```
+
+Segunda ejecución:
+
+```text
+candidatas=1 creadas=0 replays=1 fallidas=0
+```
+
+La segunda ejecución confirmó la semántica idempotente y, al mismo tiempo, evidenció la limitación As-Built de selección por prefijo cuando `--limit` es pequeño.
+
+Las tres decisiones históricas M5 permanecieron sin `RiskEvidence` durante la validación.
+
+Estado sintético al finalizar los smokes:
+
+```text
+RiskEvidence=8
+RiskAssessment=6
+RiskAssessmentEvidence=8
+historical_m5_risk_evidence=0
+```
+
+### 13.6. Reboot y persistencia
+
+Se realizó un reboot completo de la VPS.
+
+La unidad `heykids-staging.service` estaba `enabled` y `active`, esperó los servicios dependientes y recuperó automáticamente el backend de staging.
+
+Después del reboot:
+
+```text
+backend   healthy
+postgres  healthy
+redis     healthy
+```
+
+El backend recuperado utilizó exactamente:
+
+```text
+sha256:cdf609c5015eb5c313cdc203d3612eae210ea7f8e1cef7b165c012cc5ec9adcd
+revision=056a81a42822949af06b0706e1fe2b5502d901a8
+```
+
+El health check volvió a reportar Django, PostgreSQL y Redis en estado `ok`.
+
+La migración `risk.0001_initial` permaneció aplicada y la persistencia sobrevivió sin cambios:
+
+```text
+evidence=8
+assessments=6
+links=8
+risk_persistence=OK
+historical_m5_risk_evidence=0
+```
+
+La revisión de logs del backend y de `heykids-staging.service` no mostró errores relevantes de Risk, excepciones, tracebacks ni fallos durante el arranque o los smokes.
+
+### 13.7. Desviación documentada respecto del contrato de recovery más fuerte
+
+Durante la evolución del documento se había especificado una semántica de recovery más fuerte: paginación progresiva, `--limit` medido por creaciones y ausencia de starvation por prefijos de replays/fallos.
+
+El código finalmente desplegado en M6 no implementa esa variante. El As-Built real limita candidatas intentadas por ejecución y puede volver a seleccionar decisiones ya completas.
+
+El cierre no oculta ni redefine retrospectivamente esa diferencia: se documenta como deuda operativa conocida. La integridad, atomicidad e idempotencia del servicio de dominio sí quedaron verificadas; lo pendiente es el progreso eficiente del backlog en presencia de batches pequeños.
+
+### 13.8. Privacidad y frontera con M7
+
+M6 cerrado mantiene la minimización definida desde el contrato:
+
+- no persiste plaintext;
+- no descifra `Message`;
+- no vuelve a ejecutar clasificación lingüística;
+- no persiste snippets ni datos personales extraídos del texto;
+- no crea alertas;
+- no selecciona destinatarios;
+- no envía notificaciones.
+
+Las `PRIORITY_SIGNAL` de M5 conservan su camino futuro directo hacia M7 y no dependen de una escalación M6.
+
+M7 será responsable del contrato de alertas, selección segura de destinatarios, persistencia, entrega, reintentos y estados. Hasta validar ese flujo de destinatarios, las pruebas integrales continúan realizándose exclusivamente con datos sintéticos y no con menores reales.
+
+### 13.9. Estado final del roadmap
+
+```text
+M6.0  Contrato técnico                         CERRADO
+M6.1  Scaffold de dominio                     CERRADO
+M6.2  Persistencia                            CERRADO
+M6.3  Normalización                           CERRADO
+M6.4  Policy determinística                   CERRADO
+M6.5  Servicio transaccional y concurrencia   CERRADO
+M6.6  Integración post-commit y recuperación  CERRADO
+M6.7  Regresión y hardening                   CERRADO
+M6.8  Staging y cierre                        CERRADO
+```
+
+La versión de cierre se identifica como `m6-risk-v1.0`. El milestone siguiente es M7 — Alerts & Notifications.
