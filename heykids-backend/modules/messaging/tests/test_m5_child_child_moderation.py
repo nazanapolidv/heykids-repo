@@ -56,6 +56,7 @@ from modules.moderation.models import (
     ModerationDecision,
     ModerationSignal,
 )
+from modules.risk.exceptions import RiskStateError
 
 
 class ChildChildModerationFixtureMixin:
@@ -347,11 +348,270 @@ class M5ChildChildModerationServiceTests(
             self.conversation.next_message_sequence,
             1,
         )
+        # BLOCK no genera realtime, pero desde M6 agenda
+        # exactamente un procesamiento Risk post-commit.
         self.assertEqual(
-            callbacks,
-            [],
+            len(callbacks),
+            1,
         )
         dispatch.assert_not_called()
+
+    def test_m6cc_001_allow_processes_risk_only_post_commit(
+        self,
+    ):
+        with patch(
+            "modules.risk.integration."
+            "process_moderation_decision"
+        ) as processor, patch(
+            "modules.messaging.services."
+            "dispatch_message_created"
+        ) as dispatch:
+            with self.captureOnCommitCallbacks(
+                execute=True
+            ) as callbacks:
+                result = self._send(
+                    body="Hola, ¿cómo estás?",
+                )
+
+                decision = (
+                    ModerationDecision.objects.get(
+                        message=result.message,
+                    )
+                )
+
+                # Todavía estamos dentro del bloque que captura
+                # callbacks: Risk y realtime deben seguir diferidos.
+                processor.assert_not_called()
+                dispatch.assert_not_called()
+
+            processor.assert_called_once_with(
+                decision.pk
+            )
+            dispatch.assert_called_once()
+
+        self.assertTrue(result.created)
+        self.assertEqual(
+            len(callbacks),
+            2,
+        )
+
+    def test_m6cc_001b_allow_without_signals_is_safe_for_real_risk(
+        self,
+    ):
+        with patch(
+            "modules.messaging.services."
+            "dispatch_message_created"
+        ):
+            with self.captureOnCommitCallbacks(
+                execute=True
+            ):
+                result = self._send(
+                    body="Hola, ¿cómo estás?",
+                )
+
+        decision = ModerationDecision.objects.get(
+            message=result.message,
+        )
+
+        self.assertFalse(
+            decision.signals.exists()
+        )
+
+        from modules.risk.models import (
+            RiskAssessment,
+            RiskEvidence,
+        )
+
+        self.assertFalse(
+            RiskEvidence.objects.filter(
+                source_signal__decision=decision
+            ).exists()
+        )
+
+        self.assertFalse(
+            RiskAssessment.objects.filter(
+                trigger_decision=decision
+            ).exists()
+        )
+
+    def test_m6cc_002_block_processes_risk_post_commit_without_realtime(
+        self,
+    ):
+        client_message_id = uuid.uuid4()
+
+        with patch(
+            "modules.risk.integration."
+            "process_moderation_decision"
+        ) as processor, patch(
+            "modules.messaging.services."
+            "dispatch_message_created"
+        ) as dispatch:
+            with self.captureOnCommitCallbacks(
+                execute=True
+            ) as callbacks:
+                with self.assertRaises(
+                    MessageBlockedError
+                ):
+                    self._send(
+                        body="Te voy a matar",
+                        client_message_id=(
+                            client_message_id
+                        ),
+                    )
+
+                processor.assert_not_called()
+                dispatch.assert_not_called()
+
+            decision = (
+                ModerationDecision.objects.get(
+                    sender=self.child_a,
+                    client_message_id=(
+                        client_message_id
+                    ),
+                )
+            )
+
+            processor.assert_called_once_with(
+                decision.pk
+            )
+            dispatch.assert_not_called()
+
+        self.assertEqual(
+            len(callbacks),
+            1,
+        )
+        self.assertEqual(
+            decision.delivery_decision,
+            DeliveryDecision.BLOCK,
+        )
+        self.assertIsNone(
+            decision.message_id
+        )
+
+    def test_m6cc_003_risk_failure_does_not_rollback_m5(
+        self,
+    ):
+        client_message_id = uuid.uuid4()
+
+        with patch(
+            "modules.risk.integration."
+            "process_moderation_decision",
+            side_effect=RiskStateError(
+                "forced post-commit Risk failure"
+            ),
+        ), patch(
+            "modules.risk.integration.logger"
+        ) as risk_logger, patch(
+            "modules.messaging.services."
+            "dispatch_message_created"
+        ):
+            with self.captureOnCommitCallbacks(
+                execute=True
+            ):
+                result = self._send(
+                    body="Me dijo: te voy a matar",
+                    client_message_id=(
+                        client_message_id
+                    ),
+                )
+
+        self.assertTrue(result.created)
+
+        self.assertTrue(
+            Message.objects.filter(
+                pk=result.message.pk
+            ).exists()
+        )
+
+        decision = (
+            ModerationDecision.objects.get(
+                sender=self.child_a,
+                client_message_id=(
+                    client_message_id
+                ),
+            )
+        )
+
+        self.assertEqual(
+            decision.message_id,
+            result.message.pk,
+        )
+        self.assertEqual(
+            decision.delivery_decision,
+            DeliveryDecision.ALLOW_WITH_FLAG,
+        )
+        self.assertEqual(
+            decision.protection_level,
+            ProtectionLevel.PRIORITY_SIGNAL,
+        )
+
+        self.assertTrue(
+            ModerationSignal.objects.filter(
+                decision=decision,
+                rule_code=(
+                    "VULNERABILITY_THREAT_RECEIVED_V1"
+                ),
+            ).exists()
+        )
+
+        risk_logger.error.assert_called_once()
+
+    def test_m6cc_004_m5_replay_does_not_schedule_risk_again(
+        self,
+    ):
+        client_message_id = uuid.uuid4()
+        body = "Me dijo: te voy a matar"
+
+        with patch(
+            "modules.risk.integration."
+            "process_moderation_decision"
+        ), patch(
+            "modules.messaging.services."
+            "dispatch_message_created"
+        ):
+            with self.captureOnCommitCallbacks(
+                execute=True
+            ):
+                first = self._send(
+                    body=body,
+                    client_message_id=(
+                        client_message_id
+                    ),
+                )
+
+        with patch(
+            "modules.messaging.services."
+            "schedule_risk_after_commit"
+        ) as scheduler, patch(
+            "modules.messaging.services."
+            "dispatch_message_created"
+        ) as dispatch:
+            second = self._send(
+                body=body,
+                client_message_id=(
+                    client_message_id
+                ),
+            )
+
+        self.assertTrue(first.created)
+        self.assertFalse(second.created)
+        self.assertEqual(
+            first.message.pk,
+            second.message.pk,
+        )
+
+        scheduler.assert_not_called()
+        dispatch.assert_not_called()
+
+        self.assertEqual(
+            ModerationDecision.objects.filter(
+                sender=self.child_a,
+                client_message_id=(
+                    client_message_id
+                ),
+            ).count(),
+            1,
+        )
 
     def test_m5cc_004_blocked_replay_survives_revocation_and_skips_quota(
         self,

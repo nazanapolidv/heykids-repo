@@ -37,6 +37,8 @@ from modules.moderation.exceptions import (
     ModerationStateError,
 )
 from modules.moderation.rules import evaluate_message
+from modules.risk.integration import schedule_risk_after_commit
+
 from modules.moderation.services import (
     find_moderation_decision,
     persist_moderation_decision,
@@ -471,13 +473,21 @@ def send_child_adult_message(
             evaluation.delivery_decision
             == DeliveryDecision.BLOCK
         ):
-            persist_moderation_decision(
+            moderation_result = persist_moderation_decision(
                 conversation=conversation,
                 sender=current_sender,
                 client_message_id=normalized_id,
                 normalized_body=normalized_body,
                 evaluation=evaluation,
             )
+
+            if moderation_result.created:
+                schedule_risk_after_commit(
+                    decision_id=(
+                        moderation_result
+                        .decision.pk
+                    ),
+                )
 
             blocked = True
 
@@ -547,7 +557,7 @@ def send_child_adult_message(
 
             # Message + Decision + Signals comparten
             # authorization_transaction().
-            persist_moderation_decision(
+            moderation_result = persist_moderation_decision(
                 conversation=conversation,
                 sender=current_sender,
                 client_message_id=normalized_id,
@@ -555,6 +565,14 @@ def send_child_adult_message(
                 evaluation=evaluation,
                 message=message,
             )
+
+            if moderation_result.created:
+                schedule_risk_after_commit(
+                    decision_id=(
+                        moderation_result
+                        .decision.pk
+                    ),
+                )
 
             conversation.next_message_sequence += 1
             conversation.save(
