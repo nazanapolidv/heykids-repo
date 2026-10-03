@@ -49,7 +49,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const data = isJson ? await response.json() : undefined;
 
   if (!response.ok) {
-    const message = data?.detail ?? data?.non_field_errors?.[0] ?? response.statusText;
+    // messaging responde { error: { code, detail } } en vez de { detail }.
+    const message = data?.detail ?? data?.error?.detail ?? data?.non_field_errors?.[0] ?? response.statusText;
     throw new ApiError(response.status, message, data);
   }
 

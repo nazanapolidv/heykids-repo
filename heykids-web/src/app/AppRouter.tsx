@@ -12,6 +12,8 @@ import { DashboardOverviewPage } from '../features/dashboard/DashboardOverviewPa
 import { SupervisionPage } from '../features/supervision/SupervisionPage';
 import { AlertsPage } from '../features/alerts/AlertsPage';
 import { ContactsPage } from '../features/contacts/ContactsPage';
+import { ChatPage } from '../features/messaging/ChatPage';
+import { ChatThreadPage } from '../features/messaging/ChatThreadPage';
 import { FamilyPage } from '../features/family/FamilyPage';
 import { DevicesPage } from '../features/devices/DevicesPage';
 
@@ -76,6 +78,22 @@ export function AppRouter() {
               element={
                 <DashboardLayout>
                   <ContactsPage />
+                </DashboardLayout>
+              }
+            />
+            <Route
+              path="/dashboard/chat"
+              element={
+                <DashboardLayout>
+                  <ChatPage />
+                </DashboardLayout>
+              }
+            />
+            <Route
+              path="/dashboard/chat/:conversationId"
+              element={
+                <DashboardLayout>
+                  <ChatThreadPage />
                 </DashboardLayout>
               }
             />
