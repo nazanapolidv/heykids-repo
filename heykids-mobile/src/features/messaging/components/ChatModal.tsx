@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 
-import { messagingService } from '@/features/messaging/api/messagingService';
+import { messagingService, type ConversationChannel } from '@/features/messaging/api/messagingService';
 import type { MessageItem } from '@/features/messaging/types';
 import { ApiError } from '@/shared/api/apiClient';
 import { ThemedText } from '@/shared/components/themed-text';
@@ -32,6 +32,8 @@ interface ChatModalProps {
   conversationId: string | null;
   counterpartAlias: string;
   communicationEnabled: boolean;
+  // 'child' = CHILD↔CHILD (M4); 'adult' = CHILD↔tutor (M4.5).
+  channel?: ConversationChannel;
   onClose: () => void;
 }
 
@@ -47,7 +49,14 @@ function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export function ChatModal({ visible, conversationId, counterpartAlias, communicationEnabled, onClose }: ChatModalProps) {
+export function ChatModal({
+  visible,
+  conversationId,
+  counterpartAlias,
+  communicationEnabled,
+  channel = 'child',
+  onClose,
+}: ChatModalProps) {
   const background = useThemeColor({}, 'background');
   const surface = useThemeColor({}, 'surface');
   const text = useThemeColor({}, 'text');
@@ -74,7 +83,7 @@ export function ChatModal({ visible, conversationId, counterpartAlias, communica
     setIsLoading(true);
 
     messagingService
-      .listMessages(conversationId)
+      .listMessages(conversationId, { channel })
       .then((page) => {
         if (cancelled) return;
         setMessages(page.results);
@@ -91,7 +100,7 @@ export function ChatModal({ visible, conversationId, counterpartAlias, communica
     return () => {
       cancelled = true;
     };
-  }, [visible, conversationId]);
+  }, [visible, conversationId, channel]);
 
   useEffect(() => {
     if (!visible || !conversationId) return;
@@ -100,7 +109,7 @@ export function ChatModal({ visible, conversationId, counterpartAlias, communica
       setMessages((current) => {
         const latestCursor = current[current.length - 1]?.cursor;
         messagingService
-          .listMessages(conversationId, latestCursor ? { after: latestCursor } : undefined)
+          .listMessages(conversationId, { channel, ...(latestCursor ? { after: latestCursor } : {}) })
           .then((page) => {
             if (page.results.length === 0) return;
             setMessages((prev) => mergeNewMessages(prev, page.results));
@@ -113,7 +122,7 @@ export function ChatModal({ visible, conversationId, counterpartAlias, communica
     }, POLL_INTERVAL_MS);
 
     return () => clearInterval(interval);
-  }, [visible, conversationId]);
+  }, [visible, conversationId, channel]);
 
   useEffect(() => {
     if (messages.length > 0) {
@@ -125,7 +134,7 @@ export function ChatModal({ visible, conversationId, counterpartAlias, communica
     if (!conversationId || !hasMoreOlder || isLoadingOlder || messages.length === 0) return;
     setIsLoadingOlder(true);
     try {
-      const page = await messagingService.listMessages(conversationId, { before: messages[0].cursor });
+      const page = await messagingService.listMessages(conversationId, { before: messages[0].cursor, channel });
       setMessages((prev) => {
         const knownIds = new Set(prev.map((m) => m.id));
         const older = page.results.filter((m) => !knownIds.has(m.id));
@@ -146,7 +155,7 @@ export function ChatModal({ visible, conversationId, counterpartAlias, communica
     setSendError(null);
     setIsSending(true);
     try {
-      const sent = await messagingService.sendMessage(conversationId, trimmed);
+      const sent = await messagingService.sendMessage(conversationId, trimmed, channel);
       setMessages((prev) => mergeNewMessages(prev, [sent]));
       setBody('');
     } catch (err) {
