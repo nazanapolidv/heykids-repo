@@ -3,6 +3,7 @@ import { PageHeader } from '../../shared/components/PageHeader';
 import { ApiError } from '../../shared/api/apiClient';
 import { contactService } from './api/contactService';
 import { ApprovalItem } from './components/ApprovalItem';
+import { BlocksSection } from './components/BlocksSection';
 import type { ContactApproval } from './types';
 import styles from './ContactsPage.module.scss';
 
@@ -107,8 +108,10 @@ export function ContactsPage() {
     <div>
       <PageHeader
         title="Contactos"
-        subtitle="Aprobá o rechazá las solicitudes de contacto entre hijos que requieren tu autorización."
+        subtitle="Aprobá las solicitudes de contacto de tus hijos y gestioná los bloqueos que hicieron."
       />
+
+      <h2 className={styles.sectionTitle}>Solicitudes pendientes</h2>
 
       {isLoading && <p>Cargando...</p>}
       {loadError && <p className={styles.error}>{loadError}</p>}
@@ -132,6 +135,8 @@ export function ContactsPage() {
           ))}
         </div>
       )}
+
+      <BlocksSection />
     </div>
   );
 }

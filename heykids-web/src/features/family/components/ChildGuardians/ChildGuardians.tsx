@@ -3,7 +3,9 @@ import { X } from 'lucide-react';
 import { useAuth } from '../../../auth/context/AuthContext';
 import { ApiError } from '../../../../shared/api/apiClient';
 import { familyService } from '../../api/familyService';
-import type { GuardianInvitation, GuardianRelationship } from '../../types';
+import { familiesDirectory } from '../../../../shared/families/familiesDirectory';
+import type { GuardianRelationship } from '../../../../shared/families/types';
+import type { GuardianInvitation } from '../../types';
 import styles from './ChildGuardians.module.scss';
 
 interface ChildGuardiansProps {
@@ -36,7 +38,7 @@ export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const guardianList = await familyService.listGuardians(familyId, childId);
+      const guardianList = await familiesDirectory.listGuardians(familyId, childId);
       setGuardians(guardianList);
 
       const primary = guardianList.some(

@@ -7,7 +7,8 @@ import { AddChildForm } from './components/AddChildForm';
 import { ChildCard } from './components/ChildCard';
 import { ChildGuardians } from './components/ChildGuardians';
 import { ReceivedInvitations } from './components/ReceivedInvitations';
-import type { Child, Family } from './types';
+import { familiesDirectory } from '../../shared/families/familiesDirectory';
+import type { Child, Family } from '../../shared/families/types';
 import styles from './FamilyPage.module.scss';
 
 // Alta de hijos y gestión de tutores sobre el contrato real de
@@ -36,7 +37,7 @@ export function FamilyPage() {
 
     async function bootstrap() {
       try {
-        let familyList = await familyService.listFamilies();
+        let familyList = await familiesDirectory.listFamilies();
         if (familyList.length === 0) {
           familyList = [await familyService.createFamily({ name: `Familia de ${session!.alias}` })];
         }
@@ -65,7 +66,7 @@ export function FamilyPage() {
     async function loadChildren() {
       setIsLoadingChildren(true);
       try {
-        const familyChildren = await familyService.listChildren(selectedFamilyId!);
+        const familyChildren = await familiesDirectory.listChildren(selectedFamilyId!);
         if (!cancelled) setChildren(familyChildren);
       } catch (error) {
         if (!cancelled) setLoadError(error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.');
