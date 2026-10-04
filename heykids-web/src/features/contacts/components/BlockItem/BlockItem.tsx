@@ -1,5 +1,6 @@
 import { Ban, Unlock } from 'lucide-react';
 import { BLOCK_REASON_LABELS } from '../../blockReasons';
+import { formatDateTime } from '../../formatDate';
 import type { ContactBlock } from '../../types';
 import styles from './BlockItem.module.scss';
 
@@ -10,15 +11,6 @@ interface BlockItemProps {
   canResolve: boolean;
   isResolving: boolean;
   onResolve: () => void;
-}
-
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString('es-AR', {
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
 }
 
 export function BlockItem({ block, childAlias, canResolve, isResolving, onResolve }: BlockItemProps) {
@@ -42,8 +34,8 @@ export function BlockItem({ block, childAlias, canResolve, isResolving, onResolv
 
       <div className={styles.footer}>
         <span className={styles.meta}>
-          Bloqueado {formatDate(block.created_at)}
-          {block.resolved_at && ` · Levantado ${formatDate(block.resolved_at)}`}
+          Bloqueado {formatDateTime(block.created_at)}
+          {block.resolved_at && ` · Levantado ${formatDateTime(block.resolved_at)}`}
         </span>
 
         {isActive && canResolve && (

@@ -52,6 +52,48 @@ export interface ContactBlockResolution {
   resolved_at: string | null;
 }
 
+export type ContactRelationshipStatus = 'ACTIVE' | 'REVOKED';
+
+// Relación de contacto vista desde un hijo supervisado
+// (GuardianContactRelationshipOutputSerializer). Incluye ACTIVE y REVOKED.
+export interface ContactRelationship {
+  id: string;
+  other_alias: string;
+  status: ContactRelationshipStatus;
+  created_at: string;
+  updated_at: string;
+  revoked_at: string | null;
+}
+
+// Respuesta mínima de revocar (ContactRelationshipManagementOutputSerializer).
+export interface ContactRelationshipRevocation {
+  id: string;
+  status: ContactRelationshipStatus;
+  revoked_at: string | null;
+}
+
+// Historial de solicitudes de un hijo supervisado
+// (GuardianContactRequestOutputSerializer). Distinto de ContactApproval: es la
+// solicitud en sí, no la aprobación pendiente del tutor.
+export interface ChildContactRequest {
+  id: string;
+  other_alias: string;
+  direction: ContactRequestDirection;
+  status: ContactRequestStatus;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+}
+
+// Hijo del tutor autenticado, con su familia y si el tutor es su PRIMARY
+// vigente (solo el PRIMARY puede levantar bloqueos o revocar contactos).
+export interface SupervisedChild {
+  id: string;
+  alias: string;
+  familyId: string;
+  isPrimary: boolean;
+}
+
 export interface PaginatedResponse<T> {
   count: number;
   next: string | null;
