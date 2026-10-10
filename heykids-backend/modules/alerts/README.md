@@ -25,3 +25,24 @@ seguros y revalidar permisos de lectura siempre.
 `python manage.py makemigrations alerts --noinput` desde `heykids-backend` en el
 entorno Django local y revisar la migración generada. Nunca ejecutar `migrate`
 contra staging en este checkpoint.
+
+## Checkpoint 2A — captura histórica (aún sin conexión a Messaging)
+
+- `capture_services.capture_audience_for_new_decision(decision_id=...)` se
+  invoca únicamente para decisiones **nuevas**, dentro de la transacción de
+  autorización de Messaging y antes del commit. Requiere PostgreSQL.
+- Captura ambas identidades CHILD en conversaciones CHILD_CHILD y la única
+  identidad CHILD en CHILD_ADULT. Solo consulta tutelas y membresías activas
+  de la familia activa no ambigua de cada menor.
+- Con señales M5 persistidas, cada menor obtiene una captura atómica con
+  candidatos o una captura válida vacía. `completed_at` es NULL hasta guardar
+  todos los candidatos; una captura incompleta nunca valida permisos.
+  Ante fallo, se revierte el savepoint completo y queda ausencia de constancia,
+  nunca acceso por defecto.
+- El adaptador `capture_integration.try_capture_audience_for_new_decision`
+  registra solamente ID de decisión y tipo de error, sin contenido sensible.
+- **No llamar el servicio al recuperar decisiones pasadas con captura
+  faltante:** reconstruiría un estado temporal que ya no puede probarse.
+- No hay grants, materialización de alertas ni APIs en este checkpoint.
+- La integración en las cuatro rutas de Messaging se hará después de pasar
+  estas pruebas dirigidas y revisar el acoplamiento con M5/Risk.

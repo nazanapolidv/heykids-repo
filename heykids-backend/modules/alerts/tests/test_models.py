@@ -84,6 +84,10 @@ class AlertPersistenceTests(TestCase):
     def test_capture_proves_completed_empty_snapshot_and_is_unique(self):
         capture = self._capture()
         self.assertEqual(capture.candidates.count(), 0)
+        self.assertIsNone(capture.completed_at)
+        # Una captura vacía puede completarse explícitamente.
+        capture.completed_at = timezone.now()
+        capture.save(update_fields=["completed_at"])
         self.assertIsNotNone(capture.completed_at)
         with self.assertRaises(IntegrityError), transaction.atomic():
             self._capture()

@@ -142,7 +142,8 @@ class AlertAudienceCapture(models.Model):
         related_name="alert_audience_captures",
     )
     capture_version = models.CharField(max_length=64, default=AUDIENCE_CAPTURE_VERSION)
-    completed_at = models.DateTimeField(auto_now_add=True)
+    # NULL hasta completar atómicamente los candidatos históricos.
+    completed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["completed_at", "id"]
