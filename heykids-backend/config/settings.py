@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "modules.messaging.apps.MessagingConfig",
     "modules.moderation.apps.ModerationConfig",
     "modules.risk.apps.RiskConfig",
+    "modules.alerts.apps.AlertsConfig",
     "modules.audit.apps.AuditConfig",
 ]
 
