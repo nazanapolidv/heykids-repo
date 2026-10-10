@@ -1,6 +1,8 @@
 from django.urls import path
 
 from .adult_ws_views import AdultWSTicketView
+from .adult_counterpart_views import AdultCounterpartListView
+from .adult_conversation_list_views import AdultConversationListView
 
 from .adult_views import (
     AdultConversationResolveView,
@@ -29,6 +31,16 @@ urlpatterns = [
         "adult-ws-ticket/",
         AdultWSTicketView.as_view(),
         name="adult-ws-ticket",
+    ),
+    path(
+        "adult-counterparts/",
+        AdultCounterpartListView.as_view(),
+        name="adult-counterpart-list",
+    ),
+    path(
+        "adult-conversations/",
+        AdultConversationListView.as_view(),
+        name="adult-conversation-list",
     ),
     path(
         "adult-conversations/resolve/",
