@@ -3,7 +3,9 @@ import { X } from 'lucide-react';
 import { useAuth } from '../../../auth/context/AuthContext';
 import { ApiError } from '../../../../shared/api/apiClient';
 import { familyService } from '../../api/familyService';
-import type { GuardianInvitation, GuardianRelationship } from '../../types';
+import { familiesDirectory } from '../../../../shared/families/familiesDirectory';
+import type { GuardianRelationship } from '../../../../shared/families/types';
+import type { GuardianInvitation } from '../../types';
 import styles from './ChildGuardians.module.scss';
 
 interface ChildGuardiansProps {
@@ -36,7 +38,7 @@ export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const guardianList = await familyService.listGuardians(familyId, childId);
+      const guardianList = await familiesDirectory.listGuardians(familyId, childId);
       setGuardians(guardianList);
 
       const primary = guardianList.some(
@@ -77,20 +79,24 @@ export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
   }
 
   async function handleCancel(invitationId: string) {
+    setFormError(null);
     try {
       const cancelled = await familyService.cancelInvitation(invitationId);
       setInvitations((prev) => prev.filter((inv) => inv.id !== cancelled.id));
-    } catch {
-      setFormError('No pudimos cancelar la invitación. Probá de nuevo.');
+    } catch (error) {
+      setFormError(
+        error instanceof ApiError ? error.message : 'No pudimos cancelar la invitación. Probá de nuevo.',
+      );
     }
   }
 
   async function handleRevoke(relationshipId: string) {
+    setFormError(null);
     try {
       const revoked = await familyService.revokeGuardian(familyId, childId, relationshipId);
       setGuardians((prev) => prev.map((g) => (g.id === revoked.id ? revoked : g)));
-    } catch {
-      setFormError('No pudimos revocar al tutor. Probá de nuevo.');
+    } catch (error) {
+      setFormError(error instanceof ApiError ? error.message : 'No pudimos revocar al tutor. Probá de nuevo.');
     }
   }
 

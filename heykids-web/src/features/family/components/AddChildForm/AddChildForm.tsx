@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError } from '../../../../shared/api/apiClient';
 import { familyService } from '../../api/familyService';
-import type { Child } from '../../types';
+import type { Child } from '../../../../shared/families/types';
 import styles from './AddChildForm.module.scss';
 
 interface AddChildFormProps {

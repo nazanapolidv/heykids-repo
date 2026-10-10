@@ -3,6 +3,9 @@ import { PageHeader } from '../../shared/components/PageHeader';
 import { ApiError } from '../../shared/api/apiClient';
 import { contactService } from './api/contactService';
 import { ApprovalItem } from './components/ApprovalItem';
+import { BlocksSection } from './components/BlocksSection';
+import { ChildContactsSection } from './components/ChildContactsSection';
+import { useSupervisedChildren } from './hooks/useSupervisedChildren';
 import type { ContactApproval } from './types';
 import styles from './ContactsPage.module.scss';
 
@@ -53,6 +56,11 @@ function groupByRequest(approvals: ContactApproval[]): GroupedApproval[] {
 }
 
 export function ContactsPage() {
+  const {
+    supervisedChildren,
+    isLoading: childrenLoading,
+    error: childrenError,
+  } = useSupervisedChildren();
   const [approvals, setApprovals] = useState<ContactApproval[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -107,8 +115,10 @@ export function ContactsPage() {
     <div>
       <PageHeader
         title="Contactos"
-        subtitle="Aprobá o rechazá las solicitudes de contacto entre hijos que requieren tu autorización."
+        subtitle="Aprobá solicitudes, mirá con quién se comunican tus hijos y gestioná sus bloqueos."
       />
+
+      <h2 className={styles.sectionTitle}>Solicitudes pendientes</h2>
 
       {isLoading && <p>Cargando...</p>}
       {loadError && <p className={styles.error}>{loadError}</p>}
@@ -131,6 +141,16 @@ export function ContactsPage() {
             />
           ))}
         </div>
+      )}
+
+      {childrenLoading && <p className={styles.empty}>Cargando tus hijos...</p>}
+      {childrenError && <p className={styles.error}>{childrenError}</p>}
+
+      {!childrenLoading && !childrenError && (
+        <>
+          <ChildContactsSection supervisedChildren={supervisedChildren} />
+          <BlocksSection supervisedChildren={supervisedChildren} />
+        </>
       )}
     </div>
   );

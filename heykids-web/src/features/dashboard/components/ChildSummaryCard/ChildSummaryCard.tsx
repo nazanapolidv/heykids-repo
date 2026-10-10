@@ -2,34 +2,41 @@ import { Link } from 'react-router-dom';
 import styles from './ChildSummaryCard.module.scss';
 
 interface ChildSummaryCardProps {
-  childName: string;
-  supervisionLevelLabel: string;
-  openAlertsCount: number;
-  activeDevicesCount: number;
+  childAlias: string;
+  roleLabel: string;
+  // null mientras no se pudieron cargar los conteos.
+  activeContactsCount: number | null;
+  activeBlocksCount: number | null;
+}
+
+function plural(count: number, singular: string, pluralForm: string) {
+  return count === 1 ? `1 ${singular}` : `${count} ${pluralForm}`;
 }
 
 export function ChildSummaryCard({
-  childName,
-  supervisionLevelLabel,
-  openAlertsCount,
-  activeDevicesCount,
+  childAlias,
+  roleLabel,
+  activeContactsCount,
+  activeBlocksCount,
 }: ChildSummaryCardProps) {
   return (
     <div className={styles.card}>
-      <h3 className={styles.name}>{childName}</h3>
-      <p className={styles.level}>{supervisionLevelLabel}</p>
+      <h3 className={styles.name}>@{childAlias}</h3>
+      <p className={styles.role}>{roleLabel}</p>
       <div className={styles.stats}>
-        <span>{openAlertsCount === 1 ? '1 alerta abierta' : `${openAlertsCount} alertas abiertas`}</span>
         <span>
-          {activeDevicesCount === 1 ? '1 dispositivo activo' : `${activeDevicesCount} dispositivos activos`}
+          {activeContactsCount === null ? '—' : plural(activeContactsCount, 'contacto activo', 'contactos activos')}
+        </span>
+        <span>
+          {activeBlocksCount === null ? '—' : plural(activeBlocksCount, 'bloqueo activo', 'bloqueos activos')}
         </span>
       </div>
       <div className={styles.links}>
-        <Link to="/dashboard/supervision" className={styles.link}>
-          Supervisión
+        <Link to="/dashboard/contacts" className={styles.link}>
+          Contactos
         </Link>
-        <Link to="/dashboard/alerts" className={styles.link}>
-          Alertas
+        <Link to="/dashboard/family" className={styles.link}>
+          Familia
         </Link>
       </div>
     </div>

@@ -59,13 +59,36 @@ function mapPage<Dto, T>(dto: CursorPageDTO<Dto>, mapItem: (item: Dto) => T): Cu
   return { results: dto.results.map(mapItem), nextCursor: dto.next_cursor, hasMore: dto.has_more };
 }
 
+// CHILD↔CHILD vive en /conversations/; CHILD↔tutor (M4.5) en /adult-conversations/.
+// Los mensajes de ambos tienen el mismo DTO y el mismo paginado por cursor.
+export type ConversationChannel = 'child' | 'adult';
+
+const MESSAGES_BASE: Record<ConversationChannel, string> = {
+  child: '/v1/messaging/conversations',
+  adult: '/v1/messaging/adult-conversations',
+};
+
+interface AdultConversationRefDTO {
+  id: string;
+  conversation_type: 'CHILD_ADULT';
+  created_at: string;
+}
+
 interface ListMessagesOptions {
   before?: string;
   after?: string;
   limit?: number;
+  channel?: ConversationChannel;
 }
 
 export const messagingService = {
+  // Necesita el adult_id del tutor: hoy el Hijo no tiene cómo obtenerlo
+  // (pendiente un endpoint tipo adult-counterparts del lado de Messaging).
+  resolveAdultConversation: (adultId: string) =>
+    apiClient
+      .post<AdultConversationRefDTO>('/v1/messaging/adult-conversations/resolve/', { adult_id: adultId })
+      .then((dto) => ({ id: dto.id, createdAt: dto.created_at })),
+
   resolveConversation: (relationshipId: string) =>
     apiClient
       .post<ConversationDTO>('/v1/messaging/conversations/resolve/', { relationship_id: relationshipId })
@@ -88,14 +111,16 @@ export const messagingService = {
     if (options.limit) params.set('limit', String(options.limit));
     const query = params.toString();
 
+    const base = MESSAGES_BASE[options.channel ?? 'child'];
+
     return apiClient
-      .get<CursorPageDTO<MessageDTO>>(`/v1/messaging/conversations/${conversationId}/messages/${query ? `?${query}` : ''}`)
+      .get<CursorPageDTO<MessageDTO>>(`${base}/${conversationId}/messages/${query ? `?${query}` : ''}`)
       .then((dto) => mapPage(dto, mapMessage));
   },
 
-  sendMessage: (conversationId: string, body: string) =>
+  sendMessage: (conversationId: string, body: string, channel: ConversationChannel = 'child') =>
     apiClient
-      .post<MessageDTO>(`/v1/messaging/conversations/${conversationId}/messages/`, {
+      .post<MessageDTO>(`${MESSAGES_BASE[channel]}/${conversationId}/messages/`, {
         body,
         client_message_id: Crypto.randomUUID(),
       })

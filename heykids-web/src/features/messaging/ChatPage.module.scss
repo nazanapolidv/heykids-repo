@@ -1,0 +1,60 @@
+@use '../../styles/variables' as *;
+
+.empty {
+  font-size: 13px;
+  color: $color-text-muted;
+}
+
+.devForm {
+  margin-top: $spacing-lg;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+  border-radius: $radius-md;
+  border: 2px dashed $color-brand-orange;
+  background: rgba($color-brand-orange, 0.08);
+  padding: $spacing-md;
+}
+
+.devLabel {
+  font-size: 12px;
+  font-weight: 700;
+  color: $color-text-muted;
+}
+
+.devRow {
+  display: flex;
+  gap: $spacing-xs;
+}
+
+.input {
+  flex: 1;
+  border-radius: $radius-sm;
+  border: 2px solid $color-border;
+  background: $color-bg-alt;
+  padding: $spacing-xs $spacing-sm;
+  font-size: 13px;
+  font-weight: 600;
+  color: $color-text;
+
+  &:focus {
+    outline: none;
+    border-color: $color-primary;
+  }
+}
+
+.button {
+  border-radius: $radius-sm;
+  border: none;
+  background: $color-primary;
+  color: white;
+  padding: $spacing-xs $spacing-md;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.error {
+  font-size: 13px;
+  font-weight: 600;
+  color: $color-risk-red;
+}

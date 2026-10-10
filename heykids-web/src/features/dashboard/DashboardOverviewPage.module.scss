@@ -2,7 +2,7 @@
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: $spacing-md;
   margin-bottom: $spacing-xl;
 }
@@ -11,4 +11,53 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: $spacing-md;
+}
+
+.empty {
+  margin-bottom: $spacing-md;
+  font-size: 14px;
+  color: $color-text-muted;
+
+  a {
+    color: $color-primary-dark;
+    font-weight: 700;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+.errorRow {
+  display: flex;
+  align-items: center;
+  gap: $spacing-sm;
+  flex-wrap: wrap;
+  margin-bottom: $spacing-md;
+}
+
+.error {
+  margin-bottom: $spacing-md;
+  font-size: 13px;
+  font-weight: 600;
+  color: $color-risk-red;
+}
+
+.errorRow .error {
+  margin-bottom: 0;
+}
+
+.retryButton {
+  border-radius: $radius-full;
+  border: 2px solid $color-border;
+  background: $color-bg-alt;
+  color: $color-text;
+  padding: 2px $spacing-md;
+  font-size: 12px;
+  font-weight: 700;
+
+  &:hover {
+    border-color: $color-primary;
+    color: $color-primary-dark;
+  }
 }

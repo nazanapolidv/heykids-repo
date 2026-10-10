@@ -1,0 +1,62 @@
+@use '../../styles/variables' as *;
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-xs;
+  margin-bottom: $spacing-md;
+  font-size: 13px;
+  font-weight: 700;
+  color: $color-primary-dark;
+}
+
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-md;
+}
+
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+  height: 55vh;
+  min-height: 280px;
+  overflow-y: auto;
+  border-radius: $radius-lg;
+  background: $color-bg;
+  border: 1px solid $color-border;
+  padding: $spacing-md;
+}
+
+.olderButton {
+  align-self: center;
+  border-radius: $radius-full;
+  border: 2px solid $color-border;
+  background: $color-bg-alt;
+  color: $color-text-muted;
+  padding: $spacing-xs $spacing-md;
+  font-size: 12px;
+  font-weight: 700;
+
+  &:hover:not(:disabled) {
+    border-color: $color-primary;
+    color: $color-primary-dark;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+  }
+}
+
+.empty {
+  margin: auto;
+  font-size: 13px;
+  color: $color-text-muted;
+}
+
+.error {
+  font-size: 13px;
+  font-weight: 600;
+  color: $color-risk-red;
+}

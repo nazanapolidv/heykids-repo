@@ -1,0 +1,48 @@
+@use '../../../../styles/variables' as *;
+
+.row {
+  display: flex;
+}
+
+.mine {
+  justify-content: flex-end;
+}
+
+.theirs {
+  justify-content: flex-start;
+}
+
+.bubble {
+  max-width: 70%;
+  border-radius: $radius-md;
+  padding: $spacing-sm $spacing-md;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+}
+
+.mine .bubble {
+  background: $color-primary;
+  color: white;
+  border-bottom-right-radius: $spacing-xs;
+}
+
+.theirs .bubble {
+  background: $color-bg-alt;
+  color: $color-text;
+  border: 1px solid $color-border;
+  border-bottom-left-radius: $spacing-xs;
+}
+
+.body {
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.time {
+  align-self: flex-end;
+  font-size: 11px;
+  opacity: 0.75;
+}

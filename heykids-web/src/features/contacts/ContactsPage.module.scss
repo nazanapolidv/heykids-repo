@@ -1,5 +1,12 @@
 @use '../../styles/variables' as *;
 
+.sectionTitle {
+  margin: $spacing-md 0 $spacing-sm;
+  font-size: 18px;
+  font-weight: 800;
+  color: $color-text;
+}
+
 .list {
   display: flex;
   flex-direction: column;
