@@ -15,7 +15,7 @@ interface ConversationDTO {
   last_message_at: string | null;
 }
 
-interface MessageDTO {
+export interface MessageDTO {
   id: string;
   conversation_id: string;
   sequence: number;
@@ -42,7 +42,7 @@ function mapConversation(dto: ConversationDTO): ConversationSummary {
   };
 }
 
-function mapMessage(dto: MessageDTO): MessageItem {
+export function mapMessage(dto: MessageDTO): MessageItem {
   return {
     id: dto.id,
     conversationId: dto.conversation_id,
@@ -107,6 +107,13 @@ export const messagingService = {
         `/v1/messaging/adult-counterparts/${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`
       )
       .then((dto) => mapPage(dto, mapAdultCounterpart)),
+
+  // Ticket de un solo uso (TTL <= 60 s y <= lo que le queda al access) para
+  // abrir el WebSocket. M4 §12: solo CHILD ACTIVE.
+  issueWsTicket: () =>
+    apiClient
+      .post<{ ticket: string; expires_in: number }>('/v1/messaging/ws-ticket/', {})
+      .then((dto) => ({ ticket: dto.ticket, expiresIn: dto.expires_in })),
 
   // El adult_id sale de listAdultCounterparts.
   resolveAdultConversation: (adultId: string) =>

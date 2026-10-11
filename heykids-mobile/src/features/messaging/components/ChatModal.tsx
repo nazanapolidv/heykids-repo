@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 
 import { messagingService, type ConversationChannel } from '@/features/messaging/api/messagingService';
+import { useMessagingRealtime } from '@/features/messaging/realtime/MessagingRealtimeProvider';
 import type { MessageItem } from '@/features/messaging/types';
 import { ApiError } from '@/shared/api/apiClient';
 import { ThemedText } from '@/shared/components/themed-text';
@@ -19,12 +20,19 @@ import { BrandColors, FontFamily, Radius, RiskColors, Shadows, Spacing } from '@
 import { useThemeColor } from '@/shared/hooks/use-theme-color';
 
 // Chat 1:1 real contra M4 (docs/m4-messaging.md). El cifrado es transparente
-// del lado del backend — acá solo viaja texto plano por HTTPS. Todavía sin
-// WebSocket (fase 2): los mensajes nuevos se traen por polling con el
-// cursor `after` del último mensaje propio, tal como está pensado el
-// catch-up del contrato real.
+// del lado del backend — acá solo viaja texto plano por HTTPS.
+//
+// Los mensajes nuevos llegan por WebSocket (MessagingRealtimeProvider). El
+// REST con el cursor `after` del último mensaje es el catch-up: corre al
+// (re)conectar el socket, al volver a primer plano y periódicamente.
+//
+// El consumer entrega por realtime tanto CHILD↔CHILD como CHILD↔tutor
+// (get_realtime_message_for_participant). Mientras el socket esté vivo basta
+// con reconciliar cada tanto; si cae, se vuelve al polling rápido.
 
 const POLL_INTERVAL_MS = 4000;
+const RECONCILE_INTERVAL_MS = 20000;
+const MAX_CATCH_UP_PAGES = 5;
 const MAX_BODY_LENGTH = 2000;
 
 interface ChatModalProps {
@@ -73,6 +81,14 @@ export function ChatModal({
   const [sendError, setSendError] = useState<string | null>(null);
 
   const scrollRef = useRef<ScrollView>(null);
+  const { status: realtimeStatus, subscribe: subscribeToMessages, onReady } = useMessagingRealtime();
+
+  // Última lista de mensajes, para que el catch-up lea el cursor vigente sin
+  // depender de efectos de efectos ni de closures viejas.
+  const messagesRef = useRef<MessageItem[]>([]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   useEffect(() => {
     if (!visible || !conversationId) return;
@@ -102,27 +118,52 @@ export function ChatModal({
     };
   }, [visible, conversationId, channel]);
 
+  const catchUp = useCallback(async () => {
+    if (!conversationId) return;
+    const current = messagesRef.current;
+    let cursor = current[current.length - 1]?.cursor;
+
+    try {
+      // Sin cursor todavía (carga inicial en curso) no hay nada que reconciliar.
+      if (!cursor) return;
+      for (let page = 0; page < MAX_CATCH_UP_PAGES; page += 1) {
+        const result = await messagingService.listMessages(conversationId, { channel, after: cursor });
+        if (result.results.length === 0) break;
+        setMessages((prev) => mergeNewMessages(prev, result.results));
+        cursor = result.results[result.results.length - 1].cursor;
+        if (!result.hasMore) break;
+      }
+    } catch {
+      // Un catch-up fallido no interrumpe el chat — se reintenta solo.
+    }
+  }, [conversationId, channel]);
+
   useEffect(() => {
     if (!visible || !conversationId) return;
 
-    const interval = setInterval(() => {
-      setMessages((current) => {
-        const latestCursor = current[current.length - 1]?.cursor;
-        messagingService
-          .listMessages(conversationId, { channel, ...(latestCursor ? { after: latestCursor } : {}) })
-          .then((page) => {
-            if (page.results.length === 0) return;
-            setMessages((prev) => mergeNewMessages(prev, page.results));
-          })
-          .catch(() => {
-            // Un poll fallido no debe interrumpir el chat — se reintenta solo.
-          });
-        return current;
-      });
-    }, POLL_INTERVAL_MS);
+    const offMessage = subscribeToMessages((incoming) => {
+      if (incoming.conversationId !== conversationId) return;
+      setMessages((prev) => mergeNewMessages(prev, [incoming]));
+    });
+    const offReady = onReady(() => {
+      void catchUp();
+    });
 
+    return () => {
+      offMessage();
+      offReady();
+    };
+  }, [visible, conversationId, subscribeToMessages, onReady, catchUp]);
+
+  const pollMs = realtimeStatus === 'live' ? RECONCILE_INTERVAL_MS : POLL_INTERVAL_MS;
+
+  useEffect(() => {
+    if (!visible || !conversationId) return;
+    const interval = setInterval(() => {
+      void catchUp();
+    }, pollMs);
     return () => clearInterval(interval);
-  }, [visible, conversationId, channel]);
+  }, [visible, conversationId, pollMs, catchUp]);
 
   useEffect(() => {
     if (messages.length > 0) {
