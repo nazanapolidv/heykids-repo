@@ -6,9 +6,11 @@ import styles from './ConversationItem.module.scss';
 
 interface ConversationItemProps {
   conversation: AdultConversationSummary;
+  // Hay actividad posterior a la última vez que el tutor abrió el chat.
+  hasNewActivity?: boolean;
 }
 
-export function ConversationItem({ conversation }: ConversationItemProps) {
+export function ConversationItem({ conversation, hasNewActivity = false }: ConversationItemProps) {
   const { conversation_id, child_alias, communication_enabled, last_message_at } = conversation;
 
   return (
@@ -28,6 +30,7 @@ export function ConversationItem({ conversation }: ConversationItemProps) {
         </span>
       </span>
 
+      {hasNewActivity && <span className={styles.newBadge}>Nuevo</span>}
       {!communication_enabled && <span className={styles.badge}>Comunicación deshabilitada</span>}
       <ChevronRight size={18} className={styles.chevron} />
     </Link>

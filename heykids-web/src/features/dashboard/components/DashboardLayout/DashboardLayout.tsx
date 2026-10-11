@@ -13,7 +13,13 @@ const NAV_ITEMS = [
   { to: '/dashboard/devices', label: 'Dispositivos', preview: true },
 ];
 
-export function DashboardLayout({ children }: { children: ReactNode }) {
+interface DashboardLayoutProps {
+  children: ReactNode;
+  // Secciones del menú (por ruta) que tienen novedades para mostrar.
+  badges?: Record<string, boolean>;
+}
+
+export function DashboardLayout({ children, badges = {} }: DashboardLayoutProps) {
   return (
     <div className={styles.wrapper}>
       <nav className={styles.nav}>
@@ -21,6 +27,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
           <NavLink key={item.to} to={item.to} end={item.end} className={styles.navLink}>
             {item.label}
             {item.preview && <span className={styles.previewTag}>Ejemplo</span>}
+            {badges[item.to] && <span className={styles.newTag}>Nuevo</span>}
           </NavLink>
         ))}
       </nav>

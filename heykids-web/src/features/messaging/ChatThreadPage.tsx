@@ -3,6 +3,8 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { ApiError } from '../../shared/api/apiClient';
+import { useAuth } from '../auth/context/AuthContext';
+import { markSeen } from './chatSeen';
 import { describeError } from '../../shared/api/describeError';
 import { ErrorNotice } from '../../shared/components/ErrorNotice';
 import { LoadingState } from '../../shared/components/LoadingState';
@@ -29,6 +31,7 @@ function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]): ChatMes
 
 export function ChatThreadPage() {
   const { conversationId } = useParams<{ conversationId: string }>();
+  const { session } = useAuth();
   const location = useLocation();
   const childAlias = (location.state as { childAlias?: string } | null)?.childAlias;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -48,6 +51,13 @@ export function ChatThreadPage() {
   useEffect(() => {
     lastCursorRef.current = lastMessage?.cursor ?? null;
   }, [lastMessage]);
+
+  // Mientras el hilo está abierto, todo lo que llega cuenta como visto: así el
+  // indicador "Nuevo" del menú y de la bandeja solo marca lo que no se leyó.
+  const userId = session?.id;
+  useEffect(() => {
+    if (userId && conversationId && lastMessage) markSeen(userId, conversationId, lastMessage.created_at);
+  }, [userId, conversationId, lastMessage]);
 
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;

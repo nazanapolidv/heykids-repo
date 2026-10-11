@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '../auth/context/AuthContext';
+import { baselineSeen, hasNewActivity, loadSeen, subscribeChatSeen } from './chatSeen';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { describeError } from '../../shared/api/describeError';
 import { ErrorNotice } from '../../shared/components/ErrorNotice';
@@ -28,6 +30,10 @@ function mergeConversations(
 }
 
 export function ChatPage() {
+  const { session } = useAuth();
+  const userId = session?.id;
+  // Cambia cuando el tutor marca algo como visto, para recalcular los "Nuevo".
+  const [seenVersion, setSeenVersion] = useState(0);
   const [conversations, setConversations] = useState<AdultConversationSummary[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -40,6 +46,7 @@ export function ChatPage() {
     setLoadError(null);
     try {
       const page = await messagingService.listConversations();
+      if (userId) baselineSeen(userId, page.results);
       setConversations(page.results);
       setNextCursor(page.has_more ? page.next_cursor : null);
     } catch (error) {
@@ -47,11 +54,17 @@ export function ChatPage() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => subscribeChatSeen(() => setSeenVersion((version) => version + 1)), []);
+
+  // seenVersion se lee para que la lista se vuelva a renderizar.
+  void seenVersion;
+  const seen = userId ? loadSeen(userId) : null;
 
   async function loadMore() {
     if (!nextCursor) return;
@@ -85,7 +98,11 @@ export function ChatPage() {
 
           <div className={styles.list}>
             {conversations.map((conversation) => (
-              <ConversationItem key={conversation.conversation_id} conversation={conversation} />
+              <ConversationItem
+                key={conversation.conversation_id}
+                conversation={conversation}
+                hasNewActivity={hasNewActivity(conversation, seen)}
+              />
             ))}
           </div>
 
