@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 
 import { apiClient } from '@/shared/api/apiClient';
-import type { ConversationSummary, CursorPage, MessageItem } from '../types';
+import type { AdultCounterpart, ConversationSummary, CursorPage, MessageItem } from '../types';
 
 // Base real: /api/v1/messaging/. Todo IsChild (M4 §1: solo CHILD↔CHILD).
 // El envío/lectura es HTTP; WebSocket (docs/m4-messaging.md §12-17) queda
@@ -68,6 +68,24 @@ const MESSAGES_BASE: Record<ConversationChannel, string> = {
   adult: '/v1/messaging/adult-conversations',
 };
 
+interface AdultCounterpartDTO {
+  adult_id: string;
+  alias: string;
+  conversation_id: string | null;
+  communication_enabled: boolean;
+  last_message_at: string | null;
+}
+
+function mapAdultCounterpart(dto: AdultCounterpartDTO): AdultCounterpart {
+  return {
+    adultId: dto.adult_id,
+    alias: dto.alias,
+    conversationId: dto.conversation_id,
+    communicationEnabled: dto.communication_enabled,
+    lastMessageAt: dto.last_message_at,
+  };
+}
+
 interface AdultConversationRefDTO {
   id: string;
   conversation_type: 'CHILD_ADULT';
@@ -82,8 +100,15 @@ interface ListMessagesOptions {
 }
 
 export const messagingService = {
-  // Necesita el adult_id del tutor: hoy el Hijo no tiene cómo obtenerlo
-  // (pendiente un endpoint tipo adult-counterparts del lado de Messaging).
+  // Tutores con los que este chico puede chatear (M4.5, CHILD-only).
+  listAdultCounterparts: (cursor?: string) =>
+    apiClient
+      .get<CursorPageDTO<AdultCounterpartDTO>>(
+        `/v1/messaging/adult-counterparts/${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`
+      )
+      .then((dto) => mapPage(dto, mapAdultCounterpart)),
+
+  // El adult_id sale de listAdultCounterparts.
   resolveAdultConversation: (adultId: string) =>
     apiClient
       .post<AdultConversationRefDTO>('/v1/messaging/adult-conversations/resolve/', { adult_id: adultId })

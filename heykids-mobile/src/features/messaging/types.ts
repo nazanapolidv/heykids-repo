@@ -12,6 +12,16 @@ export interface ConversationSummary {
   lastMessageAt: string | null;
 }
 
+// Contraparte adulta del chico (M4.5): un tutor activo con el que puede chatear.
+// `conversationId` es null hasta que el chico abre el chat por primera vez.
+export interface AdultCounterpart {
+  adultId: string;
+  alias: string;
+  conversationId: string | null;
+  communicationEnabled: boolean;
+  lastMessageAt: string | null;
+}
+
 export interface MessageItem {
   id: string;
   conversationId: string;

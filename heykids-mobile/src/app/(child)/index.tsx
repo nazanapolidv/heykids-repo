@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ChatModal } from '@/features/messaging/components/ChatModal';
+import { TutorsSection } from '@/features/messaging/components/TutorsSection';
 import { messagingService } from '@/features/messaging/api/messagingService';
 import type { ConversationSummary } from '@/features/messaging/types';
 import { ApiError } from '@/shared/api/apiClient';
@@ -74,6 +75,10 @@ export default function ChatsScreen() {
     <>
       <ScrollView style={{ backgroundColor: background }} contentContainerStyle={styles.container}>
         <ThemedText type="title">Chats</ThemedText>
+
+        <TutorsSection />
+
+        <ThemedText type="defaultSemiBold">Mis amigos</ThemedText>
 
         {isLoading ? (
           <ActivityIndicator color={BrandColors.primary} style={{ marginTop: Spacing.xl }} />
