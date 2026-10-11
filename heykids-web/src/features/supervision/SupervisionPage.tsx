@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { PageHeader } from '../../shared/components/PageHeader';
+import { PreviewNotice } from '../../shared/components/PreviewNotice';
 import { MOCK_CHILDREN_PROFILES } from '../../shared/mocks/family';
 import { MOCK_SUPERVISION_SETTINGS } from './mockData';
 import { SupervisionLevelCard } from './components/SupervisionLevelCard';
@@ -23,6 +24,7 @@ export function SupervisionPage() {
   return (
     <div>
       <PageHeader title="Supervisión" subtitle="Elegí el nivel de supervisión para cada hijo." />
+      <PreviewNotice pending="la supervisión real del servidor" />
       <div className={styles.list}>
         {MOCK_CHILDREN_PROFILES.map((child) => {
           const setting = settings.find((item) => item.childId === child.userId);

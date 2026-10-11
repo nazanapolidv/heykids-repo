@@ -2,14 +2,15 @@ import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import styles from './DashboardLayout.module.scss';
 
+// preview: la sección todavía muestra datos de ejemplo (ver PreviewNotice).
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Resumen', end: true },
-  { to: '/dashboard/supervision', label: 'Supervisión' },
-  { to: '/dashboard/alerts', label: 'Alertas' },
+  { to: '/dashboard/supervision', label: 'Supervisión', preview: true },
+  { to: '/dashboard/alerts', label: 'Alertas', preview: true },
   { to: '/dashboard/contacts', label: 'Contactos' },
   { to: '/dashboard/chat', label: 'Chat' },
   { to: '/dashboard/family', label: 'Familia' },
-  { to: '/dashboard/devices', label: 'Dispositivos' },
+  { to: '/dashboard/devices', label: 'Dispositivos', preview: true },
 ];
 
 export function DashboardLayout({ children }: { children: ReactNode }) {
@@ -19,6 +20,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
         {NAV_ITEMS.map((item) => (
           <NavLink key={item.to} to={item.to} end={item.end} className={styles.navLink}>
             {item.label}
+            {item.preview && <span className={styles.previewTag}>Ejemplo</span>}
           </NavLink>
         ))}
       </nav>
