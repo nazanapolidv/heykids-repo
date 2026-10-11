@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../../../../shared/api/apiClient';
 import { contactService } from '../../api/contactService';
-import { formatDateTime } from '../../formatDate';
+import { formatDateTime } from '../../../../shared/format/formatDateTime';
 import type { ChildContactRequest, ContactRelationship, ContactRequestStatus, SupervisedChild } from '../../types';
 import { ContactRelationshipItem } from '../ContactRelationshipItem';
 import styles from './ChildContactsCard.module.scss';

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { ApiError } from '../../shared/api/apiClient';
@@ -11,8 +11,9 @@ import styles from './ChatThreadPage.module.scss';
 
 // Chat del tutor con su hijo (conversación CHILD_ADULT) por REST + polling,
 // sin WebSocket todavía. Solo lee historial y responde: la conversación la
-// crea siempre el hijo (decisión confirmada, ver types.ts). Requiere el
-// conversation_id — el backend aún no expone un listado del lado adulto.
+// crea siempre el hijo (decisión confirmada, ver types.ts). Se llega desde la
+// bandeja (ChatPage), que pasa el alias del hijo por el estado del router;
+// si se abre la URL directo, el título cae a "Conversación".
 
 const POLL_INTERVAL_MS = 5000;
 const MAX_CATCH_UP_PAGES = 5;
@@ -29,6 +30,8 @@ function describeError(error: unknown): string {
 
 export function ChatThreadPage() {
   const { conversationId } = useParams<{ conversationId: string }>();
+  const location = useLocation();
+  const childAlias = (location.state as { childAlias?: string } | null)?.childAlias;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -148,7 +151,10 @@ export function ChatThreadPage() {
 
   return (
     <div>
-      <PageHeader title="Conversación" subtitle="Chat con tu hijo/a. Los mensajes nuevos se actualizan solos." />
+      <PageHeader
+        title={childAlias ? `@${childAlias}` : 'Conversación'}
+        subtitle="Chat con tu hijo/a. Los mensajes nuevos se actualizan solos."
+      />
 
       <Link to="/dashboard/chat" className={styles.back}>
         <ArrowLeft size={14} /> Volver
