@@ -2,9 +2,9 @@
 // deben pasar por acá para mantener un único punto de manejo de errores,
 // headers y token de sesión. Espejo de heykids-web/src/shared/api/apiClient.ts.
 
+import { API_BASE_URL } from './config';
+import { refreshSession } from './sessionRefresh';
 import { tokenStore } from './tokenStore';
-
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:8000/api';
 
 export class ApiError extends Error {
   status: number;
@@ -20,9 +20,22 @@ export class ApiError extends Error {
 
 interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
+  // Para login/logout: un 401 ahí no es un access vencido, no hay que renovar.
+  skipAuthRefresh?: boolean;
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+// Ante un 401 renueva la sesión UNA vez y dice si vale la pena reintentar.
+// Si otro request ya renovó mientras éste volaba (el access cambió), alcanza
+// con reintentar con el nuevo — no se pide otra renovación.
+async function recoverSession(tokenUsed: string | null): Promise<boolean> {
+  if (!tokenUsed) return false;
+  const current = tokenStore.get();
+  if (current && current !== tokenUsed) return true;
+  return (await refreshSession()) === 'refreshed';
+}
+
+async function request<T>(path: string, options: RequestOptions = {}, isRetry = false): Promise<T> {
+  const { skipAuthRefresh, ...fetchOptions } = options;
   // Access Token en memoria (contrato M1) — nunca se lee de disco acá.
   const token = tokenStore.get();
 
@@ -33,10 +46,14 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   };
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
+    ...fetchOptions,
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
+
+  if (response.status === 401 && !skipAuthRefresh && !isRetry && (await recoverSession(token))) {
+    return request<T>(path, options, true);
+  }
 
   const isJson = response.headers.get('content-type')?.includes('application/json');
   const data = isJson ? await response.json() : undefined;
