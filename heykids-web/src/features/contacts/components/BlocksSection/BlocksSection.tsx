@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError } from '../../../../shared/api/apiClient';
+import { describeError } from '../../../../shared/api/describeError';
+import { ErrorNotice } from '../../../../shared/components/ErrorNotice';
+import { LoadingState } from '../../../../shared/components/LoadingState';
 import { contactService } from '../../api/contactService';
 import type { ContactBlock, SupervisedChild } from '../../types';
 import { BlockItem } from '../BlockItem';
@@ -44,7 +46,7 @@ export function BlocksSection({ supervisedChildren }: BlocksSectionProps) {
       setEntries(perChild.flat().sort((a, b) => (a.block.created_at < b.block.created_at ? 1 : -1)));
       setLoadError(null);
     } catch (error) {
-      setLoadError(error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.');
+      setLoadError(describeError(error));
     } finally {
       setIsLoading(false);
     }
@@ -60,7 +62,7 @@ export function BlocksSection({ supervisedChildren }: BlocksSectionProps) {
     try {
       await contactService.resolveBlock(blockId);
     } catch (error) {
-      setActionError(error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.');
+      setActionError(describeError(error));
     } finally {
       setResolvingId(null);
       await load();
@@ -75,16 +77,9 @@ export function BlocksSection({ supervisedChildren }: BlocksSectionProps) {
         hijo, siempre que el contacto siga aprobado.
       </p>
 
-      {isLoading && <p className={styles.status}>Cargando...</p>}
-      {loadError && (
-        <div className={styles.errorRow}>
-          <p className={styles.error}>{loadError}</p>
-          <button type="button" className={styles.retryButton} onClick={load}>
-            Reintentar
-          </button>
-        </div>
-      )}
-      {actionError && <p className={styles.error}>{actionError}</p>}
+      {isLoading && <LoadingState />}
+      {loadError && <ErrorNotice message={loadError} onRetry={load} />}
+      {actionError && <ErrorNotice message={actionError} />}
 
       {!isLoading && !loadError && (
         <div className={styles.list}>

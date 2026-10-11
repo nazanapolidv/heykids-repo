@@ -1,0 +1,6 @@
+@use '../../../styles/variables' as *;
+
+.loading {
+  font-size: 13px;
+  color: $color-text-muted;
+}

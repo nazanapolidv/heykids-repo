@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PageHeader } from '../../shared/components/PageHeader';
-import { ApiError } from '../../shared/api/apiClient';
+import { describeError } from '../../shared/api/describeError';
+import { ErrorNotice } from '../../shared/components/ErrorNotice';
+import { LoadingState } from '../../shared/components/LoadingState';
 import { messagingService } from './api/messagingService';
 import { ConversationItem } from './components/ConversationItem';
 import type { AdultConversationSummary } from './types';
@@ -15,10 +17,6 @@ import styles from './ChatPage.module.scss';
 // Paginado por cursor firmado (de a 50, más recientes primero). El listado
 // no es un snapshot: al pedir la página siguiente se reconcilia por
 // conversation_id para no duplicar filas si algo cambió entre páginas.
-
-function describeError(error: unknown): string {
-  return error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.';
-}
 
 function mergeConversations(
   current: AdultConversationSummary[],
@@ -74,15 +72,8 @@ export function ChatPage() {
     <div>
       <PageHeader title="Chat" subtitle="Conversaciones con tus hijos." />
 
-      {isLoading && <p className={styles.status}>Cargando...</p>}
-      {loadError && (
-        <div className={styles.errorRow}>
-          <p className={styles.error}>{loadError}</p>
-          <button type="button" className={styles.retryButton} onClick={load}>
-            Reintentar
-          </button>
-        </div>
-      )}
+      {isLoading && <LoadingState />}
+      {loadError && <ErrorNotice message={loadError} onRetry={load} />}
 
       {!isLoading && !loadError && (
         <>
@@ -98,7 +89,7 @@ export function ChatPage() {
             ))}
           </div>
 
-          {moreError && <p className={styles.error}>{moreError}</p>}
+          {moreError && <ErrorNotice message={moreError} />}
           {nextCursor && (
             <button type="button" className={styles.moreButton} onClick={loadMore} disabled={isLoadingMore}>
               {isLoadingMore ? 'Cargando…' : 'Cargar más conversaciones'}

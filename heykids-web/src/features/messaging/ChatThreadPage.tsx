@@ -3,6 +3,9 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { ApiError } from '../../shared/api/apiClient';
+import { describeError } from '../../shared/api/describeError';
+import { ErrorNotice } from '../../shared/components/ErrorNotice';
+import { LoadingState } from '../../shared/components/LoadingState';
 import { messagingService } from './api/messagingService';
 import { MessageBubble } from './components/MessageBubble';
 import { MessageComposer } from './components/MessageComposer';
@@ -22,10 +25,6 @@ function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]): ChatMes
   const byId = new Map(current.map((message) => [message.id, message]));
   for (const message of incoming) byId.set(message.id, message);
   return Array.from(byId.values()).sort((a, b) => a.sequence - b.sequence);
-}
-
-function describeError(error: unknown): string {
-  return error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.';
 }
 
 export function ChatThreadPage() {
@@ -160,8 +159,8 @@ export function ChatThreadPage() {
         <ArrowLeft size={14} /> Volver
       </Link>
 
-      {isLoading && <p>Cargando...</p>}
-      {loadError && <p className={styles.error}>{loadError}</p>}
+      {isLoading && <LoadingState />}
+      {loadError && <ErrorNotice message={loadError} />}
 
       {!isLoading && !loadError && (
         <div className={styles.thread}>
@@ -171,7 +170,7 @@ export function ChatThreadPage() {
                 {isLoadingOlder ? 'Cargando…' : 'Cargar mensajes anteriores'}
               </button>
             )}
-            {historyError && <p className={styles.error}>{historyError}</p>}
+            {historyError && <ErrorNotice message={historyError} />}
             {messages.length === 0 && <p className={styles.empty}>Todavía no hay mensajes en esta conversación.</p>}
             {messages.map((message) => (
               <MessageBubble

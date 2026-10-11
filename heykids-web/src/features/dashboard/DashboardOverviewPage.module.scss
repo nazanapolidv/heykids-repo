@@ -28,36 +28,3 @@
   }
 }
 
-.errorRow {
-  display: flex;
-  align-items: center;
-  gap: $spacing-sm;
-  flex-wrap: wrap;
-  margin-bottom: $spacing-md;
-}
-
-.error {
-  margin-bottom: $spacing-md;
-  font-size: 13px;
-  font-weight: 600;
-  color: $color-risk-red;
-}
-
-.errorRow .error {
-  margin-bottom: 0;
-}
-
-.retryButton {
-  border-radius: $radius-full;
-  border: 2px solid $color-border;
-  background: $color-bg-alt;
-  color: $color-text;
-  padding: 2px $spacing-md;
-  font-size: 12px;
-  font-weight: 700;
-
-  &:hover {
-    border-color: $color-primary;
-    color: $color-primary-dark;
-  }
-}

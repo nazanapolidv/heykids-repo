@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { useAuth } from '../auth/context/AuthContext';
-import { ApiError } from '../../shared/api/apiClient';
+import { describeError } from '../../shared/api/describeError';
+import { ErrorNotice } from '../../shared/components/ErrorNotice';
+import { LoadingState } from '../../shared/components/LoadingState';
 import { familyService } from './api/familyService';
 import { AddChildForm } from './components/AddChildForm';
 import { ChildCard } from './components/ChildCard';
@@ -46,7 +48,7 @@ export function FamilyPage() {
         setSelectedFamilyId(familyList[0].id);
       } catch (error) {
         if (cancelled) return;
-        setLoadError(error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.');
+        setLoadError(describeError(error));
       } finally {
         if (!cancelled) setIsLoading(false);
       }
@@ -69,7 +71,7 @@ export function FamilyPage() {
         const familyChildren = await familiesDirectory.listChildren(selectedFamilyId!);
         if (!cancelled) setChildren(familyChildren);
       } catch (error) {
-        if (!cancelled) setLoadError(error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.');
+        if (!cancelled) setLoadError(describeError(error));
       } finally {
         if (!cancelled) setIsLoadingChildren(false);
       }
@@ -91,8 +93,8 @@ export function FamilyPage() {
 
       <ReceivedInvitations />
 
-      {isLoading && <p>Cargando...</p>}
-      {loadError && <p className={styles.loadError}>{loadError}</p>}
+      {isLoading && <LoadingState />}
+      {loadError && <ErrorNotice message={loadError} />}
 
       {!isLoading && !loadError && (
         <>
@@ -109,7 +111,7 @@ export function FamilyPage() {
             </label>
           )}
 
-          {isLoadingChildren && <p>Cargando hijos...</p>}
+          {isLoadingChildren && <LoadingState label="Cargando hijos…" />}
 
           {!isLoadingChildren && (
             <div className={styles.list}>
