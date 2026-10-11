@@ -1,4 +1,5 @@
 import { apiClient } from '../../../shared/api/apiClient';
+import { cachedRead, clearReadCache } from '../../../shared/api/readCache';
 import type {
   ChildContactRequest,
   ContactApproval,
@@ -29,30 +30,54 @@ async function fetchAllPages<T>(path: string): Promise<T[]> {
   return items;
 }
 
+// El backend limita las lecturas de contactos (60 por minuto por usuario) y
+// Resumen y Contactos piden los mismos listados, así que las lecturas pasan por
+// una caché corta (shared/api/readCache). Toda escritura la vacía en finally:
+// aunque falle (p. ej. 409 porque el estado ya cambió), la próxima lectura tiene
+// que ir al servidor.
+async function write<T>(request: () => Promise<T>): Promise<T> {
+  try {
+    return await request();
+  } finally {
+    clearReadCache();
+  }
+}
+
 export const contactService = {
   listPendingApprovals: () =>
-    apiClient.get<PaginatedResponse<ContactApproval>>(`${CONTACTS_BASE}/approvals/pending/`),
+    cachedRead('contacts:approvals:pending', () =>
+      apiClient.get<PaginatedResponse<ContactApproval>>(`${CONTACTS_BASE}/approvals/pending/`),
+    ),
 
   approveContactRequest: (approvalId: string) =>
-    apiClient.post<ContactApproval>(`${CONTACTS_BASE}/approvals/${approvalId}/approve/`),
+    write(() => apiClient.post<ContactApproval>(`${CONTACTS_BASE}/approvals/${approvalId}/approve/`)),
 
   rejectContactRequest: (approvalId: string) =>
-    apiClient.post<ContactApproval>(`${CONTACTS_BASE}/approvals/${approvalId}/reject/`),
+    write(() => apiClient.post<ContactApproval>(`${CONTACTS_BASE}/approvals/${approvalId}/reject/`)),
 
   // Cualquier tutor activo del hijo puede leer; resolver exige ser PRIMARY.
-  listChildBlocks: (childId: string) => fetchAllPages<ContactBlock>(`${CONTACTS_BASE}/children/${childId}/blocks/`),
+  listChildBlocks: (childId: string) =>
+    cachedRead(`contacts:blocks:${childId}`, () =>
+      fetchAllPages<ContactBlock>(`${CONTACTS_BASE}/children/${childId}/blocks/`),
+    ),
 
   resolveBlock: (blockId: string) =>
-    apiClient.post<ContactBlockResolution>(`${CONTACTS_BASE}/blocks/${blockId}/resolve/`),
+    write(() => apiClient.post<ContactBlockResolution>(`${CONTACTS_BASE}/blocks/${blockId}/resolve/`)),
 
   listChildRelationships: (childId: string) =>
-    fetchAllPages<ContactRelationship>(`${CONTACTS_BASE}/children/${childId}/relationships/`),
+    cachedRead(`contacts:relationships:${childId}`, () =>
+      fetchAllPages<ContactRelationship>(`${CONTACTS_BASE}/children/${childId}/relationships/`),
+    ),
 
   listChildRequests: (childId: string) =>
-    fetchAllPages<ChildContactRequest>(`${CONTACTS_BASE}/children/${childId}/requests/`),
+    cachedRead(`contacts:requests:${childId}`, () =>
+      fetchAllPages<ChildContactRequest>(`${CONTACTS_BASE}/children/${childId}/requests/`),
+    ),
 
   // Revocar exige ser PRIMARY de cualquiera de los dos hijos del par; a quien
   // no está autorizado el backend le responde 404, no 403.
   revokeRelationship: (relationshipId: string) =>
-    apiClient.post<ContactRelationshipRevocation>(`${CONTACTS_BASE}/relationships/${relationshipId}/revoke/`),
+    write(() =>
+      apiClient.post<ContactRelationshipRevocation>(`${CONTACTS_BASE}/relationships/${relationshipId}/revoke/`),
+    ),
 };
