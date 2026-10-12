@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError } from '../../../shared/api/apiClient';
+import { describeError } from '../../../shared/api/describeError';
 import { contactService } from '../../contacts/api/contactService';
 import type { SupervisedChild } from '../../contacts/types';
 
@@ -66,7 +66,7 @@ export function useFamilyOverview(supervisedChildren: SupervisedChild[], enabled
     } catch (e) {
       // Sin datos parciales ni viejos: mejor "—" que un conteo desactualizado.
       setOverview(null);
-      setError(e instanceof ApiError ? e.message : 'No pudimos conectar con el servidor.');
+      setError(describeError(e));
     } finally {
       setIsLoading(false);
     }

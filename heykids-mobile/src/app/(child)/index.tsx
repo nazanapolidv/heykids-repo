@@ -1,8 +1,10 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ChatModal } from '@/features/messaging/components/ChatModal';
+import { TutorsSection } from '@/features/messaging/components/TutorsSection';
+import { useMessagingRealtime } from '@/features/messaging/realtime/MessagingRealtimeProvider';
 import { messagingService } from '@/features/messaging/api/messagingService';
 import type { ConversationSummary } from '@/features/messaging/types';
 import { ApiError } from '@/shared/api/apiClient';
@@ -34,8 +36,11 @@ export default function ChatsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [activeConversation, setActiveConversation] = useState<ConversationSummary | null>(null);
 
-  const load = useCallback(async () => {
-    setIsLoading(true);
+  const { subscribe: subscribeToMessages } = useMessagingRealtime();
+
+  // `silent` evita el spinner cuando se refresca por un evento en vivo.
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
     setError(null);
     try {
       const page = await messagingService.listConversations();
@@ -57,6 +62,22 @@ export default function ChatsScreen() {
     }, [load])
   );
 
+  // Un mensaje nuevo (o una conversación nueva) actualiza la lista sin
+  // esperar a que el chico salga y vuelva a entrar. Se agrupan ráfagas.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const off = subscribeToMessages(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void load(true);
+      }, 400);
+    });
+    return () => {
+      off();
+      if (timer) clearTimeout(timer);
+    };
+  }, [subscribeToMessages, load]);
+
   async function loadMore() {
     if (!hasMore || isLoadingMore || !nextCursor) return;
     setIsLoadingMore(true);
@@ -74,6 +95,10 @@ export default function ChatsScreen() {
     <>
       <ScrollView style={{ backgroundColor: background }} contentContainerStyle={styles.container}>
         <ThemedText type="title">Chats</ThemedText>
+
+        <TutorsSection />
+
+        <ThemedText type="defaultSemiBold">Mis amigos</ThemedText>
 
         {isLoading ? (
           <ActivityIndicator color={BrandColors.primary} style={{ marginTop: Spacing.xl }} />

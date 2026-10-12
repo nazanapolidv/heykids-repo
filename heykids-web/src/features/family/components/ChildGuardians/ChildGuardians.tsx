@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import { useAuth } from '../../../auth/context/AuthContext';
 import { ApiError } from '../../../../shared/api/apiClient';
+import { describeError } from '../../../../shared/api/describeError';
+import { ErrorNotice } from '../../../../shared/components/ErrorNotice';
+import { LoadingState } from '../../../../shared/components/LoadingState';
 import { familyService } from '../../api/familyService';
 import { familiesDirectory } from '../../../../shared/families/familiesDirectory';
 import type { GuardianRelationship } from '../../../../shared/families/types';
@@ -46,7 +49,7 @@ export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
       );
       setInvitations(primary ? await familyService.listChildInvitations(familyId, childId) : []);
     } catch (error) {
-      setLoadError(error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.');
+      setLoadError(describeError(error));
     } finally {
       setIsLoading(false);
     }
@@ -100,8 +103,8 @@ export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
     }
   }
 
-  if (isLoading) return <p className={styles.status}>Cargando tutores...</p>;
-  if (loadError) return <p className={styles.errorText}>{loadError}</p>;
+  if (isLoading) return <LoadingState label="Cargando tutores…" />;
+  if (loadError) return <ErrorNotice message={loadError} onRetry={load} />;
 
   const activeGuardians = guardians.filter((g) => g.status === 'ACTIVE');
   const pendingInvitations = invitations.filter((inv) => inv.status === 'PENDING');

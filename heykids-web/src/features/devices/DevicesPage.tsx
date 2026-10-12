@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { PageHeader } from '../../shared/components/PageHeader';
+import { PreviewNotice } from '../../shared/components/PreviewNotice';
 import { getChildDisplayName } from '../../shared/mocks/family';
 import { MOCK_DEVICES } from './mockData';
 import { DeviceRow } from './components/DeviceRow';
@@ -22,6 +23,7 @@ export function DevicesPage() {
   return (
     <div>
       <PageHeader title="Dispositivos" subtitle="Dispositivos Mobile vinculados a cada hijo." />
+      <PreviewNotice pending="los dispositivos reales de tus hijos" />
       <div className={styles.list}>
         {devices.map((device) => (
           <DeviceRow

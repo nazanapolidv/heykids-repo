@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { PageHeader } from '../../shared/components/PageHeader';
+import { PreviewNotice } from '../../shared/components/PreviewNotice';
 import { getChildDisplayName } from '../../shared/mocks/family';
 import { MOCK_ALERTS } from './mockData';
 import { AlertItem } from './components/AlertItem';
@@ -25,6 +26,7 @@ export function AlertsPage() {
   return (
     <div>
       <PageHeader title="Alertas" subtitle="Alertas generadas por el Risk Engine, ordenadas por más recientes." />
+      <PreviewNotice pending="las alertas reales del servidor" />
       <div className={styles.list}>
         {sorted.map((alert) => (
           <AlertItem

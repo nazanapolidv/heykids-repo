@@ -1,6 +1,6 @@
 import { Ban, Unlock } from 'lucide-react';
 import { BLOCK_REASON_LABELS } from '../../blockReasons';
-import { formatDateTime } from '../../formatDate';
+import { formatDateTime } from '../../../../shared/format/formatDateTime';
 import type { ContactBlock } from '../../types';
 import styles from './BlockItem.module.scss';
 

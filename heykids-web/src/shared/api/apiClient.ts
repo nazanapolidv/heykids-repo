@@ -2,6 +2,8 @@
 // deben pasar por acá para mantener un único punto de manejo de errores,
 // headers y token de sesión.
 
+import { clearReadCache } from './readCache';
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api';
 
 export class ApiError extends Error {
@@ -23,6 +25,8 @@ let accessToken: string | null = null;
 
 export function setAccessToken(token: string | null): void {
   accessToken = token;
+  // Lo cacheado pertenece a la sesión anterior: no se debe mostrar a la nueva.
+  clearReadCache();
 }
 
 interface RequestOptions extends Omit<RequestInit, 'body'> {

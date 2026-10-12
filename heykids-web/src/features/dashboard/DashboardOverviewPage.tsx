@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Users, UserCheck, Inbox, ShieldAlert, Smartphone } from 'lucide-react';
+import { ErrorNotice } from '../../shared/components/ErrorNotice';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { useSupervisedChildren } from '../contacts/hooks/useSupervisedChildren';
 import { MOCK_ALERTS } from '../alerts/mockData';
@@ -43,15 +44,8 @@ export function DashboardOverviewPage() {
     <div>
       <PageHeader title="Resumen" subtitle="Vistazo general de tu familia en HeyKids!." />
 
-      {childrenError && <p className={styles.error}>{childrenError}</p>}
-      {overviewError && !childrenError && (
-        <div className={styles.errorRow}>
-          <p className={styles.error}>{overviewError}</p>
-          <button type="button" className={styles.retryButton} onClick={reload}>
-            Reintentar
-          </button>
-        </div>
-      )}
+      {childrenError && <ErrorNotice message={childrenError} />}
+      {overviewError && !childrenError && <ErrorNotice message={overviewError} onRetry={reload} />}
 
       <div className={styles.stats}>
         <StatTile icon={<Users size={20} />} label="Hijos" value={childrenError ? '—' : supervisedChildren.length} />

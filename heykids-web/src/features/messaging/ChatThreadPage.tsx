@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { ApiError } from '../../shared/api/apiClient';
+import { useAuth } from '../auth/context/AuthContext';
+import { markSeen } from './chatSeen';
+import { describeError } from '../../shared/api/describeError';
+import { ErrorNotice } from '../../shared/components/ErrorNotice';
+import { LoadingState } from '../../shared/components/LoadingState';
 import { messagingService } from './api/messagingService';
 import { MessageBubble } from './components/MessageBubble';
 import { MessageComposer } from './components/MessageComposer';
@@ -11,8 +16,9 @@ import styles from './ChatThreadPage.module.scss';
 
 // Chat del tutor con su hijo (conversación CHILD_ADULT) por REST + polling,
 // sin WebSocket todavía. Solo lee historial y responde: la conversación la
-// crea siempre el hijo (decisión confirmada, ver types.ts). Requiere el
-// conversation_id — el backend aún no expone un listado del lado adulto.
+// crea siempre el hijo (decisión confirmada, ver types.ts). Se llega desde la
+// bandeja (ChatPage), que pasa el alias del hijo por el estado del router;
+// si se abre la URL directo, el título cae a "Conversación".
 
 const POLL_INTERVAL_MS = 5000;
 const MAX_CATCH_UP_PAGES = 5;
@@ -23,12 +29,11 @@ function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]): ChatMes
   return Array.from(byId.values()).sort((a, b) => a.sequence - b.sequence);
 }
 
-function describeError(error: unknown): string {
-  return error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.';
-}
-
 export function ChatThreadPage() {
   const { conversationId } = useParams<{ conversationId: string }>();
+  const { session } = useAuth();
+  const location = useLocation();
+  const childAlias = (location.state as { childAlias?: string } | null)?.childAlias;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -46,6 +51,13 @@ export function ChatThreadPage() {
   useEffect(() => {
     lastCursorRef.current = lastMessage?.cursor ?? null;
   }, [lastMessage]);
+
+  // Mientras el hilo está abierto, todo lo que llega cuenta como visto: así el
+  // indicador "Nuevo" del menú y de la bandeja solo marca lo que no se leyó.
+  const userId = session?.id;
+  useEffect(() => {
+    if (userId && conversationId && lastMessage) markSeen(userId, conversationId, lastMessage.created_at);
+  }, [userId, conversationId, lastMessage]);
 
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
@@ -148,14 +160,17 @@ export function ChatThreadPage() {
 
   return (
     <div>
-      <PageHeader title="Conversación" subtitle="Chat con tu hijo/a. Los mensajes nuevos se actualizan solos." />
+      <PageHeader
+        title={childAlias ? `@${childAlias}` : 'Conversación'}
+        subtitle="Chat con tu hijo/a. Los mensajes nuevos se actualizan solos."
+      />
 
       <Link to="/dashboard/chat" className={styles.back}>
         <ArrowLeft size={14} /> Volver
       </Link>
 
-      {isLoading && <p>Cargando...</p>}
-      {loadError && <p className={styles.error}>{loadError}</p>}
+      {isLoading && <LoadingState />}
+      {loadError && <ErrorNotice message={loadError} />}
 
       {!isLoading && !loadError && (
         <div className={styles.thread}>
@@ -165,7 +180,7 @@ export function ChatThreadPage() {
                 {isLoadingOlder ? 'Cargando…' : 'Cargar mensajes anteriores'}
               </button>
             )}
-            {historyError && <p className={styles.error}>{historyError}</p>}
+            {historyError && <ErrorNotice message={historyError} />}
             {messages.length === 0 && <p className={styles.empty}>Todavía no hay mensajes en esta conversación.</p>}
             {messages.map((message) => (
               <MessageBubble

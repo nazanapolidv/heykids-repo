@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { UserMinus } from 'lucide-react';
-import { formatDateTime } from '../../formatDate';
+import { formatDateTime } from '../../../../shared/format/formatDateTime';
 import type { ContactRelationship } from '../../types';
 import styles from './ContactRelationshipItem.module.scss';
 

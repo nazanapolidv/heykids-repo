@@ -1,6 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { AppLayout } from '../shared/components/AppLayout';
-import { DashboardLayout } from '../features/dashboard/components/DashboardLayout';
+import { DashboardShell } from './DashboardShell';
 import { ProtectedRoute } from './ProtectedRoute';
 import { GuestRoute } from './GuestRoute';
 
@@ -19,7 +19,8 @@ import { DevicesPage } from '../features/devices/DevicesPage';
 
 // Alcance de Web = Centro de Control Parental: landing pública, auth de
 // tutor, dashboard de supervisión, gestión administrativa de familia/
-// contactos/dispositivos. No hay rutas de hijo ni de chat.
+// contactos/dispositivos. No hay rutas de hijo (el chat del niño es Mobile);
+// el tutor solo lee y responde sus conversaciones.
 //
 // La landing y las páginas de auth traen su propio header/layout (ver
 // features/landing y features/auth), por eso quedan fuera del AppLayout
@@ -49,70 +50,16 @@ export function AppRouter() {
         {/* Centro de Control Parental (requiere sesión de tutor) */}
         <Route element={<AppShell />}>
           <Route element={<ProtectedRoute />}>
-            <Route
-              path="/dashboard"
-              element={
-                <DashboardLayout>
-                  <DashboardOverviewPage />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/dashboard/supervision"
-              element={
-                <DashboardLayout>
-                  <SupervisionPage />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/dashboard/alerts"
-              element={
-                <DashboardLayout>
-                  <AlertsPage />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/dashboard/contacts"
-              element={
-                <DashboardLayout>
-                  <ContactsPage />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/dashboard/chat"
-              element={
-                <DashboardLayout>
-                  <ChatPage />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/dashboard/chat/:conversationId"
-              element={
-                <DashboardLayout>
-                  <ChatThreadPage />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/dashboard/family"
-              element={
-                <DashboardLayout>
-                  <FamilyPage />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/dashboard/devices"
-              element={
-                <DashboardLayout>
-                  <DevicesPage />
-                </DashboardLayout>
-              }
-            />
+            <Route element={<DashboardShell />}>
+              <Route path="/dashboard" element={<DashboardOverviewPage />} />
+              <Route path="/dashboard/supervision" element={<SupervisionPage />} />
+              <Route path="/dashboard/alerts" element={<AlertsPage />} />
+              <Route path="/dashboard/contacts" element={<ContactsPage />} />
+              <Route path="/dashboard/chat" element={<ChatPage />} />
+              <Route path="/dashboard/chat/:conversationId" element={<ChatThreadPage />} />
+              <Route path="/dashboard/family" element={<FamilyPage />} />
+              <Route path="/dashboard/devices" element={<DevicesPage />} />
+            </Route>
           </Route>
         </Route>
 

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '../../shared/components/PageHeader';
-import { ApiError } from '../../shared/api/apiClient';
+import { describeError } from '../../shared/api/describeError';
+import { ErrorNotice } from '../../shared/components/ErrorNotice';
+import { LoadingState } from '../../shared/components/LoadingState';
 import { contactService } from './api/contactService';
 import { ApprovalItem } from './components/ApprovalItem';
 import { BlocksSection } from './components/BlocksSection';
@@ -73,7 +75,7 @@ export function ContactsPage() {
       setApprovals(response.results);
       setLoadError(null);
     } catch (error) {
-      setLoadError(error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.');
+      setLoadError(describeError(error));
     } finally {
       setIsLoading(false);
     }
@@ -91,7 +93,7 @@ export function ContactsPage() {
     try {
       await action();
     } catch (error) {
-      setActionError(error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.');
+      setActionError(describeError(error));
     } finally {
       setDecidingRequestId(null);
       await load();
@@ -120,9 +122,9 @@ export function ContactsPage() {
 
       <h2 className={styles.sectionTitle}>Solicitudes pendientes</h2>
 
-      {isLoading && <p>Cargando...</p>}
-      {loadError && <p className={styles.error}>{loadError}</p>}
-      {actionError && <p className={styles.error}>{actionError}</p>}
+      {isLoading && <LoadingState />}
+      {loadError && <ErrorNotice message={loadError} onRetry={load} />}
+      {actionError && <ErrorNotice message={actionError} />}
 
       {!isLoading && !loadError && (
         <div className={styles.list}>
@@ -143,8 +145,8 @@ export function ContactsPage() {
         </div>
       )}
 
-      {childrenLoading && <p className={styles.empty}>Cargando tus hijos...</p>}
-      {childrenError && <p className={styles.error}>{childrenError}</p>}
+      {childrenLoading && <LoadingState label="Cargando tus hijos…" />}
+      {childrenError && <ErrorNotice message={childrenError} />}
 
       {!childrenLoading && !childrenError && (
         <>

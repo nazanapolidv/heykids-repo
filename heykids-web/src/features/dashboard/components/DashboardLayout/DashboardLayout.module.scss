@@ -18,6 +18,10 @@
 }
 
 .navLink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-sm;
   padding: $spacing-sm $spacing-md;
   border-radius: $radius-sm;
   color: $color-text;
@@ -27,6 +31,25 @@
   &:hover {
     background: $color-bg;
   }
+}
+
+.newTag {
+  border-radius: $radius-full;
+  background: $color-primary;
+  padding: 0 $spacing-sm;
+  font-size: 10px;
+  font-weight: 800;
+  color: white;
+}
+
+.previewTag {
+  border-radius: $radius-full;
+  border: 1px solid $color-border;
+  background: $color-bg;
+  padding: 0 $spacing-xs;
+  font-size: 10px;
+  font-weight: 700;
+  color: $color-text-muted;
 }
 
 .content {

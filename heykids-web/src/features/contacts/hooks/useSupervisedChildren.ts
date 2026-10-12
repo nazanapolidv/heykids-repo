@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ApiError } from '../../../shared/api/apiClient';
+import { describeError } from '../../../shared/api/describeError';
 import { familiesDirectory } from '../../../shared/families/familiesDirectory';
 import { useAuth } from '../../auth/context/AuthContext';
 import type { SupervisedChild } from '../types';
@@ -40,7 +40,7 @@ export function useSupervisedChildren() {
 
         if (!cancelled) setSupervisedChildren(supervised);
       } catch (e) {
-        if (!cancelled) setError(e instanceof ApiError ? e.message : 'No pudimos conectar con el servidor.');
+        if (!cancelled) setError(describeError(e));
       } finally {
         if (!cancelled) setIsLoading(false);
       }

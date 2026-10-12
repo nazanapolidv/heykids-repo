@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError } from '../../../../shared/api/apiClient';
+import { describeError } from '../../../../shared/api/describeError';
+import { ErrorNotice } from '../../../../shared/components/ErrorNotice';
+import { LoadingState } from '../../../../shared/components/LoadingState';
 import { contactService } from '../../api/contactService';
-import { formatDateTime } from '../../formatDate';
+import { formatDateTime } from '../../../../shared/format/formatDateTime';
 import type { ChildContactRequest, ContactRelationship, ContactRequestStatus, SupervisedChild } from '../../types';
 import { ContactRelationshipItem } from '../ContactRelationshipItem';
 import styles from './ChildContactsCard.module.scss';
@@ -12,10 +14,6 @@ const REQUEST_STATUS_LABELS: Record<ContactRequestStatus, string> = {
   REJECTED: 'Rechazada',
   CANCELLED: 'Cancelada',
 };
-
-function describeError(error: unknown): string {
-  return error instanceof ApiError ? error.message : 'No pudimos conectar con el servidor.';
-}
 
 interface ChildContactsCardProps {
   child: SupervisedChild;
@@ -98,16 +96,9 @@ export function ChildContactsCard({ child, refreshToken, onRelationshipChanged }
     <div className={styles.card}>
       <h3 className={styles.childAlias}>@{child.alias}</h3>
 
-      {isLoading && <p className={styles.status}>Cargando...</p>}
-      {loadError && (
-        <div className={styles.errorRow}>
-          <p className={styles.error}>{loadError}</p>
-          <button type="button" className={styles.retryButton} onClick={load}>
-            Reintentar
-          </button>
-        </div>
-      )}
-      {actionError && <p className={styles.error}>{actionError}</p>}
+      {isLoading && <LoadingState />}
+      {loadError && <ErrorNotice message={loadError} onRetry={load} />}
+      {actionError && <ErrorNotice message={actionError} />}
 
       {!isLoading && !loadError && (
         <>
@@ -132,15 +123,8 @@ export function ChildContactsCard({ child, refreshToken, onRelationshipChanged }
           >
             <summary className={styles.historySummary}>Historial de solicitudes</summary>
 
-            {isLoadingRequests && <p className={styles.status}>Cargando...</p>}
-            {requestsError && (
-              <div className={styles.errorRow}>
-                <p className={styles.error}>{requestsError}</p>
-                <button type="button" className={styles.retryButton} onClick={loadRequests}>
-                  Reintentar
-                </button>
-              </div>
-            )}
+            {isLoadingRequests && <LoadingState />}
+            {requestsError && <ErrorNotice message={requestsError} onRetry={loadRequests} />}
             {requests !== null && requests.length === 0 && (
               <p className={styles.status}>Todavía no hay solicitudes.</p>
             )}

@@ -1,56 +1,118 @@
-import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '../auth/context/AuthContext';
+import { baselineSeen, hasNewActivity, loadSeen, subscribeChatSeen } from './chatSeen';
 import { PageHeader } from '../../shared/components/PageHeader';
+import { describeError } from '../../shared/api/describeError';
+import { ErrorNotice } from '../../shared/components/ErrorNotice';
+import { LoadingState } from '../../shared/components/LoadingState';
+import { messagingService } from './api/messagingService';
+import { ConversationItem } from './components/ConversationItem';
+import type { AdultConversationSummary } from './types';
 import styles from './ChatPage.module.scss';
 
-// Punto de entrada del chat tutor↔hijo. El backend todavía no expone un
-// listado de conversaciones del lado adulto (ni un resolve: crear la
-// conversación es exclusivo del hijo), así que no hay nada real para listar.
-// Cuando Nico agregue ese listado, se renderiza acá.
+// Bandeja de chats del tutor con sus hijos (RF-06), contra
+// GET /v1/messaging/adult-conversations/. El backend solo incluye las
+// conversaciones que el tutor puede leer hoy (autorización vigente, sea
+// PRIMARY o SECONDARY). No hay forma de iniciar un chat desde acá: la
+// conversación la crea siempre el hijo.
 //
-// Mientras tanto, solo en desarrollo, se puede abrir una conversación
-// existente pegando su ID — sirve para probar el chat sin listado.
+// Paginado por cursor firmado (de a 50, más recientes primero). El listado
+// no es un snapshot: al pedir la página siguiente se reconcilia por
+// conversation_id para no duplicar filas si algo cambió entre páginas.
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function mergeConversations(
+  current: AdultConversationSummary[],
+  incoming: AdultConversationSummary[],
+): AdultConversationSummary[] {
+  const byId = new Map(current.map((conversation) => [conversation.conversation_id, conversation]));
+  for (const conversation of incoming) byId.set(conversation.conversation_id, conversation);
+  return Array.from(byId.values());
+}
 
 export function ChatPage() {
-  const navigate = useNavigate();
-  const [conversationId, setConversationId] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const { session } = useAuth();
+  const userId = session?.id;
+  // Cambia cuando el tutor marca algo como visto, para recalcular los "Nuevo".
+  const [seenVersion, setSeenVersion] = useState(0);
+  const [conversations, setConversations] = useState<AdultConversationSummary[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [moreError, setMoreError] = useState<string | null>(null);
 
-  function handleOpen(event: FormEvent) {
-    event.preventDefault();
-    const id = conversationId.trim();
-    if (!UUID_PATTERN.test(id)) {
-      setError('El ID de conversación no tiene un formato válido.');
-      return;
+  const load = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const page = await messagingService.listConversations();
+      if (userId) baselineSeen(userId, page.results);
+      setConversations(page.results);
+      setNextCursor(page.has_more ? page.next_cursor : null);
+    } catch (error) {
+      setLoadError(describeError(error));
+    } finally {
+      setIsLoading(false);
     }
-    navigate(`/dashboard/chat/${id}`);
+  }, [userId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => subscribeChatSeen(() => setSeenVersion((version) => version + 1)), []);
+
+  // seenVersion se lee para que la lista se vuelva a renderizar.
+  void seenVersion;
+  const seen = userId ? loadSeen(userId) : null;
+
+  async function loadMore() {
+    if (!nextCursor) return;
+    setMoreError(null);
+    setIsLoadingMore(true);
+    try {
+      const page = await messagingService.listConversations(nextCursor);
+      setConversations((prev) => mergeConversations(prev, page.results));
+      setNextCursor(page.has_more ? page.next_cursor : null);
+    } catch (error) {
+      setMoreError(describeError(error));
+    } finally {
+      setIsLoadingMore(false);
+    }
   }
 
   return (
     <div>
       <PageHeader title="Chat" subtitle="Conversaciones con tus hijos." />
 
-      <p className={styles.empty}>Acá vas a poder ver y responder los chats con tus hijos.</p>
+      {isLoading && <LoadingState />}
+      {loadError && <ErrorNotice message={loadError} onRetry={load} />}
 
-      {import.meta.env.DEV && (
-        <form className={styles.devForm} onSubmit={handleOpen}>
-          <span className={styles.devLabel}>Solo desarrollo — abrir conversación por ID</span>
-          <div className={styles.devRow}>
-            <input
-              type="text"
-              className={styles.input}
-              placeholder="conversation_id (UUID)"
-              value={conversationId}
-              onChange={(e) => setConversationId(e.target.value)}
-            />
-            <button type="submit" className={styles.button}>
-              Abrir
-            </button>
+      {!isLoading && !loadError && (
+        <>
+          {conversations.length === 0 && (
+            <p className={styles.status}>
+              Todavía no tenés conversaciones. Los chats con tus hijos aparecen acá cuando ellos los inician.
+            </p>
+          )}
+
+          <div className={styles.list}>
+            {conversations.map((conversation) => (
+              <ConversationItem
+                key={conversation.conversation_id}
+                conversation={conversation}
+                hasNewActivity={hasNewActivity(conversation, seen)}
+              />
+            ))}
           </div>
-          {error && <p className={styles.error}>{error}</p>}
-        </form>
+
+          {moreError && <ErrorNotice message={moreError} />}
+          {nextCursor && (
+            <button type="button" className={styles.moreButton} onClick={loadMore} disabled={isLoadingMore}>
+              {isLoadingMore ? 'Cargando…' : 'Cargar más conversaciones'}
+            </button>
+          )}
+        </>
       )}
     </div>
   );

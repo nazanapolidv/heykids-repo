@@ -1,12 +1,18 @@
 import { apiClient } from '../../../shared/api/apiClient';
-import type { ChatMessage, CursorPage, ListMessagesOptions } from '../types';
+import type { AdultConversationSummary, ChatMessage, CursorPage, ListMessagesOptions } from '../types';
 
-// Contrato real bajo /v1/messaging/adult-conversations/ (M4.5). El tutor
-// necesita el conversation_id: hoy el backend no expone un listado ni un
-// resolve del lado adulto (ver project-m5-roadmap-status).
+// Contrato real bajo /v1/messaging/adult-conversations/ (M4.5 + bandeja
+// post-M6). La bandeja lista los chats del tutor; no hay resolve del lado
+// adulto: la conversación la crea siempre el hijo.
 const ADULT_CONVERSATIONS_BASE = '/v1/messaging/adult-conversations';
 
 export const messagingService = {
+  // Más recientes primero, de a 50 con cursor firmado.
+  listConversations: (cursor?: string) =>
+    apiClient.get<CursorPage<AdultConversationSummary>>(
+      `${ADULT_CONVERSATIONS_BASE}/${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
+    ),
+
   listMessages: (conversationId: string, options: ListMessagesOptions = {}) => {
     const params = new URLSearchParams();
     if (options.before) params.set('before', options.before);
