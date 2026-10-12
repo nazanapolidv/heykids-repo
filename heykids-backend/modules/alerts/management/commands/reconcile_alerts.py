@@ -11,6 +11,7 @@ import logging
 from django.core.management.base import BaseCommand, CommandError
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from modules.alerts.integration import (
     process_alerts_and_risk_after_commit,
@@ -35,12 +36,35 @@ class Command(BaseCommand):
             help="Cantidad de decisiones por página.",
         )
 
+        parser.add_argument(
+            "--since",
+            type=str,
+            required=True,
+            help=(
+                "Inicio inclusivo en formato ISO 8601 "
+                "con zona horaria."
+            ),
+        )
+
     def handle(self, *args, **options):
         batch_size = options["batch_size"]
 
         if batch_size <= 0:
             raise CommandError(
                 "--batch-size debe ser mayor que cero."
+            )
+
+        raw_since = options["since"]
+
+        try:
+            since = parse_datetime(raw_since)
+        except (TypeError, ValueError):
+            since = None
+
+        if since is None or timezone.is_naive(since):
+            raise CommandError(
+                "--since debe ser una fecha ISO 8601 "
+                "válida con zona horaria."
             )
 
         cutoff = timezone.now()
@@ -55,6 +79,7 @@ class Command(BaseCommand):
                 ModerationDecision.objects
                 .filter(
                     signals__isnull=False,
+                    created_at__gte=since,
                     created_at__lte=cutoff,
                 )
                 .distinct()

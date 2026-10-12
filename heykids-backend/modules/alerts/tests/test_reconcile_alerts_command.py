@@ -56,12 +56,18 @@ class ReconcileAlertsCommandTests(
             message=result.message,
         )
 
-    def _reconcile(self, *, batch_size=1):
+    def _reconcile(
+        self,
+        *,
+        batch_size=1,
+        since="2000-01-01T00:00:00+00:00",
+    ):
         output = StringIO()
 
         call_command(
             "reconcile_alerts",
             batch_size=batch_size,
+            since=since,
             stdout=output,
         )
 
@@ -222,6 +228,7 @@ class ReconcileAlertsCommandTests(
                 call_command(
                     "reconcile_alerts",
                     batch_size=1,
+                    since="2000-01-01T00:00:00+00:00",
                     stdout=output,
                 )
 
@@ -451,6 +458,75 @@ class ReconcileAlertsCommandTests(
         self.assertIn("examinadas=1", output)
 
 
+    def test_since_excludes_legacy_and_includes_boundary(self):
+        legacy = self._create_unprocessed_decision()
+        boundary = self._create_unprocessed_decision()
+        newer = self._create_unprocessed_decision()
+
+        since = timezone.now() - timedelta(minutes=2)
+
+        ModerationDecision.objects.filter(
+            pk=legacy.pk
+        ).update(
+            created_at=since - timedelta(microseconds=1)
+        )
+
+        ModerationDecision.objects.filter(
+            pk=boundary.pk
+        ).update(created_at=since)
+
+        ModerationDecision.objects.filter(
+            pk=newer.pk
+        ).update(
+            created_at=since + timedelta(microseconds=1)
+        )
+
+        processed_ids = []
+
+        def processor(*, decision_id):
+            processed_ids.append(decision_id)
+            return True
+
+        with patch(
+            "modules.alerts.management.commands."
+            "reconcile_alerts."
+            "process_alerts_and_risk_after_commit",
+            side_effect=processor,
+        ):
+            output = self._reconcile(
+                batch_size=1,
+                since=since.isoformat(),
+            )
+
+        self.assertEqual(
+            processed_ids,
+            [boundary.pk, newer.pk],
+        )
+        self.assertNotIn(legacy.pk, processed_ids)
+        self.assertIn("examinadas=2", output)
+        self.assertIn("fallidas=0", output)
+
+    def test_since_is_required(self):
+        with self.assertRaises(CommandError):
+            call_command(
+                "reconcile_alerts",
+                batch_size=1,
+                stdout=StringIO(),
+            )
+
+    def test_since_rejects_invalid_or_naive_datetime(self):
+        for value in (
+            "fecha-invalida",
+            "2026-10-12T18:02:03",
+        ):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(
+                    CommandError,
+                    "zona horaria",
+                ):
+                    self._reconcile(since=value)
+
+
 class ReconcileAlertsChildAdultTests(
     ChildAdultModerationFixtureMixin,
     TestCase,
@@ -488,6 +564,7 @@ class ReconcileAlertsChildAdultTests(
             call_command(
                 "reconcile_alerts",
                 batch_size=1,
+                since="2000-01-01T00:00:00+00:00",
                 stdout=output,
             )
 
