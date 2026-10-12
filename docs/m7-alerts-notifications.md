@@ -1,15 +1,17 @@
 # HeyKids! — M7 Alerts & Notifications
 ## Cierre técnico del checkpoint backend: captura, materialización y recuperación
 
-**Proyecto:** HeyKids! — tesis / MVP académico.  
-**Milestone:** M7 — Alerts & Notifications.  
-**Estado al corte:** **CHECKPOINT BACKEND VALIDADO Y DESPLEGADO EN STAGING**. La experiencia completa de notificaciones a tutores **NO está terminada**.  
-**Fecha de corte:** 12/10/2026 (Argentina, UTC−3).  
-**Repositorio:** `heykids-repo`.  
-**Rama de desarrollo y validación:** `feat/m7-alerts-notifications`.  
-**Último commit de la rama publicado al corte:** `c1c8cce` — `test(alerts): validate real commits and reconciliation idempotency`.  
-**Código backend ejecutado en staging:** `c7b272c` — `fix(alerts): enforce reconciliation cutoff for historical decisions`. El commit posterior `c1c8cce` solo agrega una prueba automatizada.  
-**Ruta documental canónica:** `docs/m7-alerts-notifications.md`.
+| Campo | Detalle |
+|---|---|
+| Proyecto | HeyKids! — tesis / MVP académico. |
+| Milestone | M7 — Alerts & Notifications. |
+| Estado al corte | **CHECKPOINT BACKEND VALIDADO Y DESPLEGADO EN STAGING**. La experiencia completa de notificaciones a tutores **NO está terminada**. |
+| Fecha de corte | 12/10/2026 (Argentina, UTC−3). |
+| Repositorio | `heykids-repo`. |
+| Rama de desarrollo y validación | `feat/m7-alerts-notifications`. |
+| Último commit de la rama publicado al corte | `c1c8cce` — `test(alerts): validate real commits and reconciliation idempotency`. |
+| Código backend ejecutado en staging | `c7b272c` — `fix(alerts): enforce reconciliation cutoff for historical decisions`. El commit posterior `c1c8cce` solo agrega una prueba automatizada. |
+| Ruta documental canónica | `docs/m7-alerts-notifications.md`. |
 
 > **Regla de precedencia:** este documento registra el *as-built* y las validaciones comprobadas del checkpoint backend M7. No reemplaza el manifiesto funcional del proyecto ni acredita funcionalidades futuras de autorización, consulta o entrega de notificaciones. Las decisiones funcionales objetivo de documentos anteriores se distinguen aquí del comportamiento realmente implementado. No habilitar escenarios con menores reales basándose únicamente en este checkpoint.
 
@@ -317,7 +319,7 @@ Los mensajes de log `IntegrityError`, `RuntimeError` o ausencia simulada de Chan
 | `c7b272c` | Corte temporal obligatorio para excluir decisiones previas a M7. |
 | `c1c8cce` | Smoke con commit real e idempotencia. |
 
-**Estado de integración:** al redactar este documento, los commits de M7 estaban publicados en `origin/feat/m7-alerts-notifications`. **La integración posterior a `main` queda pendiente de realizar y verificar**. Actualizar esta sección tras completar el merge y publicar `main`; no asumir que ya ocurrió.
+**Integración en `main`:** el cierre de publicación requiere comprobar que `origin/main` contiene todos los commits de `feat/m7-alerts-notifications`, incluida esta documentación. El despliegue de staging permanece trazado por separado en `c7b272c`.
 
 ---
 
@@ -340,7 +342,7 @@ Los mensajes de log `IntegrityError`, `RuntimeError` o ausencia simulada de Chan
 
 ---
 
-## 10. Próximo paso de integración documental
+## 10. Publicación y trazabilidad en main
 
 Guardar esta versión en `docs/m7-alerts-notifications.md`, revisar el árbol del repositorio, incorporar **solo la documentación final** y retirar el borrador de inicio de M7 si el equipo decide reemplazarlo. **No borrar automáticamente otros documentos históricos (por ejemplo, los de cierre de M6) solo por quedar sin seguimiento en Git.**
 
