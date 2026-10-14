@@ -5,6 +5,11 @@ from core.health import health_check
 
 
 urlpatterns = [
+    path(
+        "api/v1/alerts/",
+        include("modules.alerts.api.urls"),
+    ),
+
     path("admin/", admin.site.urls),
     path("health/", health_check, name="health"),
     path(

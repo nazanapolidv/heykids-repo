@@ -12,6 +12,7 @@ import uuid
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 from django.db.models import Q
 
 from modules.accounts.models import UserType
@@ -258,3 +259,176 @@ class AlertRecipient(models.Model):
                 or capture.moderation_decision_id != alert.trigger_decision_id
                 or capture.subject_child_id != alert.subject_child_id):
             raise ValidationError("El destinatario no coincide con el candidato original.")
+
+
+
+class AlertDeliveryChannel(models.TextChoices):
+    WS_REFRESH = "WS_REFRESH", "WebSocket refresh"
+
+
+class AlertDeliveryStatus(models.TextChoices):
+    PENDING = "PENDING", "Pendiente"
+    PROCESSING = "PROCESSING", "En procesamiento"
+    RETRY = "RETRY", "Reintento pendiente"
+    TRANSPORT_ACCEPTED = "TRANSPORT_ACCEPTED", "Aceptado por transporte"
+    EXHAUSTED = "EXHAUSTED", "Reintentos agotados"
+    CANCELLED = "CANCELLED", "Cancelado"
+
+
+class AlertDeliveryErrorCode(models.TextChoices):
+    TRANSPORT_UNAVAILABLE = "TRANSPORT_UNAVAILABLE", "Transporte no disponible"
+    TRANSPORT_FAILED = "TRANSPORT_FAILED", "Fallo del transporte"
+    AUTHORIZATION_LOST = "AUTHORIZATION_LOST", "Autorización perdida"
+    ATTEMPT_LIMIT = "ATTEMPT_LIMIT", "Límite de intentos"
+
+
+class AlertDelivery(models.Model):
+    """Outbox durable por concesión y canal.
+
+    No almacena contenido del mensaje ni payload sensible.
+    TRANSPORT_ACCEPTED no acredita recepción por el dispositivo.
+    """
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    recipient_grant = models.ForeignKey(
+        "alerts.AlertRecipient",
+        on_delete=models.PROTECT,
+        related_name="deliveries",
+    )
+
+    channel = models.CharField(
+        max_length=24,
+        choices=AlertDeliveryChannel.choices,
+        default=AlertDeliveryChannel.WS_REFRESH,
+    )
+
+    status = models.CharField(
+        max_length=24,
+        choices=AlertDeliveryStatus.choices,
+        default=AlertDeliveryStatus.PENDING,
+    )
+
+    attempt_count = models.PositiveIntegerField(default=0)
+
+    next_attempt_at = models.DateTimeField(
+        default=timezone.now,
+        null=True,
+        blank=True,
+    )
+
+    lease_token = models.UUIDField(
+        null=True,
+        blank=True,
+    )
+
+    lease_until = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    transport_accepted_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    last_error_code = models.CharField(
+        max_length=40,
+        choices=AlertDeliveryErrorCode.choices,
+        blank=True,
+        default="",
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+        constraints = [
+            models.UniqueConstraint(
+                fields=["recipient_grant", "channel"],
+                name="alerts_delivery_grant_channel_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    status__in=AlertDeliveryStatus.values
+                ),
+                name="alerts_delivery_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    channel__in=AlertDeliveryChannel.values
+                ),
+                name="alerts_delivery_channel_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    last_error_code__in=(
+                        [""] + AlertDeliveryErrorCode.values
+                    )
+                ),
+                name="alerts_delivery_error_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        status=AlertDeliveryStatus.PROCESSING,
+                        lease_token__isnull=False,
+                        lease_until__isnull=False,
+                    )
+                    |
+                    (
+                        ~Q(status=AlertDeliveryStatus.PROCESSING)
+                        & Q(
+                            lease_token__isnull=True,
+                            lease_until__isnull=True,
+                        )
+                    )
+                ),
+                name="alerts_delivery_lease_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        status=AlertDeliveryStatus.TRANSPORT_ACCEPTED,
+                        transport_accepted_at__isnull=False,
+                    )
+                    |
+                    (
+                        ~Q(
+                            status=AlertDeliveryStatus.TRANSPORT_ACCEPTED
+                        )
+                        & Q(transport_accepted_at__isnull=True)
+                    )
+                ),
+                name="alerts_delivery_accept_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~Q(
+                        status__in=[
+                            AlertDeliveryStatus.PENDING,
+                            AlertDeliveryStatus.RETRY,
+                        ]
+                    )
+                    | Q(next_attempt_at__isnull=False)
+                ),
+                name="alerts_delivery_due_valid",
+            ),
+        ]
+
+        indexes = [
+            models.Index(
+                fields=["status", "next_attempt_at"],
+                name="alerts_delivery_due_idx",
+            ),
+            models.Index(
+                fields=["status", "lease_until"],
+                name="alerts_delivery_lease_idx",
+            ),
+        ]

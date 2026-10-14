@@ -10,6 +10,7 @@ El socket:
 
 import asyncio
 import time
+from uuid import UUID
 
 from asgiref.sync import sync_to_async
 
@@ -20,6 +21,11 @@ from rest_framework.exceptions import Throttled
 from channels.db import database_sync_to_async
 from channels.generic.websocket import (
     AsyncJsonWebsocketConsumer,
+)
+
+from modules.alerts.realtime import INTERNAL_ALERTS_REFRESH
+from modules.alerts.realtime_services import (
+    can_receive_alert_refresh,
 )
 
 from modules.messaging.api.serializers import (
@@ -257,6 +263,15 @@ def _get_realtime_message(
         actor=child,
         conversation_id=conversation_id,
         message_id=message_id,
+    )
+
+
+
+@database_sync_to_async
+def _authorize_alerts_refresh(*, delivery_id, recipient_id):
+    return can_receive_alert_refresh(
+        delivery_id=delivery_id,
+        recipient_id=recipient_id,
     )
 
 
@@ -540,6 +555,62 @@ class MessagingConsumer(
                     serialized_message
                 ),
             },
+        })
+
+
+
+    async def internal_alerts_refresh(self, event):
+        """Revalida antes de emitir un aviso público sin datos sensibles."""
+
+        if (
+            not isinstance(event, dict)
+            or set(event) != {"type", "delivery_id"}
+            or event.get("type") != INTERNAL_ALERTS_REFRESH
+        ):
+            return
+
+        delivery_id = event.get("delivery_id")
+
+        # El publicador interno siempre envía un UUID canónico.
+        if (
+            not isinstance(delivery_id, str)
+            or len(delivery_id) != 36
+        ):
+            return
+
+        try:
+            parsed_id = UUID(delivery_id)
+        except ValueError:
+            return
+
+        if parsed_id.int == 0 or str(parsed_id) != delivery_id:
+            return
+
+        user = getattr(self, "messaging_user", None)
+        recipient_id = getattr(user, "pk", None)
+
+        if recipient_id is None:
+            return
+
+        try:
+            authorized = await _authorize_alerts_refresh(
+                delivery_id=delivery_id,
+                recipient_id=recipient_id,
+            )
+        except Exception:
+            # Un fallo al verificar autorización nunca concede acceso.
+            await self.close(code=WS_CLOSE_SERVER_ERROR)
+            return
+
+        if not authorized:
+            return
+
+        # La compuerta de autorización ya fue liberada.
+        # No se mantiene una transacción durante el envío WS.
+        await self.send_json({
+            "type": "alerts.refresh",
+            "version": 1,
+            "data": {},
         })
 
 

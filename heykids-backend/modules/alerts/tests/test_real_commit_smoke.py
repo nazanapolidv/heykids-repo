@@ -135,15 +135,50 @@ class AlertsRealCommitSmokeTests(
                 )
             )
 
-            # La captura histórica demuestra candidatos,
-            # pero no concede acceso automáticamente.
+            # M7.2 selecciona automáticamente a los tutores
+            # históricos que conservan autorización vigente.
             self.assertEqual(
                 expected_guardians,
                 expected_guardians_by_child[
                     alert.subject_child_id
                 ],
             )
-            self.assertEqual(actual_guardians, set())
+            self.assertEqual(
+                actual_guardians,
+                expected_guardians,
+            )
+
+            # Cada grant debe referenciar exactamente al
+            # candidato de la captura histórica original.
+            expected_candidates = set(
+                captures[alert.subject_child_id]
+                .candidates.values_list(
+                    "guardian_id",
+                    "pk",
+                )
+            )
+
+            actual_grants = set(
+                AlertRecipient.objects.filter(
+                    alert=alert,
+                    access_revoked_at__isnull=True,
+                ).values_list(
+                    "recipient_id",
+                    "audience_candidate_id",
+                )
+            )
+
+            self.assertEqual(
+                actual_grants,
+                expected_candidates,
+            )
+
+            self.assertFalse(
+                AlertRecipient.objects.filter(
+                    alert=alert,
+                    access_revoked_at__isnull=False,
+                ).exists()
+            )
 
         # Estado antes de reconciliar.
         def counts():
