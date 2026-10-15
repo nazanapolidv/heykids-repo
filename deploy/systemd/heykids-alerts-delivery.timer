@@ -1,0 +1,12 @@
+[Unit]
+Description=HeyKids Staging Alerts Delivery Timer
+Documentation=man:systemd.timer(5)
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+Persistent=true
+AccuracySec=10s
+Unit=heykids-alerts-delivery.service
+
+[Install]
+WantedBy=timers.target

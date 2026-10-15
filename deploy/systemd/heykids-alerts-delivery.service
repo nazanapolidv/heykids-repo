@@ -1,0 +1,35 @@
+[Unit]
+Description=HeyKids Staging Alerts Delivery Worker
+Documentation=man:systemd.service(5)
+Requires=docker.service
+Wants=network-online.target
+After=docker.service network-online.target heykids-staging.service
+
+AssertPathExists=/opt/heykids/staging/heykids-repo/compose.staging.yml
+AssertPathExists=/opt/heykids/staging/env/staging.env
+
+[Service]
+Type=oneshot
+User=root
+
+WorkingDirectory=/opt/heykids/staging/heykids-repo
+
+# Directorio independiente del reconciliador.
+RuntimeDirectory=heykids-alerts-delivery
+RuntimeDirectoryMode=0700
+
+# No ejecutar si la migracion requerida no esta aplicada.
+# --check no modifica el esquema.
+ExecStartPre=/usr/bin/docker compose --env-file ../env/staging.env -f compose.staging.yml exec -T backend python manage.py migrate alerts 0003_m7_delivery_outbox --check --noinput
+
+# Procesamiento controlado de hasta 50 entregas.
+# flock evita ejecuciones simultaneas que compartan este lock.
+ExecStart=/usr/bin/flock -n -E 75 /run/heykids-alerts-delivery/delivery.lock /usr/bin/docker compose --env-file ../env/staging.env -f compose.staging.yml exec -T backend python manage.py process_alert_deliveries --execute --limit 50
+
+# El vencimiento del servicio no modifica directamente la outbox.
+# Los leases pendientes pueden recuperarse posteriormente.
+TimeoutStartSec=3min
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=heykids-alerts-delivery

@@ -153,3 +153,107 @@ class AlertRecipientPipelineTests(
 
         self.assertTrue(result)
         self._assert_recipients_match_history(decision)
+
+    def test_reconciliation_restores_missing_delivery_outbox(self):
+        """Recuperación completa: decisión, grants y outbox."""
+
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from modules.alerts.models import AlertDelivery
+
+        # El evento se confirma, pero falla la selección.
+        with patch(
+            "modules.alerts.integration.process_risk_after_commit",
+            return_value=True,
+        ), patch(
+            "modules.alerts.integration.select_alert_recipients",
+            side_effect=RuntimeError("synthetic selection failure"),
+        ), patch(
+            "modules.messaging.services.dispatch_message_created",
+        ), self.captureOnCommitCallbacks(execute=True):
+            sent = self._send()
+
+        decision = ModerationDecision.objects.get(
+            message=sent.message,
+        )
+
+        self.assertTrue(
+            Alert.objects.filter(
+                trigger_decision=decision,
+            ).exists()
+        )
+
+        self.assertFalse(
+            AlertRecipient.objects.filter(
+                alert__trigger_decision=decision,
+            ).exists()
+        )
+
+        deliveries = AlertDelivery.objects.filter(
+            recipient_grant__alert__trigger_decision=decision,
+        )
+
+        self.assertFalse(deliveries.exists())
+
+        # Reconciliación mediante el comando real.
+        output = StringIO()
+
+        with patch(
+            "modules.alerts.integration.process_risk_after_commit",
+            return_value=True,
+        ):
+            call_command(
+                "reconcile_alerts",
+                since="2000-01-01T00:00:00+00:00",
+                batch_size=100,
+                stdout=output,
+            )
+
+        self.assertIn("fallidas=0", output.getvalue())
+
+        grants = AlertRecipient.objects.filter(
+            alert__trigger_decision=decision,
+            access_revoked_at__isnull=True,
+        )
+
+        self.assertTrue(grants.exists())
+
+        grant_ids = set(
+            grants.values_list("pk", flat=True)
+        )
+
+        delivery_grant_ids = set(
+            deliveries.values_list(
+                "recipient_grant_id",
+                flat=True,
+            )
+        )
+
+        # Cada concesión recuperada tiene un trabajo durable.
+        self.assertEqual(
+            delivery_grant_ids,
+            grant_ids,
+        )
+
+        delivery_ids_before = set(
+            deliveries.values_list("pk", flat=True)
+        )
+
+        # Una segunda reconciliación no crea duplicados.
+        with patch(
+            "modules.alerts.integration.process_risk_after_commit",
+            return_value=True,
+        ):
+            call_command(
+                "reconcile_alerts",
+                since="2000-01-01T00:00:00+00:00",
+                batch_size=100,
+                stdout=StringIO(),
+            )
+
+        self.assertEqual(
+            delivery_ids_before,
+            set(deliveries.values_list("pk", flat=True)),
+        )
