@@ -1,22 +1,23 @@
 # HeyKids! — M7 Alerts & Notifications
-## Estado técnico consolidado y auditoría: captura histórica, destinatarios, API, outbox, WebSocket y recuperación
+## Estado técnico consolidado, despliegue en staging, automatización y evidencias (15/10/2026)
 
 | Campo | Detalle |
 |---|---|
 | Proyecto | HeyKids! — tesis / MVP académico. |
-| Milestone | M7 — Alerts & Notifications. |
-| Estado de desarrollo | **M7.1–M7.4 implementados y publicados en rama de desarrollo; auditoría A.1–A.4 y diseño de automatización B.1–B.3 completados.** Unidades de ejecución periódica y comando de inspección preparados y probados localmente, pero **no instalados/activados en staging**; regresión global posterior **1.756/1.756 OK**. |
-| Actualización documental | **15/10/2026 (Argentina, UTC−3)**; incluye pruebas de recuperación y observabilidad, diseño systemd, regresión Alerts **171/171** y regresión global **1.756/1.756**. |
-| Repositorio | `heykids-repo`. |
-| Rama actual | `feat/m7-recipient-authorization`; último commit publicado **`c7bf3b5`**, disponible también en `origin/feat/m7-recipient-authorization`. Las modificaciones posteriores del 15/10 (pruebas, documentación, systemd y diagnóstico) siguen locales, sin nuevo commit ni push. |
-| Checkpoint anterior | `feat/m7-alerts-notifications`, último commit informado `c1c8cce` (12/10/2026). |
-| Staging, último despliegue documentado | `c7b272c` en `staging/m7-alerts`; **no se ha acreditado despliegue de M7.2–M7.4 ni aplicación de `alerts.0003` en staging**. |
-| Documento canónico | `docs/m7-alerts-notifications.md`. |
-| Última regresión de Alerts | **171/171 OK**, 64,044 s, `M7_ALERTS_REGRESSION_EXIT=0` (15/10), incluidos los ocho tests agregados localmente. |
-| Última regresión global completa | **1.756/1.756 OK**, 847,782 s, `M7_GLOBAL_B4_EXIT=0` (15/10), con los ocho tests incorporados tras `c7bf3b5`. La regresión anterior al commit fue **1.748/1.748 OK**. |
-| Validaciones posteriores (15/10) | `test_recipient_pipeline` **3/3 OK**; `test_inspect_alert_deliveries_command` **7/7 OK**; `manage.py check` sin problemas; `makemigrations --check --dry-run`: `No changes detected`; `git diff --check` sin errores. |
+| Milestone | M7 — Alerts & Notifications (M7.1–M7.4). |
+| Estado técnico | **Backend M7 desplegado y operativo en staging**, con `alerts.0003` aplicada, reconciliador y worker de entregas automatizados. Cierre de infraestructura/staging verificado; **no equivale a habilitación para menores reales**. |
+| Fecha y alcance del checkpoint | **15/10/2026, Argentina (UTC−3)**; último registro de auditoría operativa observado alrededor de las 21:12. Estado puntual, no certificación de operación permanente. |
+| Repositorio y documento canónico | `heykids-repo` / `docs/m7-alerts-notifications.md`. |
+| Desarrollo publicado | `feat/m7-recipient-authorization` en `4ddf4b5`, disponible en `origin/feat/m7-recipient-authorization`. Este documento incorpora **cambios documentales posteriores**, pendientes de revisión y nuevo commit/push. |
+| Staging comprobado | `staging/m7-alerts`, commit **`4ddf4b5`**; imagen activa `heykids-staging-backend:m7-4ddf4b5` (`sha256:842b4c758d762997ea4ec4c246d9b97d4f714c1c1b5f2746f303db0ac66f2db1`). |
+| Rollback de imagen | `heykids-staging-backend:rollback-pre-m7-delivery-c7b272c` (`sha256:5d7caf40d2881eec39fab01e9980320140fac2c763de3801ca1a6193f03468ed`); conservada, **reversión no ensayada después de `0003`**. |
+| Migraciones de staging | `alerts.0001`, `0002` y **`0003_m7_delivery_outbox` aplicadas**. |
+| Regresiones de desarrollo | **171/171 Alerts**, 64,044 s; **1.756/1.756 globales**, 847,782 s (15/10). |
+| Pruebas funcionales en VPS | **176/176 OK**, 41,516 s: PostgreSQL 18 y Redis 8 temporales sobre red Docker interna aislada. |
+| Automatización observada | `heykids-alerts-reconcile.timer` activo/habilitado (cada 15 min); `heykids-alerts-delivery.timer` activo/habilitado (cada minuto), con ejecuciones automáticas `success`. |
+| Pruebas pospuestas | **HTTP con JWT de adulto, entrega WebSocket con datos reales en staging, acuse de recepción en dispositivo y experiencia Web/Mobile**. |
 
-> **Regla de precedencia y alcance de la evidencia.** Este documento distingue expresamente (a) el despliegue histórico comprobado en staging el 12/10/2026, (b) el commit `c7bf3b5` publicado en la rama de desarrollo y (c) los cambios adicionales creados localmente el 15/10/2026 (reconciliación integral, servicio/timer de entregas e inspección operativa). No se deben atribuir a staging funciones que solo se probaron localmente. El Manifiesto del Proyecto continúa siendo la fuente de verdad funcional; este documento registra el estado técnico observado. Ninguna validación autoriza por sí misma el uso con menores reales.
+> **Alcance de la evidencia.** Este documento diferencia los checkpoints históricos, las regresiones locales, las 176 pruebas funcionales en infraestructura aislada de la VPS y los smoke tests/ejecuciones systemd en la base real de staging (outbox vacío). Un `TRANSPORT_ACCEPTED` no prueba lectura ni recepción en el cliente. No consta integración de `4ddf4b5` a `main`, release productiva ni autorización para uso con menores reales. El **Manifiesto del Proyecto** sigue siendo la fuente de verdad funcional.
 
 ---
 
@@ -26,7 +27,7 @@ M7 proporciona al monolito modular un circuito de alertas originadas en **Modera
 
 La integración comprende conversaciones `CHILD↔CHILD` y `CHILD↔ADULT`. No sustituye los mecanismos de autorización de Messaging, Families y Contacts; se apoya en su compuerta transaccional compartida.
 
-### 1.1. Capacidades implementadas y comprobadas en la rama de desarrollo publicada
+### 1.1. Capacidades implementadas, publicadas y desplegadas en staging
 
 | Capacidad | Estado y evidencia |
 |---|---|
@@ -42,19 +43,21 @@ La integración comprende conversaciones `CHILD↔CHILD` y `CHILD↔ADULT`. No s
 | M7.4-H: Redis y WebSocket ASGI real | **3/3 OK**, incluyendo revocación durante el evento. |
 | Regresión Alerts / regresión global del commit publicado | **163/163 / 1.748/1.748 OK** en el checkpoint original. |
 | Auditoría A.1–A.4 del 15/10 | Worker/estados, reconciliación, Redis/WebSocket y documentación revisados; sin cambios funcionales exigidos por la auditoría. |
-| Prueba local de recuperación (sin publicar) | **3/3 OK** en `test_recipient_pipeline`: `reconcile_alerts` reconstruye grants y outbox sin duplicados. |
-| Automatización preparada localmente | `heykids-alerts-delivery.service/.timer`: timer de un minuto, `flock`, máximo de 3 minutos, lote 50 y comprobación previa de migración `0003`; sintaxis systemd y calendario validados. **No instalada ni habilitada.** |
-| Inspección de outbox (local, sin publicar) | Comando `inspect_alert_deliveries` de solo lectura, con **7/7 pruebas OK** y métricas agregadas sin identificadores personales. |
-| Regresiones posteriores del 15/10 | **171/171 Alerts OK**, 64,044 s, y **1.756/1.756 global OK**, 847,782 s, sobre los cambios locales. |
+| Prueba de recuperación publicada | **3/3 OK** en `test_recipient_pipeline`: `reconcile_alerts` reconstruye grants y outbox sin duplicados; incluida en `4ddf4b5`. |
+| Automatización de entregas instalada | `heykids-alerts-delivery.service/.timer`: un minuto, `flock`, timeout 3 minutos, lote 50 y preflight `0003`; **instalados, habilitados y con ejecuciones automáticas exitosas**. |
+| Inspección de outbox publicada y desplegada | `inspect_alert_deliveries` de solo lectura, **7/7 pruebas OK**; consultas reales en staging con `total=0` y sin anomalías observadas. |
+| Regresiones de desarrollo (15/10) | **171/171 Alerts OK**, 64,044 s, y **1.756/1.756 global OK**, 847,782 s, sobre código publicado en `4ddf4b5`. |
+| Ejecución funcional en la VPS (15/10) | **176/176 OK**, 41,516 s, con PostgreSQL/Redis temporales en red aislada y limpieza solicitada al finalizar. |
 
-### 1.2. Capacidades todavía no acreditadas
+### 1.2. Capacidades o evidencias todavía pendientes
 
-- **Despliegue del desarrollo nuevo:** no se ha acreditado que M7.2–M7.4 esté integrado, migrado y ejecutándose en staging o producción.
-- **Ejecución periódica de la outbox en staging:** se prepararon archivos `.service` y `.timer` en el repositorio local, pero **no están desplegados ni activados**. El timer de `reconcile_alerts` **no publica entregas por sí mismo**.
-- **Recepción efectiva en el dispositivo:** `TRANSPORT_ACCEPTED` no equivale a entrega al cliente, visualización ni lectura; no hay acuse extremo a extremo demostrado.
-- **Push móvil externo, correo o SMS:** no forman parte de la entrega WS_REFRESH acreditada.
-- **Pantallas Web/Mobile y experiencia final de supervisión:** pendientes de integración con frontend y/o hitos posteriores.
-- **Seguridad de producto con menores reales:** permanece pendiente la evaluación de casos de tutela potencialmente riesgosa, privacidad, operación, retención y protocolos de protección infantil.
+- **API autenticada sobre staging:** comprobado `GET /api/v1/alerts/` sin token → **HTTP 401** y `/health/` → **HTTP 200**. El contrato JWT se inspeccionó (`AdultMobileLoginView`, `access`, `refresh`, `user`, encabezado `Bearer`, vida útil de 15 min), pero **la prueba HTTP con JWT real fue pospuesta por decisión del equipo**.
+- **Entrega efectiva con datos en staging:** las tablas `Alert`, `AlertRecipient` y `AlertDelivery` tenían cero registros; las ejecuciones manuales/automáticas del worker procesaron cero trabajos. Los flujos con datos sintéticos/Redis/ASGI se probaron en ambientes aislados, no como entrega real al dispositivo en staging.
+- **Recepción efectiva en el dispositivo:** `TRANSPORT_ACCEPTED` no equivale a recepción, visualización ni lectura; no existe acuse de extremo a extremo acreditado.
+- **Push móvil externo, correo o SMS:** no son parte del contrato `WS_REFRESH` implementado.
+- **Frontend Web/Mobile:** integración de listado, lectura, `alerts.refresh` y resincronización tras reconexión por coordinar.
+- **Alarmas automáticas y atención de `EXHAUSTED`:** existe inspección manual pero no un sistema de alertamiento/guardia probado.
+- **Protección infantil y gobierno de datos:** pendiente revisar R-04 ante tutela insegura o violencia intrafamiliar, confidencialidad, retención, escalamiento y recuperación de desastres antes de usos reales.
 
 **Semántica obligatoria:** una decisión de moderación, una alerta persistida, una concesión de acceso, una publicación aceptada por Channels y una alerta leída son **eventos distintos**. No utilizar la expresión «tutor notificado» basándose únicamente en una publicación aceptada.
 
@@ -62,7 +65,7 @@ La integración comprende conversaciones `CHILD↔CHILD` y `CHILD↔ADULT`. No s
 
 ## 2. Arquitectura y flujo funcional
 
-**Stack de referencia:** Django/DRF, PostgreSQL, Redis, Django Channels y Uvicorn; despliegue previsto en Docker Compose sobre VPS, con systemd para tareas periódicas. El módulo de Alerts forma parte del monolito modular.
+**Stack desplegado en staging:** Django/DRF, PostgreSQL 18 Alpine, Redis 8 Alpine, Django Channels, Uvicorn y Docker Compose sobre VPS, con systemd para reconciliación y entregas. El módulo de Alerts forma parte del monolito modular.
 
 ```text
 Messaging: envío CHILD↔CHILD o CHILD↔ADULT
@@ -124,9 +127,9 @@ Recuperación de decisiones incompletas (otro mecanismo):
 | `heykids-backend/modules/messaging/consumers.py` | Consumidor existente; nuevo handler interno `internal_alerts_refresh`. |
 | `heykids-backend/modules/alerts/management/commands/reconcile_alerts.py` | Recuperación de decisiones de moderación. |
 | `heykids-backend/modules/alerts/management/commands/process_alert_deliveries.py` | Inspección de candidatos (dry-run) y procesamiento explícito de la outbox. |
-| `heykids-backend/modules/alerts/management/commands/inspect_alert_deliveries.py` | Estadísticas agregadas de solo lectura, preparadas el 15/10; no despliegue acreditado. |
+| `heykids-backend/modules/alerts/management/commands/inspect_alert_deliveries.py` | Estadísticas agregadas de solo lectura, publicadas y verificadas en staging. |
 | `deploy/systemd/heykids-alerts-reconcile.{service,timer}` | Automatización documentada para la reconciliación anterior. |
-| `deploy/systemd/heykids-alerts-delivery.{service,timer}` | Unidades nuevas de publicación, creadas y validadas localmente el 15/10; aún no instaladas. |
+| `deploy/systemd/heykids-alerts-delivery.{service,timer}` | Unidades nuevas de publicación instaladas en staging y habilitadas tras smoke manual. |
 
 ### 2.2. Fronteras transaccionales
 
@@ -154,7 +157,7 @@ La versión ampliada utiliza **seis modelos** principales:
 | `AlertRecipient` | Concesión explícita por alerta y adulto, con candidato histórico asociado y eventual revocación. |
 | `AlertDelivery` | Trabajo durable por concesión/canal, con estado, intentos, planificación, lease y resultado del transporte. |
 
-`alerts.0001_initial` y `alerts.0002_alter_alertaudiencecapture_completed_at` pertenecen al despliegue anterior. **`alerts.0003_m7_delivery_outbox` es nueva**: se aplicó en bases temporales de pruebas, **no hay constancia de su aplicación en la base habitual de desarrollo ni en staging**.
+`alerts.0001_initial` y `alerts.0002_alter_alertaudiencecapture_completed_at` pertenecen al despliegue anterior. **`alerts.0003_m7_delivery_outbox` se aplicó en PostgreSQL de staging el 15/10/2026**, con la creación de `alerts_alertdelivery`, restricciones e índices. La base persistente local de desarrollo no se migró para las pruebas: Django utilizó bases temporales.
 
 ### 3.2. Captura histórica y materialización
 
@@ -189,7 +192,7 @@ La selección exige, entre otras condiciones, cuenta adulta activa, familia acti
 
 ## 4. API REST de consulta y lectura (M7.3)
 
-**Base de rutas:** `/api/v1/alerts/`, registrada en `config/urls.py` e implementada bajo `modules.alerts.api`. Existen operaciones de listado, detalle y marcado de lectura; los nombres y rutas secundarias concretos deben consultarse en `modules.alerts.api.urls` antes de documentar una URL absoluta o integrar frontend.
+**Base de rutas:** `/api/v1/alerts/`, registrada en `config/urls.py` e implementada bajo `modules.alerts.api`: `GET /api/v1/alerts/` (listado), `GET /api/v1/alerts/<uuid:alert_id>/` (detalle) y `POST /api/v1/alerts/<uuid:alert_id>/read/` (marcar lectura). Confirmadas en la VPS; la prueba HTTP autenticada quedó pospuesta.
 
 Las vistas utilizan `IsAuthenticated`, `IsActiveAccount` e `IsAlertsAdult`, pero **ser adulto autenticado no concede acceso a ninguna alerta específica**. `read_services.py` revalida candidato, captura, pertenencia familiar, tutela vigente, grant no revocado y evidencia bajo la compuerta de autorización.
 
@@ -257,8 +260,8 @@ Las pruebas M7.4-H utilizaron PostgreSQL temporal, Channel Layer Redis real y `A
 # Inspección por defecto: NO adquiere ni publica.
 python manage.py process_alert_deliveries --limit 50
 
-# Ejecución real: SOLO tras aprobación operativa y migración aplicadas.
-# EJEMPLO DOCUMENTAL: NO EJECUTAR EN EL ESTADO ACTUAL DE STAGING.
+# Ejecución real; habilitada en staging desde systemd (no duplicar manualmente).
+# Uso manual solo bajo procedimiento operativo y coordinación con el timer.
 python manage.py process_alert_deliveries --execute --limit 50
 ```
 
@@ -266,7 +269,7 @@ El flag `--execute` es obligatorio para publicar. Los fallos no confirmados se r
 
 ### 5.5. Límites del contrato de entrega
 
-No existe garantía de que un socket esté conectado en el instante de la publicación. Redis puede aceptar un `group_send` sin receptores; la alerta sigue persistida y debe recuperarse por REST. Tampoco hay confirmación por parte del cliente, push móvil ni supervisión operativa de trabajos `EXHAUSTED` acreditadas en este checkpoint.
+No existe garantía de que un socket esté conectado en el instante de la publicación. Redis puede aceptar un `group_send` sin receptores; la alerta sigue persistida y debe recuperarse por REST. Tampoco hay confirmación por parte del cliente, push móvil ni alarmas automáticas/guardia probadas para trabajos `EXHAUSTED` en este checkpoint. Existe inspección manual.
 
 ---
 
@@ -281,7 +284,7 @@ No existe garantía de que un socket esté conectado en el instante de la public
 | `reconcile_alerts` | Decisiones M5 persistidas con señales: Risk, materialización y selección de destinatarios/outbox cuando corresponda. | Publicar avisos WS directamente, reconstruir capturas históricas faltantes. |
 | `process_alert_deliveries` | Publicación/reintentos de `AlertDelivery` ya creados. | Crear alertas o destinatarios ausentes. |
 
-El reconciliador vuelve a invocar `process_alerts_and_risk_after_commit` para cada decisión elegible. Así puede recuperar una alerta materializada sin grants por un fallo transitorio de selección, **si** su decisión entra en el barrido, su captura histórica es íntegra y los tutores continúan autorizados. El **15/10/2026** se ejecutó una prueba adicional específica, `test_reconciliation_restores_missing_delivery_outbox`, que inyectó el fallo de selección después de materializar la alerta; luego invocó el comando real `reconcile_alerts` y comprobó concesiones y entregas recuperadas sin duplicados después de un segundo barrido. La suite del archivo finalizó **3/3 OK** sobre la base temporal de pruebas. Esta ejecución ocurrió **después** del commit `c7bf3b5` y permanece sin publicación. La prueba no valida una ejecución periódica en staging.
+El reconciliador vuelve a invocar `process_alerts_and_risk_after_commit` para cada decisión elegible. Así puede recuperar una alerta materializada sin grants por un fallo transitorio de selección, **si** su decisión entra en el barrido, su captura histórica es íntegra y los tutores continúan autorizados. El **15/10/2026** se ejecutó una prueba adicional específica, `test_reconciliation_restores_missing_delivery_outbox`, que inyectó el fallo de selección después de materializar la alerta; luego invocó el comando real `reconcile_alerts` y comprobó concesiones y entregas recuperadas sin duplicados después de un segundo barrido. La suite del archivo finalizó **3/3 OK** sobre la base temporal de pruebas. Esta prueba se incorporó al commit publicado `4ddf4b5`. Por separado, se observó el timer de reconciliación de staging ejecutándose correctamente con `examinadas=0`; eso no constituye una prueba de recuperación con datos allí.
 
 ### 6.2. Semántica de la reconciliación
 
@@ -312,129 +315,136 @@ El **12/10/2026 a las 18:02:03.291316 UTC** se aplicó `alerts.0001` y se eligi�
 
 ## 7. Operación y automatización con systemd
 
-### 7.1. Reconciliación histórica ya documentada en staging
+### 7.1. Reconciliación de decisiones: activa en staging
 
-Archivos bajo control de versiones:
+Archivos: `deploy/systemd/heykids-alerts-reconcile.service` y `.timer`; unidades instaladas en `/etc/systemd/system/` en la VPS. Ejecución `Type=oneshot` bajo `/opt/heykids/staging/heykids-repo` mediante Docker Compose, con `flock` independiente, `TimeoutStartSec=12min`, salida en journald y corte histórico **fijo**:
 
-- `deploy/systemd/heykids-alerts-reconcile.service`
-- `deploy/systemd/heykids-alerts-reconcile.timer`
-
-El servicio `Type=oneshot` usa `/opt/heykids/staging/heykids-repo` y ejecuta `docker compose --env-file ../env/staging.env -f compose.staging.yml exec -T backend ... reconcile_alerts --batch-size 100 --since ...`. `flock -n -E 75`, con archivo bajo `/run/heykids-alerts/`, impide solapamientos que compartan ese bloqueo. `TimeoutStartSec=12min` limita la ejecución; la salida va al journal.
-
-El timer contiene:
-
-```ini
-[Timer]
-OnCalendar=*:0/15
-Persistent=true
-AccuracySec=1min
-Unit=heykids-alerts-reconcile.service
+```text
+reconcile_alerts --batch-size 100 --since 2026-10-12T18:02:03.291316+00:00
 ```
 
-Se documentó una primera activación automática el **12/10/2026 a las 16:00:33 UTC−3**, con `examinadas=0 correctas=0 fallidas=0`, resultado `success` y código 0. Eso acredita el encadenamiento timer → systemd → Compose → Django **en aquella fecha**, pero no acredita una recuperación con datos incompletos en staging ni el estado actual del servicio sin una verificación nueva.
+Timer: `OnCalendar=*:0/15`, `Persistent=true`, `AccuracySec=1min`. Se deshabilitó durante el despliegue de M7.2–M7.4 y se reactivó después. En el checkpoint del **15/10/2026** se comprobó `active/enabled`, ejecución manual de recuperación por timer a las **20:53:56** y nueva ejecución automática a las **21:00:03** (UTC−3), ambas terminadas con `Result=success`, `ExecMainStatus=0` y `examinadas=0 correctas=0 fallidas=0`. La próxima ejecución observada era **21:15**.
 
-Comandos de **inspección**, no modificadores:
+El intervalo de 15 minutos y el corte fijo no implican que se recuperen capturas históricas faltantes. Las siete decisiones anteriores al corte permanecen excluidas por la decisión conservadora documentada en §6.3. Una ejecución con cero decisiones no verifica recuperación de casos reales.
+
+### 7.2. Worker de entregas: instalado, habilitado y observado en staging
+
+Archivos: `deploy/systemd/heykids-alerts-delivery.service` y `.timer`; instalados en `/etc/systemd/system/` con dueño `root:root` y modo `0644`, verificados con `systemd-analyze verify` y recarga `daemon-reload`.
+
+- Servicio `Type=oneshot`, `User=root` como invocador de Docker Compose, directorio `/opt/heykids/staging/heykids-repo`, journald (`SyslogIdentifier=heykids-alerts-delivery`), `TimeoutStartSec=3min`.
+- `RuntimeDirectory=heykids-alerts-delivery`, modo `0700`; bloqueo separado `flock -n -E 75` sobre `/run/heykids-alerts-delivery/delivery.lock`. Solo evita solapamientos de invocaciones que usen ese lock.
+- `ExecStartPre`: `python manage.py migrate alerts 0003_m7_delivery_outbox --check --noinput` (verifica, no migra).
+- `ExecStart`: `python manage.py process_alert_deliveries --execute --limit 50` mediante `docker compose exec -T backend`.
+- Timer `OnCalendar=*-*-* *:*:00`, `Persistent=true`, `AccuracySec=10s`; activado con `systemctl enable --now` solo después de la prueba manual.
+
+**Evidencia 15/10/2026 (UTC−3):** ejecución manual a las **21:02** con `success` y contadores en cero. Ejecuciones automáticas comprobadas a las **21:04**, **21:05** y, posteriormente, **21:08, 21:09, 21:10 y 21:11**, todas con `Result=success`/código 0 y sin fallos de transporte. El timer seguía `active/enabled` y la próxima ejecución observada era **21:12**. El outbox estaba vacío; **esto acredita programación y procesamiento de lotes vacíos, no entrega de avisos a dispositivos**.
+
+Los dos timers están activos en staging y utilizan locks distintos. Las salidas de `flock` con código 75 deben investigarse como contención, no interpretarse como entrega fallida sin más evidencia. No hay alarmas automáticas configuradas para `EXHAUSTED` o reintentos vencidos.
+
+### 7.3. Runbook: inspección y monitoreo manual
+
+Ejecutar en la **VPS**, sin modificar estado:
 
 ```bash
-systemctl list-timers --all heykids-alerts-reconcile.timer
-systemctl status heykids-alerts-reconcile.timer
-systemctl status heykids-alerts-reconcile.service
-sudo journalctl -u heykids-alerts-reconcile.service -n 50 --no-pager
 cd /opt/heykids/staging/heykids-repo
 sudo docker compose --env-file ../env/staging.env -f compose.staging.yml ps
-```
-
-Un servicio oneshot `inactive` tras una ejecución exitosa es normal. Una salida 75 de `flock` indica conflicto de lock; no debe interpretarse automáticamente como corrupción o pérdida de datos.
-
-### 7.2. Worker de entregas: automatización preparada localmente (15/10)
-
-Se crearon los archivos **todavía no publicados ni desplegados**:
-
-- `deploy/systemd/heykids-alerts-delivery.service`
-- `deploy/systemd/heykids-alerts-delivery.timer`
-
-El servicio es `Type=oneshot`, reutiliza el entorno de staging bajo `/opt/heykids/staging/heykids-repo`, requiere Docker y registra su salida en journal (`SyslogIdentifier=heykids-alerts-delivery`). Usa `RuntimeDirectory=heykids-alerts-delivery`, `flock -n -E 75` con lock separado del reconciliador, `TimeoutStartSec=3min` y procesamiento de **hasta 50 trabajos por ejecución**.
-
-Antes de publicar ejecuta mediante Docker Compose y dentro del contenedor backend `python manage.py migrate alerts 0003_m7_delivery_outbox --check --noinput`. El comando **solo verifica** las migraciones; si están pendientes, la unidad no llega a `ExecStart`, que realizaría `python manage.py process_alert_deliveries --execute --limit 50`. Esto no sustituye un procedimiento de migración y despliegue aprobado.
-
-El timer utiliza `OnCalendar=*-*-* *:*:00`, `Persistent=true` y `AccuracySec=10s` (**un disparo programado cada minuto**). Se validó localmente su calendario con `systemd-analyze calendar` y la sintaxis de ambas unidades con `systemd-analyze verify`, sin errores. No se comprobó todavía su funcionamiento efectivo en la VPS. La ejecución puede demorarse, saltar activaciones mientras el mismo servicio continúa activo, o procesar menos de 50 registros; la periodicidad no constituye un SLA de recepción por el dispositivo.
-
-El reconciliador conserva su timer de quince minutos y un lock distinto; ambos procesos comparten la compuerta transaccional de autorización de PostgreSQL. La validación realizada fue **de diseño**, no de concurrencia real entre ambas unidades instaladas en staging.
-
-**No ejecutar ni habilitar `heykids-alerts-delivery.timer` antes de la migración `0003`, la verificación del entorno, la autorización de despliegue y el smoke controlado.**
-
-### 7.3. Inspección de outbox y procedimiento operativo (manual)
-
-El comando nuevo `inspect_alert_deliveries` **solo lee PostgreSQL**; no reclama leases, no publica eventos y no altera filas. Su salida presenta conteos `total`, `pending`, `retry`, `processing`, `transport_accepted`, `exhausted`, `cancelled` y los indicadores `pending_stale`, `retry_overdue`, `leases_expired`, sin IDs de usuarios, menores, mensajes o entregas. Se verificó con **7/7 pruebas**, incluida no mutación de la outbox.
-
-**Referencias para staging, únicamente después de migrar y desplegar:**
-
-```bash
-# Revisión de ejecución y errores de systemd (en la VPS).
-systemctl list-timers --all heykids-alerts-delivery.timer
-systemctl status heykids-alerts-delivery.timer
-systemctl status heykids-alerts-delivery.service
-sudo journalctl -u heykids-alerts-delivery.service -n 100 --no-pager
-
-# Consulta de solo lectura a la BD de staging, una vez habilitado el esquema.
-cd /opt/heykids/staging/heykids-repo
 sudo docker compose --env-file ../env/staging.env -f compose.staging.yml \
   exec -T backend python manage.py inspect_alert_deliveries --stale-minutes 5
+sudo systemctl list-timers --all \
+  heykids-alerts-reconcile.timer heykids-alerts-delivery.timer --no-pager
+sudo systemctl show heykids-alerts-delivery.service \
+  heykids-alerts-reconcile.service -p Id -p Result -p ExecMainStatus --no-pager
+sudo journalctl -u heykids-alerts-delivery.service -n 80 --no-pager
+sudo journalctl -u heykids-alerts-reconcile.service -n 40 --no-pager
 ```
 
-**Criterios iniciales para revisión manual**, sujetos a ajuste cuando exista evidencia operativa:
+`inspect_alert_deliveries` no reclama leases ni publica; registra conteos agregados sin identificadores de menores, adultos, mensajes o entregas. Valores verificados en el cierre: `total=0`, `pending_stale=0`, `retry_overdue=0`, `leases_expired=0`.
 
-| Indicador | Criterio y acción |
+| Señal | Interpretación y seguimiento |
 |---|---|
-| `pending_stale > 0` | Trabajo `PENDING` creado hace más de cinco minutos; investigar timer, backend, saturación del lote y conectividad de la publicación. |
-| `retry_overdue > 0` | Reintento cuyo `next_attempt_at` quedó más de cinco minutos atrás; investigar ausencia de ejecución o atasco operativo. |
-| `leases_expired > 0` | Trabajo `PROCESSING` con `lease_until` vencido; comprobar que próximas ejecuciones lo recuperen. No modificar el lease manualmente. |
-| `exhausted > 0` | Trabajo terminal sin más reintentos automáticos; revisar **incrementos respecto del conteo anterior**, distinguir historial de incidencias nuevas y documentar intervención. |
-| `transport_failed > 0` en journal | El lote tuvo publicaciones fallidas; revisar su evolución en `RETRY` y eventual `EXHAUSTED`, aunque systemd haya terminado exitosamente. |
-| Timer ausente/inactivo o errores de `ExecStartPre` | Inspeccionar unidades, migraciones, Docker Compose y `journalctl`; no activar a ciegas ni saltarse la comprobación previa. |
+| `pending_stale > 0` | Trabajos pendientes mayores al umbral (5 min por defecto); revisar timer, ejecución, límite de lote y comunicación con Redis. |
+| `retry_overdue > 0` | Reintentos cuya planificación ya venció; revisar frecuencia efectiva y logs. |
+| `leases_expired > 0` | Procesos abandonados; comprobar recuperación posterior por lease, sin forzar estados a mano. |
+| Aumento de `exhausted` | Registrar incidente y decidir intervención; **no** reactivar terminales indiscriminadamente. |
+| `transport_failed > 0` en journal | Revisar cola `RETRY`/`EXHAUSTED` y revalidación de permisos. Un oneshot con salida 0 no garantiza ausencia de fallos de trabajos individuales. |
+| Timer inactivo / error `ExecStartPre` | Inspeccionar systemd, imagen backend y migración; no saltar el preflight. |
 
-`EXHAUSTED` es acumulativo: un total no nulo **no acredita** una incidencia nueva en cada revisión y no debe generar avisos repetitivos sin reconocimiento/baseline. `TRANSPORT_ACCEPTED` solo confirma aceptación de Channels; no significa recepción ni lectura por el tutor. Las salidas `EXECUTED` del worker incluyen contadores de fallos, trabajos omitidos y confirmaciones no aplicadas, aunque la ejecución general concluya con código cero.
+**Contención:** si el worker presenta fallos repetidos, detener solamente nuevas programaciones con `sudo systemctl disable --now heykids-alerts-delivery.timer`, registrando incidente y estado. El comando **no garantiza** interrumpir una ejecución ya iniciada. No detener el reconciliador salvo que el incidente lo justifique.
 
-Ante incidentes: **registrar momento, conteos, versión desplegada y salida del servicio**, verificar autorización vigente, diagnosticar Redis/PostgreSQL/worker, y acordar la recuperación según la política de seguridad; **no** reactivar grants revocados, sobrescribir registros terminales ni ejecutar SQL correctivo sin procedimiento aprobado. Los identificadores sensibles no deben terminar en el journal. No existe todavía un sistema de alarmas automáticas ni reconocimiento de incidentes; la inspección y reacción son manuales.
+### 7.4. Precaución con el servicio principal de staging
 
-**Este documento no instala ni habilita servicios**, y no ordena ejecutar cambios en staging.
+`heykids-staging.service` tiene `ExecStop=docker compose ... stop` **sin especificar servicio**: un `systemctl restart heykids-staging.service` podría detener backend, PostgreSQL y Redis. Para actualizar o revertir **solo** el backend, utilizar un procedimiento explícito de Compose con `up -d --no-build --no-deps --force-recreate backend`, después de verificar la referencia de la imagen y la compatibilidad de esquema. Evitar `docker compose down`, `down -v` y `docker image prune` durante la recuperación.
+
 
 ---
 
-## 8. Migraciones, despliegue y recuperación
+## 8. Migraciones, despliegue, respaldos y recuperación
 
-### 8.1. Esquema y estado por entorno
+### 8.1. Migraciones aplicadas y compatibilidad
 
-| Migración | Staging, último estado documentado | Pruebas locales recientes |
+| Migración | Staging, 15/10/2026 | Alcance |
 |---|---|---|
-| `alerts.0001_initial` | Aplicada el 12/10/2026. | Aplicada en base temporal. |
-| `alerts.0002_alter_alertaudiencecapture_completed_at` | Aplicada y verificada. | Aplicada en base temporal. |
-| `alerts.0003_m7_delivery_outbox` | **No consta aplicada; desarrollo posterior en rama local.** | **Aplicada en base temporal de Django; pruebas OK.** |
+| `alerts.0001_initial` | `[X]` | Esquema inicial de Alerts. |
+| `alerts.0002_alter_alertaudiencecapture_completed_at` | `[X]` | Ajuste de captura histórica. |
+| `alerts.0003_m7_delivery_outbox` | **`[X]`** | Crea `alerts_alertdelivery`, índices y restricciones; **no elimina/modifica tablas existentes**. |
 
-El resultado `makemigrations --check --dry-run: No changes detected` significa que modelos y archivos de migración son consistentes; **no prueba** que `0003` esté aplicada en ninguna base persistente.
+Se verificó con la imagen nueva `manage.py check`, `migrate alerts 0003_m7_delivery_outbox --plan` (solo `Create model AlertDelivery`), `--check` y `showmigrations`. La migración se aplicó exitosamente a `heykids_staging` y se comprobaron la tabla y los índices `alerts_delivery_due_idx`, `alerts_delivery_lease_idx` y `alerts_delivery_grant_channel_uniq`.
 
-El 15/10 se comprobó que la **base persistente del Docker Compose de desarrollo** no tenía registradas como aplicadas `alerts.0001`, `0002` ni `0003` (`showmigrations alerts`: las tres `[ ]`). `migrate alerts 0003_m7_delivery_outbox --check --noinput` finalizó con **código 1** y `migrate --plan` enumeró las tres pendientes. Esto es **esperado para ese entorno** y acredita la protección de pre-ejecución; **no** autoriza aplicar migraciones allí ni demuestra el estado actual de staging. Las pruebas Django sí aplicaron las tres migraciones en su base temporal.
+La migración es **aditiva**, compatible *a nivel de esquema* con el código anterior según revisión; **no** se ensayó volver al backend `c7b272c` con `0003` aplicada. La base persistente del Compose local de desarrollo, donde no se aplicaron las migraciones de Alerts, es otro entorno y no contradice el estado de staging.
 
-### 8.2. Staging: último despliegue comprobado (12/10/2026)
+### 8.2. Secuencia de despliegue comprobada
 
-| Componente | Estado registrado en el cierre anterior |
-|---|---|
-| Rama de la VPS | `staging/m7-alerts`. |
-| Backend desplegado | Commit `c7b272c`; posterior `c1c8cce` agregaba solamente el smoke. |
-| Imagen registrada | `sha256:5d7caf40d2881eec39fab01e9980320140fac2c763de3801ca1a6193f03468ed`. |
-| Backend / PostgreSQL 18 Alpine / Redis 8 Alpine | `healthy` en la verificación de entonces. |
-| `/health/` | `django=ok`, `postgres=ok`, `redis=ok` en aquella revisión. |
-| `heykids-staging.service` | `active` en el checkpoint anterior. |
-| Timer de reconciliación | Documentado `enabled/active`, con ejecución automática observada. |
-| Nuevas capacidades M7.2–M7.4 | **No desplegadas según la evidencia disponible.** |
+1. Verificación de staging previo en `c7b272c` (repositorio limpio), PostgreSQL/Redis saludables y disponibilidad de rama `feat/m7-recipient-authorization` en GitHub.
+2. Respaldo predespliegue, restauración aislada en PostgreSQL 18 y copia adicional a Ubuntu mediante SCP/Tailscale, con SHA-256 coincidente.
+3. Etiquetado de imagen anterior `rollback-pre-m7-delivery-c7b272c`; fast-forward local de staging hasta **`4ddf4b5`** (sin integración a `main`).
+4. Pausa temporal de `heykids-alerts-reconcile.timer`, confirmada inactiva. Construcción **aislada** de `heykids-staging-backend:m7-4ddf4b5`, sin sobrescribir inicialmente `latest` ni recrear contenedores.
+5. Verificación de Django y plan de `0003` contra staging desde contenedor temporal. Nuevo backup inmediato, aplicación de `0003` y validación posterior.
+6. Etiquetado de `latest` con la nueva imagen; recreación exclusiva de backend usando `docker compose ... up -d --no-build --no-deps --force-recreate backend`. PostgreSQL y Redis conservaron sus IDs de contenedor y su estado saludable.
+7. Smoke tests, pruebas aisladas, reactivación y verificación del reconciliador; instalación, ejecución manual y activación posterior del timer de entregas.
+8. Auditoría final de Git, tres contenedores, timers, logs, migraciones, outbox, imágenes y checksums: **`M7_OPERATIONAL_AUDIT=OK`**.
 
-En el despliegue anterior se realizó un respaldo pre-M7, se retuvieron imágenes anteriores y se recreó solo el contenedor backend, manteniendo PostgreSQL y Redis. Un rollback de imagen **no revierte migraciones ni restaura datos**.
+**Imagen en ejecución:** `sha256:842b4c758d762997ea4ec4c246d9b97d4f714c1c1b5f2746f303db0ac66f2db1` (tag de build `m7-4ddf4b5`). **Imagen recuperable:** `sha256:5d7caf40d2881eec39fab01e9980320140fac2c763de3801ca1a6193f03468ed` (tag `rollback-pre-m7-delivery-c7b272c`). El estado `latest` fue verificado apuntando a la nueva imagen.
 
-### 8.3. Puerta de despliegue del nuevo trabajo
+### 8.3. Respaldos PostgreSQL verificables
 
-Requiere una revisión separada y explícita, al menos de: snapshot/backup verificable, migración `alerts.0003` y compatibilidad de rollback, actualización del contenedor backend, estado y credenciales de Redis/Channels, disponibilidad de rutas API, pruebas con datos sintéticos y plan de habilitación del worker. La reconciliación antigua podrá seguir existiendo, pero deberá evaluarse el nuevo costo de selección/outbox por cada barrido.
+Respaldo anterior al despliegue, retenido en la VPS y **copiado a Ubuntu local**:
 
-No se ha ejecutado ninguna de esas acciones en staging durante la validación local de esta rama.
+```text
+/opt/heykids/staging/backups/heykids-pre-m7-deploy-20261015T231749Z-Z2snVgvV.dump
+SHA-256: 613846ae8cb475edde62e7cf43470aa3ba9f57297598f5a06cea0c90c785ff17
+Ubuntu: ~/heykids-backups/heykids-pre-m7-deploy-20261015T231749Z-Z2snVgvV.dump
+```
+
+Este archivo fue restaurado exitosamente en un contenedor **PostgreSQL 18 aislado** (`--network none`): esquema de Alerts con migraciones `0001`, `0002`, tabla `alerts_alert` accesible y consulta de conteo satisfactoria. Se restauró con `--no-owner --no-privileges`, por lo que la prueba **no acredita roles/ACL ni una recuperación completa del stack Django**. El contenedor temporal se eliminó al terminar.
+
+Respaldo inmediatamente anterior a aplicar `0003`, conservado en la VPS:
+
+```text
+/opt/heykids/staging/backups/heykids-pre-m7-migration-20261015T234144Z-mfJsZd6E.dump
+SHA-256: 376b005149c8b179b1c98c7c03d7fa316eb271a1aa8dc1341c00a96dbac1774a
+```
+
+Este segundo respaldo tenía tamaño **243.061 bytes**, permisos `0600` y dueño `root:root`. Se validó con `pg_restore --list` y ambos SHA-256 se revalidaron durante la auditoría final. **No consta restauración aislada ni copia externa de este segundo archivo.** Ambos respaldos son anteriores al cambio de esquema y podrían no contener escrituras posteriores; cualquier restauración requiere análisis de pérdida potencial de datos recientes, interrupción controlada y nuevo backup del estado fallido antes de actuar.
+
+### 8.4. Rollback de aplicación preparado, no ensayado en este esquema
+
+**Primera opción:** ante falla del backend nuevo, pausar `heykids-alerts-delivery.timer`, preservar evidencia/journal y restituir la **imagen anterior** sin revertir automáticamente la migración `0003`. Requiere confirmar que el checkout/configuración Compose sean compatibles con `c7b272c`, que la imagen etiquetada existe y que el código anterior funciona contra el esquema aditivo. La simple etiqueta de rollback no impide un eventual cambio de `latest` por un build posterior.
+
+**Secuencia ilustrativa de contingencia — NO ejecutar durante operación normal:**
+
+```bash
+cd /opt/heykids/staging/heykids-repo
+sudo systemctl disable --now heykids-alerts-delivery.timer
+# Tras verificar compatibilidad de configuración/versión y registrar evidencia:
+sudo docker image tag \
+  heykids-staging-backend:rollback-pre-m7-delivery-c7b272c \
+  heykids-staging-backend:latest
+sudo docker compose --env-file ../env/staging.env -f compose.staging.yml \
+  up -d --no-build --no-deps --force-recreate backend
+# Comprobar imagen, health, migraciones, logs, y revisar timers compatibles.
+```
+
+Una vuelta a una imagen anterior **no revierte PostgreSQL**; no ejecutar `migrate alerts 0002` ni un `pg_restore` por defecto, pues la reversión de la tabla destruiría datos que pudieran haberse generado después del despliegue. La recuperación de base de datos solo procede tras un procedimiento de desastre separado, mantenimiento, evaluación de escrituras posteriores, roles/ACL y validación posterior.
 
 ---
 
@@ -467,16 +477,16 @@ Estas cifras son **históricas** y no deben sumarse a las ejecuciones recientes 
 | `manage.py check` | Sin problemas. |
 | `makemigrations --check --dry-run` | `No changes detected`. |
 | `git diff --check` | Sin errores reportados. |
-| Rama y commit publicados | `feat/m7-recipient-authorization` / `c7bf3b5` (push confirmado a `origin`). |
-| Prueba añadida el 15/10 (posterior al commit) | `test_recipient_pipeline`: **3/3 OK**, 1,496 s; recuperación de grants/outbox sin duplicados. |
+| Rama y commit publicados del primer checkpoint M7.2–M7.4 | `feat/m7-recipient-authorization` / `c7bf3b5` (histórico; seguido por `4ddf4b5`). |
+| Prueba añadida el 15/10 después de `c7bf3b5` | `test_recipient_pipeline`: **3/3 OK**, 1,496 s; recuperación de grants/outbox sin duplicados, luego publicada en `4ddf4b5`. |
 | Pruebas del nuevo comando de inspección | **7/7 OK**, 1,551 s, `M7_INSPECTION_EXIT=0`; abarca umbrales, estados, privacidad y solo lectura. |
-| **Regresión Alerts con todos los cambios locales del 15/10** | **171/171 OK**, 64,044 s, `M7_ALERTS_REGRESSION_EXIT=0`. |
+| **Regresión Alerts del checkpoint `4ddf4b5`** | **171/171 OK**, 64,044 s, `M7_ALERTS_REGRESSION_EXIT=0`. |
 | Validación del código posterior | `manage.py check`: sin problemas; `makemigrations --check --dry-run`: `No changes detected`; `git diff --check`: sin errores. |
-| **Regresión global con cambios posteriores al commit** | **1.756/1.756 OK**, 847,782 s, `M7_GLOBAL_B4_EXIT=0` (15/10). Ejecutada sobre base temporal de Django; `System check identified no issues`. |
+| **Regresión global previa al despliegue `4ddf4b5`** | **1.756/1.756 OK**, 847,782 s, `M7_GLOBAL_B4_EXIT=0` (15/10). Ejecutada sobre base temporal de Django; `System check identified no issues`. |
 
-La suite global incluye escenarios de fallo simulado que generan registros `IntegrityError`, `RuntimeError` o indisponibilidad de Channel Layer. Las ejecuciones indicadas concluyeron en `OK`; estos registros no prueban un incidente real.
+La suite global incluye escenarios de fallo simulado que generan registros `IntegrityError`, `RuntimeError` o indisponibilidad de Channel Layer. Las ejecuciones indicadas concluyeron en `OK`; estos registros no prueban un incidente real. Los ocho tests posteriores a `c7bf3b5` se publicaron en el commit `4ddf4b5`.
 
-**Aislamiento:** las pruebas Django utilizaron `test_heykids_dev` y destruyeron la base al finalizar. Las pruebas E2E utilizaron el Redis local de pruebas y conexiones ASGI con usuarios sintéticos. Las ocho pruebas incorporadas el 15/10 también utilizaron bases temporales de Django. No se ejecutó el worker real en staging ni se generaron alertas de prueba sobre menores reales.
+**Aislamiento:** en desarrollo, las pruebas Django utilizaron `test_heykids_dev` y destruyeron la base al finalizar; las pruebas E2E utilizaron el Redis local de pruebas con usuarios sintéticos. Posteriormente, la misma imagen desplegada ejecutó **176 pruebas en una red interna aislada de la VPS**. El worker real sí se ejecutó en staging, **pero sobre outbox vacío**; no se generaron alertas de prueba sobre cuentas de menores existentes.
 
 ### 9.3. Auditoría técnica realizada el 15/10 y límites de la evidencia
 
@@ -485,87 +495,102 @@ La suite global incluye escenarios de fallo simulado que generan registros `Inte
 | **A.1 — Worker y máquina de estados** | **Revisado, favorable.** Se inspeccionaron `delivery_processing_services.py`, `AlertDelivery` y migración `0003`: restricciones de estado/lease, exclusividad por `(recipient_grant, channel)`, revalidación de permiso, hasta cinco intentos y recuperación de leases. No se detectó defecto que requiera cambios de producción. |
 | **A.2 — Reconciliación** | **Revisado y probado.** El fallo de selección es recuperable por `reconcile_alerts`; nueva prueba de recuperación integral **3/3 OK** para el archivo. |
 | **A.3 — Redis/WebSocket** | **Revisado, favorable con salvedad.** Se inspeccionaron publicador, autorización, handler y pruebas; contrato mínimo `alerts.refresh`, validación de evento, rechazo de acceso revocado y cierre ante errores de autorización. Existe la ventana entre comprobar permisos y emitir un aviso genérico, detallada en §5.3. |
-| **A.4 — Revisión documental** | **Actualizada y sustituida en el repositorio local por el equipo** antes del diseño de systemd; esta edición agrega la evidencia del bloque B y requiere nueva sustitución/revisión. |
-| **B.1–B.3 — Automatización** | **Diseñada y validada localmente:** timer de un minuto, unidades `.service/.timer`, `systemd-analyze verify/calendar` correctos, migración `0003` protegida por `ExecStartPre`. No se instalaron unidades. |
-| **B.4 — Visibilidad operativa** | **Comando agregado y probado:** `inspect_alert_deliveries`, 7/7 OK; este documento incluye procedimiento manual. Alarmas automáticas y despliegue permanecen pendientes. |
+| **A.4 — Revisión documental** | Documento inicial revisado el 15/10; la presente edición incorpora el despliegue real y deberá ser revisada/publicada mediante nuevo commit. |
+| **B.1–B.3 — Automatización** | Diseñada, validada, instalada y **activada en staging** con ejecuciones automáticas exitosas; conserva `ExecStartPre` y `flock`. |
+| **B.4 — Visibilidad operativa** | `inspect_alert_deliveries`, 7/7 OK y consultas reales en staging sin anomalías; **alarmas automáticas** pendientes. |
 
-**Alcance:** esta revisión es técnica y basada en los archivos y resultados disponibles; no representa una auditoría independiente de seguridad ni una prueba de operación permanente. Continúan pendientes la revisión detallada de serializers/contratos REST si se exige auditoría exhaustiva, las **alarmas automáticas** y el procedimiento de reconocimiento de trabajos terminales, backup/rollback y la instalación controlada del runner. Las pruebas aprobadas no sustituyen esos controles.
+**Alcance:** esta revisión es técnica y basada en los resultados informados; no equivale a auditoría independiente de seguridad, operación permanente ni prueba de recuperación de desastre completa. La instalación del runner y su programación están acreditadas, pero siguen pendientes las **alarmas automáticas**, la respuesta operativa ante terminales `EXHAUSTED`, la prueba HTTP con JWT real y el cierre de seguridad de producto. Las pruebas aprobadas no sustituyen esos controles.
 
 ---
+
+### 9.4. Pruebas y smoke tests realizados en la VPS (15/10/2026)
+
+| Comprobación | Evidencia observada |
+|---|---|
+| Imagen desplegada | Tag `m7-4ddf4b5`, imagen `842b4c75...`, backend `healthy`; PostgreSQL y Redis no recreados. |
+| Migración y Django | `0003` aplicada; `manage.py check` sin errores; `migrate --check` OK; tabla e índices comprobados. |
+| HTTP no autenticado | `GET /health/` → **200**; `GET /api/v1/alerts/` sin token → **401**. |
+| Outbox | `Alert=0`, `AlertRecipient=0`, `AlertDelivery=0`, sin vencimientos detectados. |
+| Dry-run | `process_alert_deliveries --limit 50`: `candidatos_observados=0`, sin adquisición ni publicación. |
+| Suite M7 aislada en VPS | **176/176 OK, 41,516 s**, con PostgreSQL 18 y Redis 8 efímeros en red interna sin salida. |
+| Reconciliación | Timer reactivado y registrado a las **20:53** y **21:00**, `success`, `examinadas=0`. |
+| Worker manual | **21:02**, `success`, `EXECUTED: scanned=0 claimed=0 transport_accepted=0 transport_failed=0 skipped=0 completion_not_applied=0`. |
+| Worker automático | Ejecuciones confirmadas **21:04, 21:05, 21:08–21:11**, todas `success` sin trabajos ni fallos. |
+| Verificación operativa final | `M7_OPERATIONAL_AUDIT=OK`: tres contenedores saludables, dos timers activos, ambas imágenes verificadas y checksums de backups OK. |
+
+El aislamiento de la suite VPS incluyó creación y eliminación de recursos temporales; la inspección posterior no encontró residuos. El backend desplegado **no** se usó para crear alertas sintéticas en la base persistente de staging, que contenía 3 cuentas adultas y 9 infantiles durante las comprobaciones.
+
+### 9.5. Pruebas que no deben darse por superadas
+
+- **HTTP con JWT real de adulto:** se inspeccionó el contrato de login Mobile (`/api/v1/accounts/adults/login/mobile/`, cuerpo `email` y autenticación delegada al serializador; respuesta `access`, `refresh`, `user`; `Bearer`, acceso 15 minutos). Se **pospuso** la solicitud autenticada; no registrar `GET /api/v1/alerts/` con JWT como `200` verificado.
+- **Separación de familias con datos persistentes de staging:** no comprobada con alertas reales en la VPS; cubierta por pruebas automáticas aisladas.
+- **Entrega efectiva WebSocket con cliente conectado en staging:** no comprobada allí con un trabajo real, pese a las pruebas Redis/ASGI aisladas aprobadas.
+- **Rollback completo sobre esquema `0003`:** mecanismo preparado e imagen retenida, sin ejecución de contingencia de ensayo.
+- **Recepción y lectura en dispositivos, Web/Mobile, protección infantil R-04 y alarmas automáticas:** pendientes de hitos adicionales.
 
 ## 10. Trazabilidad Git y estado del repositorio
 
-### 10.1. Historial documentado del checkpoint anterior
+### 10.1. Antecedentes
 
 | Commit | Hito |
 |---|---|
-| `e7fc7f9` | Modelos y migración inicial de Alerts. |
-| `b664560` | Captura histórica de audiencia. |
-| `3db1ac0` | Integración de captura con Messaging. |
-| `659ba5a` | Materialización de alertas y evidencias. |
-| `3645774` | Orquestación post-commit Alerts/Risk. |
-| `cd9d029` | Reconciliador, pruebas y unidades systemd. |
-| `bd4c626` | Incorporación de cambios de `origin/main` a la rama anterior. |
-| `c7b272c` | Corte temporal obligatorio en reconciliación de staging. |
-| `c1c8cce` | Smoke de commit real e idempotencia (rama anterior). |
+| `e7fc7f9`, `b664560`, `3db1ac0`, `659ba5a` | Esquema/captura/integración/materialización inicial de Alerts. |
+| `3645774`, `cd9d029` | Integración post-commit y reconciliador. |
+| `bd4c626`, `c7b272c` | Integración histórica y corte conservador de staging. |
+| `c1c8cce` | Smoke histórico en rama previa, no equivalente a la imagen desplegada actual. |
+| `c7bf3b5` | Implementación M7.2–M7.4 en la rama `feat/m7-recipient-authorization`. |
+| **`4ddf4b5`** | **`feat(alerts): add delivery automation and observability`**; incorpora pruebas de recuperación, unidades systemd, comando de inspección y documento, además de los cambios previos. |
 
-Los hashes anteriores corresponden al historial **informado en el documento original**, no a commits nuevos de la rama `feat/m7-recipient-authorization`.
+### 10.2. Estado observado el 15/10/2026
 
-### 10.2. Publicación del nuevo checkpoint y cambios locales posteriores
-
-El desarrollo M7.2–M7.4 se incorporó al commit **`c7bf3b5`**, mensaje `feat(alerts): implement M7 recipient authorization and delivery`, con **30 archivos modificados o incorporados**. El push a `origin/feat/m7-recipient-authorization` finalizó correctamente y la rama quedó configurada para rastrear su remoto. El `git status -sb` posterior mostró ambas puntas en `c7bf3b5`, sin cambios locales pendientes en ese momento. Se incluyó `docs/m7-alerts-notifications.md` en ese commit.
-
-**Cambios posteriores, no publicados:** el 15/10 se agregó `test_reconciliation_restores_missing_delivery_outbox` a `heykids-backend/modules/alerts/tests/test_recipient_pipeline.py`; se prepararon `deploy/systemd/heykids-alerts-delivery.service` y `.timer`; se crearon `modules/alerts/management/commands/inspect_alert_deliveries.py` y `modules/alerts/tests/test_inspect_alert_deliveries_command.py`; y se actualizó el documento canónico. La última inspección mostró exactamente **dos archivos modificados y cuatro nuevos (untracked)**. Se ejecutaron la regresión Alerts **171/171 OK** y la regresión global **1.756/1.756 OK**. Nada de este conjunto tiene commit ni push nuevo.
-
-**No hay constancia de merge a `main`, pull request completada ni nuevo despliegue a staging.** El commit/push y el despliegue son operaciones diferentes.
+- **Ubuntu local:** rama `feat/m7-recipient-authorization`, `HEAD=4ddf4b5`, sin cambios locales antes de la edición documental. Commit publicado en `origin/feat/m7-recipient-authorization`.
+- **VPS staging:** rama `staging/m7-alerts`, inicialmente `c7b272c`; actualizada mediante `git fetch` y `git merge --ff-only FETCH_HEAD` a **`4ddf4b5`**, árbol limpio tras despliegue.
+- El seguimiento previo de `staging/m7-alerts` apuntaba a `origin/feat/m7-alerts-notifications`, por eso Git mostró `[ahead 5]`. No constituye un error y **no demuestra integración a `main`**.
+- No consta pull request aprobado ni merge a `main`, y no se hizo push desde la VPS.
+- La presente actualización documental es un cambio nuevo **posterior al commit `4ddf4b5`**. Debe revisarse, incorporarse mediante un commit distinto y publicarse. No atribuir su texto nuevo a `4ddf4b5` hasta que exista ese commit.
 
 ---
 
-## 11. Pendientes, decisiones y puerta de cierre
+## 11. Estado de cierre, limitaciones y pendientes
 
-### 11.1. Funcionalidades backend concluidas localmente
+### 11.1. Bucketlist técnica del módulo
 
-- M7.1: evidencia, materialización y captura histórica.
-- M7.2: concesiones de tutores históricos, R-04, revocaciones y selección idempotente.
-- M7.3: consulta API, paginación sobre autorizados y primera lectura idempotente.
-- M7.4-A–H: outbox, leasing, reintentos, worker, integración Channels/Redis/WebSocket, concurrencia y pruebas E2E.
-- Reconciliación post-commit persistente con exclusión histórica específica de staging.
+- [x] **A.1–A.4 — Auditoría técnica:** máquina de estados, reconciliación, Channels/Redis y revisión de documentación.
+- [x] **B — Automatización y observabilidad:** service/timer, `inspect_alert_deliveries`, pruebas y publicación.
+- [x] **C — Preparación de staging:** inspección del entorno, backups, restauración aislada, copia externa y retención de imagen de rollback.
+- [x] **D.1–D.5 — Despliegue:** Git `4ddf4b5`, build aislado, migración `0003`, backend actualizado y contenedores saludables.
+- [x] **D.6 — Validación técnica:** smoke HTTP anónimo y **176/176 pruebas funcionales aisladas en VPS**.
+- [x] **D.7 — Automatización:** reconciliador y timer de entregas habilitados; ejecuciones systemd manuales y automáticas verificadas.
+- [x] **D.8 — Auditoría operativa de infraestructura:** `M7_OPERATIONAL_AUDIT=OK`, logs y respaldos verificados.
+- [ ] **D.8 HTTP autenticado:** pospuesto deliberadamente; no bloquea la documentación del despliegue, pero sigue pendiente.
+- [ ] **E — Cierre documental:** revisar esta edición, aprobar diff, hacer commit y push; determinar por separado la integración a `main`.
 
-**Resultado:** desarrollo y regresión del checkpoint **publicados en la rama de GitHub**; recuperación adicional, automatización y diagnóstico del 15/10 permanecen locales hasta futuro commit. No equivale a cierre operacional o despliegue.
+### 11.2. Pendientes funcionales y de seguridad para uso posterior
 
-### 11.2. Bucketlist restante antes de integración/despliegue
+- Integrar interfaces Web/Mobile con API de alertas, lectura, `alerts.refresh` y resincronización tras reconexión; implementar y evaluar la experiencia de supervisión.
+- Ejecutar smoke HTTP autenticado con cuentas adultas autorizadas en staging (sin divulgar credenciales) y, cuando corresponda, escenarios controlados de autorización/revocación con datos de prueba.
+- Verificar entrega/recepción real cliente ↔ WebSocket en staging; `TRANSPORT_ACCEPTED` **no** significa lectura/recepción ni garantiza exactamente una vez.
+- Definir responsables, alertas automáticas/umbrales y protocolo ante `EXHAUSTED`, leases vencidos, reintentos atrasados, caída de Redis y cambios de permisos.
+- Revisar **R-04** frente a tutela comprometida, violencia intrafamiliar y posibles conflictos de interés. El adulto interlocutor puede ser candidato histórico elegible según política vigente; reevaluar antes de menores reales.
+- Formalizar retención, confidencialidad, auditoría, respuesta a incidentes y procedimiento de recuperación completa de datos, con roles y privilegios.
+- Integrar rama a `main` por pull request aprobado, según política del equipo; el despliegue a staging no lo efectúa automáticamente.
 
-- [x] **A.1 — Máquina de estados y worker:** auditados sin hallazgos bloqueantes en el código revisado.
-- [x] **A.2 — Recuperación de grants y outbox:** prueba específica añadida y **3/3 OK** en `test_recipient_pipeline`.
-- [x] **A.3 — Redis/WebSocket:** contrato, autorización y tests revisados; documentada la ventana de concurrencia del aviso genérico.
-- [x] **A.4 — Documento canónico:** revisión realizada y versión anterior sustituida en el repositorio local; actualizar otra vez con los resultados B.1–B.4 antes de publicar.
-- [x] **Regresión Alerts del 15/10:** **171/171 OK**; `check`, verificación de migraciones de código y diff correctos.
-- [x] **Regresión global posterior:** **1.756/1.756 OK**, 847,782 s, `M7_GLOBAL_B4_EXIT=0`, incluyendo los ocho tests incorporados; sin aplicar migraciones a la base persistente.
-- [x] **B.1–B.3 — Automatización de la outbox:** diseño, archivos systemd y validación local (sin instalación, sin activación).
-- [x] **B.4 — Inspección manual y runbook:** comando de solo lectura con **7/7 OK** y criterios iniciales para `RETRY`, `EXHAUSTED`, pendientes y leases vencidos.
-- [ ] **Alarmas automáticas y reconocimiento operativo:** no implementadas; evaluar su necesidad antes de uso real y observar la ejecución con datos sintéticos en staging.
-- [ ] **C — Preparación de staging:** verificar estado real del entorno, backups, aplicación de `0003`, compatibilidad de rollback y secuencia de actualización.
-- [ ] **D — Despliegue y smoke controlados:** tras autorización expresa, migrar, desplegar, verificar API/Redis/WebSocket/reconciliación y realizar pruebas con usuarios sintéticos; registrar evidencia.
-- [ ] **E — Cierre de M7:** documentar resultados, integrar a `main` por procedimiento acordado y registrar versión realmente desplegada.
-- [ ] **Frontend:** coordinar Web/Mobile para REST, recepción de `alerts.refresh` y catch-up tras reconexión; no confundir aviso con recepción/lectura.
-- [ ] **Protección infantil y gobierno de datos:** revisar tutela insegura bajo R-04, protocolos de escalamiento, confidencialidad, retención, auditoría y recuperación de desastres antes de usos reales.
+### 11.3. Criterio de cierre y denominación del estado
 
-### 11.3. Criterio de cierre
+**Estado comprobado:** M7.1–M7.4 **implementados y desplegados técnicamente en staging**; migraciones, automatización, observabilidad y regresiones verificadas. Se considera completado el **despliegue técnico de staging**; el cierre documental requiere un último commit/push de esta edición.
 
-**Se acredita la validación funcional del backend M7 en rama de desarrollo:** M7.1–M7.4 superaron las pruebas especializadas y la regresión global **1.748/1.748** del checkpoint publicado `c7bf3b5`; los cambios adicionales del 15/10 superaron **171/171** pruebas de Alerts y **1.756/1.756** pruebas globales. **Esos cambios posteriores aún no tienen nuevo commit ni push.** Tampoco se acredita cierre operativo en staging de las funcionalidades nuevas, experiencia Web/Mobile ni aptitud para menores reales.
-
-Cualquier paso a staging o integración en `main` requiere autorización del equipo, revisión de cambios e instrucciones de despliegue específicas. No se debe activar el worker por mera existencia del comando.
+**No comprobado:** notificación efectivamente recibida/leída por cliente final, uso con menores reales, experiencia Web/Mobile, PR/merge a `main`, rollback integral ensayado o seguridad de producto validada mediante auditoría independiente. Estos pendientes se registran sin representar incorrectamente la etapa técnica como no desplegada.
 
 ---
 
-## 12. Procedimiento de actualización, integración y despliegue futuros
+## 12. Procedimiento posterior y entrega al equipo
 
-1. Revisar esta edición del documento frente al Manifiesto del Proyecto y al commit publicado `c7bf3b5`. Guardar la versión aprobada en `docs/m7-alerts-notifications.md` y verificar los cambios con Git. **No editar `heykids-backend/modules/alerts/README.md`.**
-2. Mantener identificados los seis archivos modificados/nuevos del 15/10 (todavía sin commit). Se acreditan **171/171** pruebas Alerts, **1.756/1.756** pruebas globales y comprobaciones de código correctas; revisar el diff preparado y publicar únicamente después de verificar la documentación.
-3. Revisar las nuevas unidades systemd y el comando de inspección de solo lectura; definir alertas operativas, umbrales y responsables según el entorno. Revisar por separado el timer preexistente de `reconcile_alerts`, preservando el corte histórico específico de staging.
-4. Definir plan de migración `0003`, backup, restauración y compatibilidad de versiones antes de cualquier despliegue. El rollback de imagen **no deshace** una migración aplicada.
-5. Tras aprobación, realizar el commit/push **de los cambios posteriores a `c7bf3b5`** y, en un paso independiente, decidir integración a `main` (preferiblemente mediante pull request). No utilizar `push --force` ni suponer que `main` ya incluye este desarrollo.
-6. Solo después de autorización expresa: desplegar en staging, comprobar migraciones reales, salud de PostgreSQL/Redis/backend, rutas API, timer, worker y smoke con datos sintéticos; anotar hashes, estado de unidades y resultados observados en una nueva fecha de corte.
-7. Mantener como pendientes separados la integración frontend, la evaluación de R-04 y los protocolos de protección infantil antes de cualquier utilización con menores reales.
+1. **Revisar esta versión canónica** frente al Manifiesto del Proyecto (fuente funcional) y al árbol `4ddf4b5`. Incorporarla en `docs/m7-alerts-notifications.md` de Ubuntu local, sin modificar `heykids-backend/modules/alerts/README.md` ni la VPS como parte del cambio documental.
+2. **Validar diff y formato:** `git diff --check`, inspección de `git diff -- docs/m7-alerts-notifications.md`, verificar que solo ese archivo cambió y revisar que no queden frases actuales que afirmen que el worker está sin instalar o `0003` sin aplicar.
+3. **Publicar la edición documental** mediante commit propio en `feat/m7-recipient-authorization` y push normal a `origin` tras aprobación. No `push --force`.
+4. **Integración a `main`**: decidir por separado si corresponde pull request, revisión y merge. No confundir `staging/m7-alerts` con `main` ni mover ramas de producción automáticamente.
+5. **Operación periódica:** consultar §7.3, `journalctl`, ambos timers y `inspect_alert_deliveries`. Conservar las imágenes etiquetadas y los dos respaldos; limitar el acceso al backup local, preferentemente con cifrado en reposo.
+6. **Reevaluar recuperación:** realizar en una futura ventana controlada un ensayo de rollback del backend con el esquema aditivo y un plan completo de restauración de DB, incluyendo roles/ACL y datos posteriores al backup. Evitar revertir esquema automáticamente.
+7. **Cerrar pendientes de producto antes de menores reales:** pruebas autenticadas, integración Web/Mobile, seguridad R-04, protocolo de incidentes/retención y monitoreo adecuado.
 
-> **Estado final de este documento:** M7.1–M7.4 **publicados en rama de desarrollo**; pruebas de recuperación, automatización systemd, diagnóstico y documentación **validados localmente, aún sin nuevo commit/push**; **171/171 Alerts OK y 1.756/1.756 pruebas globales OK**. El staging acreditado corresponde al **checkpoint histórico anterior**. No acredita despliegue reciente, recepción efectiva en dispositivos, worker periódico activo ni aptitud para menores reales.
+> **Estado consolidado al 15/10/2026 (UTC−3):** M7.1–M7.4 desplegados en staging en `4ddf4b5`, `alerts.0003` aplicada, **176/176 pruebas aisladas en la VPS**, regresiones de desarrollo **171/171 Alerts** y **1.756/1.756 global**, reconciliación y entrega periódicas activas con logs `success` y outbox sin anomalías observadas. La prueba HTTP autenticada fue pospuesta. No consta entrega a dispositivo, autorización para menores reales ni merge a `main`. La presente edición documental necesita revisión, commit y push independientes.
