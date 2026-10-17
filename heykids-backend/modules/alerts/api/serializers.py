@@ -12,6 +12,8 @@ class AlertSummarySerializer(serializers.Serializer):
 
 
 class AlertListQuerySerializer(serializers.Serializer):
+    subject_child_id = serializers.UUIDField(required=False)
+
     limit = serializers.IntegerField(
         required=False,
         default=20,

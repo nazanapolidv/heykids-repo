@@ -10,17 +10,28 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
 from modules.accounts.models import User
+from modules.contacts.models import (
+    ContactApproval,
+    ContactApprovalDecision,
+    ContactRelationship,
+)
+from modules.contacts.services import (
+    create_contact_request_by_alias,
+    decide_contact_request,
+)
 from modules.alerts.materialization_services import (
     materialize_alerts_for_decision,
 )
 from modules.alerts.models import Alert, AlertRecipient
 from modules.alerts.recipient_services import select_alert_recipients
 from modules.families.models import (
+    FamilyMembership,
     GuardianRelationship,
+    GuardianRole,
     RelationshipStatus,
 )
 from modules.messaging.crypto import EnvKeyProvider
-from modules.messaging.services import send_message
+from modules.messaging.services import resolve_conversation, send_message
 from modules.messaging.tests.test_m5_child_adult_moderation import (
     ChildAdultModerationFixtureMixin,
 )
@@ -107,6 +118,52 @@ class AlertAPITests(ChildChildModerationFixtureMixin, TestCase):
             "no-store",
             response["Cache-Control"],
         )
+
+    def test_m8_filter_matching_child(self):
+        """El tutor recibe la alerta correspondiente al menor."""
+        self._authenticate()
+
+        response = self.client.get(
+            self.list_url,
+            {"subject_child_id": str(self.alert.subject_child_id)},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [item["alert_id"] for item in response.data["results"]],
+            [str(self.alert.pk)],
+        )
+        self.assertIsNone(response.data["next_offset"])
+
+    def test_m8_filter_different_child(self):
+        """El filtro no devuelve alertas de otro menor."""
+        self._authenticate()
+
+        other_child_id = (
+            self.child_b.pk
+            if self.alert.subject_child_id == self.child_a.pk
+            else self.child_a.pk
+        )
+
+        response = self.client.get(
+            self.list_url,
+            {"subject_child_id": str(other_child_id)},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["results"], [])
+        self.assertIsNone(response.data["next_offset"])
+
+    def test_m8_filter_invalid_uuid(self):
+        """El contrato HTTP rechaza identificadores malformados."""
+        self._authenticate()
+
+        response = self.client.get(
+            self.list_url,
+            {"subject_child_id": "not-a-valid-uuid"},
+        )
+
+        self.assertEqual(response.status_code, 400)
 
     def test_guardian_reads_authorized_detail(self):
         self._authenticate()
@@ -386,6 +443,282 @@ class AlertAPITests(ChildChildModerationFixtureMixin, TestCase):
         )
 
         return alert
+
+    def test_m8_filter_pagination_skips_revoked_grant(self):
+        """El offset excluye concesiones revocadas."""
+        middle_alert = self._create_additional_alert()
+        newest_alert = self._create_additional_alert()
+
+        AlertRecipient.objects.filter(
+            alert=middle_alert,
+            recipient=self.guardian,
+        ).update(
+            access_revoked_at=timezone.now(),
+        )
+
+        self._authenticate()
+
+        query = {
+            "subject_child_id": str(self.alert.subject_child_id),
+            "limit": 1,
+        }
+
+        first = self.client.get(
+            self.list_url,
+            {**query, "offset": 0},
+        )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(
+            [item["alert_id"] for item in first.data["results"]],
+            [str(newest_alert.pk)],
+        )
+        self.assertEqual(first.data["next_offset"], 1)
+
+        second = self.client.get(
+            self.list_url,
+            {**query, "offset": 1},
+        )
+
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(
+            [item["alert_id"] for item in second.data["results"]],
+            [str(self.alert.pk)],
+        )
+        self.assertIsNone(second.data["next_offset"])
+
+    def test_m8_filter_revoked_guardian_loses_access(self):
+        """Revocar la tutela impide consultar alertas filtradas."""
+        grant = AlertRecipient.objects.get(
+            alert=self.alert,
+            recipient=self.guardian,
+        )
+
+        relationship = grant.audience_candidate.guardian_relationship
+
+        GuardianRelationship.objects.filter(
+            pk=relationship.pk,
+        ).update(
+            status=RelationshipStatus.REVOKED,
+            revoked_at=timezone.now(),
+            revoked_by=self.guardian,
+        )
+
+        self._authenticate()
+
+        response = self.client.get(
+            self.list_url,
+            {"subject_child_id": str(self.alert.subject_child_id)},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["results"], [])
+        self.assertIsNone(response.data["next_offset"])
+
+    def test_m8_filter_preserves_unfiltered_listing(self):
+        """La API M7 conserva su funcionamiento sin filtro."""
+        additional_alert = self._create_additional_alert()
+
+        self._authenticate()
+
+        response = self.client.get(self.list_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [item["alert_id"] for item in response.data["results"]],
+            [str(additional_alert.pk), str(self.alert.pk)],
+        )
+        self.assertIsNone(response.data["next_offset"])
+
+    def test_m8_filter_unknown_child_returns_empty(self):
+        """Un UUID desconocido no revela recursos."""
+        self._authenticate()
+
+        response = self.client.get(
+            self.list_url,
+            {"subject_child_id": str(uuid.uuid4())},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["results"], [])
+        self.assertIsNone(response.data["next_offset"])
+
+    def test_m8_filter_two_children_interleaved_alerts(self):
+        """Un tutor puede paginar por menor sin mezclar alertas."""
+        self._authenticate()
+
+        if self.alert.subject_child_id == self.child_a.pk:
+            family = self.family_a
+            counterpart = self.child_b
+            counterpart_guardian = self.primary_b
+        else:
+            family = self.family_b
+            counterpart = self.child_a
+            counterpart_guardian = self.primary_a
+
+        # Segundo menor, incorporado a la misma familia del tutor.
+        second_child = User.objects.create_child(
+            alias=f"m8.extra.{uuid.uuid4().hex[:12]}",
+        )
+
+        FamilyMembership.objects.create(
+            family=family,
+            user=second_child,
+        )
+
+        GuardianRelationship.objects.create(
+            family=family,
+            guardian=self.guardian,
+            child=second_child,
+            role=GuardianRole.PRIMARY,
+            created_by=self.guardian,
+        )
+
+        # M4.5 exige PRIMARY y SECONDARY vigentes para
+        # habilitar comunicación CHILD_CHILD.
+        secondary_guardian = (
+            self.secondary_a
+            if family.pk == self.family_a.pk
+            else self.secondary_b
+        )
+
+        self.assertNotEqual(
+            secondary_guardian.pk,
+            self.guardian.pk,
+        )
+
+        GuardianRelationship.objects.create(
+            family=family,
+            guardian=secondary_guardian,
+            child=second_child,
+            role=GuardianRole.SECONDARY,
+            created_by=self.guardian,
+        )
+
+        # Contacto con un menor de la otra familia.
+        request = create_contact_request_by_alias(
+            requester=second_child,
+            alias=counterpart.alias,
+        )
+
+        for child, guardian in (
+            (second_child, self.guardian),
+            (counterpart, counterpart_guardian),
+        ):
+            approval = ContactApproval.objects.get(
+                contact_request=request,
+                child=child,
+            )
+
+            decide_contact_request(
+                guardian=guardian,
+                approval_id=approval.pk,
+                decision=ContactApprovalDecision.APPROVED,
+            )
+
+        relationship = ContactRelationship.objects.get(
+            source_request=request,
+        )
+
+        conversation = resolve_conversation(
+            child=second_child,
+            relationship_id=relationship.pk,
+        ).conversation
+
+        # Orden de eventos: menor 1, menor 2, menor 1.
+        first_extra = self._create_additional_alert()
+
+        sent = send_message(
+            conversation_id=conversation.pk,
+            sender=second_child,
+            body=PRIORITY_TEXT,
+            client_message_id=uuid.uuid4(),
+            key_provider=EnvKeyProvider(),
+        )
+
+        decision = ModerationDecision.objects.get(
+            message=sent.message,
+        )
+
+        materialize_alerts_for_decision(
+            decision_id=decision.pk,
+        )
+
+        second_alert = Alert.objects.get(
+            trigger_decision=decision,
+            subject_child_id=second_child.pk,
+        )
+
+        selection = select_alert_recipients(
+            alert_id=second_alert.pk,
+        )
+
+        self.assertIn(
+            self.guardian.pk,
+            selection.active_recipient_ids,
+        )
+
+        newest = self._create_additional_alert()
+
+        def alert_ids(response):
+            self.assertEqual(response.status_code, 200)
+            return [
+                item["alert_id"]
+                for item in response.data["results"]
+            ]
+
+        # Sin filtro: el tutor ve las cuatro alertas.
+        general = self.client.get(self.list_url)
+
+        self.assertEqual(
+            alert_ids(general),
+            [
+                str(newest.pk),
+                str(second_alert.pk),
+                str(first_extra.pk),
+                str(self.alert.pk),
+            ],
+        )
+
+        # Menor 2: únicamente su alerta.
+        second_listing = self.client.get(
+            self.list_url,
+            {"subject_child_id": str(second_child.pk)},
+        )
+
+        self.assertEqual(
+            alert_ids(second_listing),
+            [str(second_alert.pk)],
+        )
+        self.assertIsNone(second_listing.data["next_offset"])
+
+        # Menor 1: paginación independiente.
+        query = {
+            "subject_child_id": str(self.alert.subject_child_id),
+            "limit": 2,
+        }
+
+        first_page = self.client.get(
+            self.list_url,
+            {**query, "offset": 0},
+        )
+
+        self.assertEqual(
+            alert_ids(first_page),
+            [str(newest.pk), str(first_extra.pk)],
+        )
+        self.assertEqual(first_page.data["next_offset"], 2)
+
+        second_page = self.client.get(
+            self.list_url,
+            {**query, "offset": 2},
+        )
+
+        self.assertEqual(
+            alert_ids(second_page),
+            [str(self.alert.pk)],
+        )
+        self.assertIsNone(second_page.data["next_offset"])
 
     def test_pagination_does_not_reveal_revoked_grant(self):
         newer_alert = self._create_additional_alert()
