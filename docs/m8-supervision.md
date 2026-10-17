@@ -1,15 +1,15 @@
 # HeyKids! — M8 Supervision
-## Documento técnico y funcional del milestone — versión inicial de trabajo (17/10/2026)
+## Documento técnico y funcional del milestone — versión de trabajo actualizada (17/10/2026)
 
 | Campo | Estado / referencia |
 |---|---|
 | Proyecto | HeyKids! — tesis / MVP académico. |
 | Milestone | **M8 — Supervision**. |
-| Documento canónico previsto | `docs/m8-supervision.md` del repositorio `heykids-repo`. |
-| Estado al corte | **EN DESARROLLO.** M8.2-A implementado y validado en Ubuntu local; integración Web/Mobile, validación autenticada de staging y cierre pendientes. |
-| Rama / último commit verificado | `feat/m8-supervision` / **`3a74d86`**, árbol limpio después de las pruebas dirigidas. No consta push/merge de M8. |
+| Documento canónico | `docs/m8-supervision.md` del repositorio `heykids-repo` (versión de trabajo incorporada al repositorio). |
+| Estado al corte | **EN DESARROLLO.** Filtro de Alerts integrado, contratos publicados y validaciones HTTP locales (anónimas y autenticadas) aprobadas. Integración Web/Mobile, validación autenticada de staging, revisión R-04 y cierre pendientes. |
+| Rama / último commit verificado | `feat/m8-supervision` / **`1cec03f`** (commit de referencia de las pruebas HTTP). `origin/feat/m8-supervision` en **`cb487a3`** al último checkpoint: falta publicar `1cec03f`. No hay merge a `main`. |
 | Base | `main` en `fb666b9`, con M1–M7 integrados según las verificaciones del proyecto. |
-| Evidencia local | **179/179 Alerts**, **1.764/1.764 backend**, `makemigrations --check --dry-run`: `No changes detected`; **19/19** pruebas dirigidas de supervisión M4.5. |
+| Evidencia local | **179/179 Alerts** y **19/19** pruebas dirigidas M4.5; **5/5** comprobaciones HTTP anónimas; **3/3** pruebas HTTP reales autenticadas; **1.767/1.767** regresión completa (`849,237 s`); `makemigrations --check --dry-run`: `No changes detected`. |
 | Staging | **M8 no desplegado ni habilitado.** La última evidencia aportada de staging corresponde a M7, no a este commit. |
 | Responsables | Nicolás: backend, seguridad, integración e infraestructura. Nazareno: Web/Mobile. Integración y aceptación: ambos. |
 | Fuente funcional | Manifiesto del Proyecto; continuidad R-03/R-04 del roadmap y de M4.5. |
@@ -89,7 +89,7 @@ Serialización de conversación: `id`, `conversation_type`, `counterpart_alias`,
 
 `M45_SUPERVISION_API_ENABLED` es independiente de `M45_ADULT_ADMIN_API_ENABLED` y su **valor predeterminado es `False`**. Con la flag deshabilitada, `SupervisionAPIView.initial()` devuelve un `404` antes de la autorización regular. Los tests específicos utilizan una configuración habilitada controlada.
 
-**No se dispone de una constatación actual del valor efectivo en staging.** No habilitar la flag en staging ni modificar sus variables hasta definir una ventana de validación y revisar R-04; hacer smoke HTTP con adulto de prueba y comprobar aislamiento, revocaciones y encabezados.
+**Configuración local verificada:** `docker compose exec -T backend` (puerto `127.0.0.1:8000`) reportó `M45_SUPERVISION_API_ENABLED=False` y `M45_ADULT_ADMIN_API_ENABLED=False`. Se creó un contenedor temporal `heykids-m8-supervision-smoke` en `127.0.0.1:8001` con supervisión `True` y administración M4.5 `False`, sin modificar los archivos Compose; ambos procesos comparten PostgreSQL y Redis de desarrollo. **El contenedor temporal aún debe retirarse.** No se dispone de una constatación actual del valor efectivo en staging. No habilitar allí la flag sin una ventana controlada y revisión R-04.
 
 ---
 
@@ -116,7 +116,7 @@ Se amplía el listado existente con un filtro **opcional** y retrocompatible:
 | `heykids-backend/modules/alerts/read_services.py` | Parámetro opcional, validación de UUID y filtro del queryset antes de la paginación. |
 | `heykids-backend/modules/alerts/tests/test_api.py` | Ocho pruebas nuevas de M8, incluidas dos tutelas, aislamiento y paginación intercalada. |
 
-**Commit local:** `3a74d86` — `feat(alerts): add authorized per-child listing filter for M8`. La vista ya transfería `query.validated_data` al servicio y no requirió cambios. No consta push/merge ni despliegue de este commit.
+**Commit:** `3a74d86` — `feat(alerts): add authorized per-child listing filter for M8`, publicado en la rama remota M8. La vista ya transfería `query.validated_data` al servicio y no requirió cambios. No se realizó merge a `main` ni despliegue.
 
 ### 4.3. API de Alerts conservada
 
@@ -176,12 +176,15 @@ Expo 54/React Native, `expo-router`, cliente HTTP y refresh/almacenamiento segur
 | Dos menores supervisados | Una prueba pasa tras completar el fixture con PRIMARY y SECONDARY vigentes. |
 | **Pruebas nuevas M8** | **8/8 OK** (incluidas dentro de la suite total). |
 | **Regresión Alerts** | **179/179 OK**, 65,012 s, `M8_ALERTS_REGRESSION=OK`. |
-| **Regresión backend** | **1.764/1.764 OK**, 844,804 s, `M8_BACKEND_REGRESSION=OK`. |
-| Migraciones | `makemigrations --check --dry-run`: `No changes detected`. |
+| **Regresión backend inicial** | **1.764/1.764 OK**, 844,804 s, `M8_BACKEND_REGRESSION=OK` (evidencia histórica, anterior a las pruebas HTTP nuevas). |
 | Supervisión M4.5 aislada | **19/19 OK**, 14,112 s, `M8_SUPERVISION_TARGETED_TESTS=OK`. |
-| Git | `3a74d86` en `feat/m8-supervision`, sin cambios pendientes en el último checkpoint observado. |
+| HTTP anónimo en proceso local | **5/5 OK**, `M8_HTTP_ANONYMOUS_SMOKE=OK`: `/health/` en `8001` → `200`; flag OFF en `8000` → `404`; tres rutas protegidas sin JWT en `8001` → `401`. En todas las respuestas supervisadas consultadas se confirmó `Cache-Control: no-store`. |
+| HTTP autenticado real con base temporal | **3/3 OK**, `M8_AUTHENTICATED_LIVE_HTTP=OK`, 4,529 s. `LiveServerTestCase` + `urllib.request` y JWT reales: PRIMARY/SECONDARY autorizados; ajeno `404`; menor `403`; revocación `404`; listado, detalle, mensajes descifrados, paginación, incremento de auditoría, flag OFF `404` y `no-store`. Test `heykids-backend/modules/messaging/tests/test_m8_supervision_live_http.py`. |
+| **Regresión backend final** | **1.767/1.767 OK**, 849,237 s, `M8_FULL_REGRESSION_WITH_LIVE_HTTP=OK`. Base de pruebas creada y destruida por Django. |
+| Migraciones | `makemigrations --check --dry-run`: `No changes detected` tras la regresión final. |
+| Git y publicación | `3a74d86` funcional y `cb487a3` documental publicados en `origin/feat/m8-supervision`. **`1cec03f`** agrega los 3 tests HTTP: commit local registrado, push pendiente. Sin merge ni despliegue. |
 
-**Interpretación:** las 19 pruebas de supervisión están incluidas en las 1.764 pruebas globales; no deben sumarse como pruebas diferentes. En la ejecución aparecieron registros de `IntegrityError`, `RuntimeError` y ausencia de Channel Layer que **no impidieron el resultado final `OK`**; su correspondencia exacta con pruebas de fallo simulado no se auditó individualmente. No se han probado aún Web/Mobile M8 ni HTTP autenticado de M8 sobre staging.
+**Interpretación:** los 3 nuevos tests de `LiveServerTestCase` se incluyen en las 1.767 pruebas globales; no se suman nuevamente. Tampoco deben sumarse aparte las 19 pruebas dirigidas. En la regresión aparecieron registros de `IntegrityError`, `RuntimeError` y ausencia de Channel Layer sin impedir `OK`; su correspondencia con escenarios de fallo simulado no fue auditada individualmente. El smoke anónimo ejercitó los procesos Docker existentes, mientras que los tests autenticados levantaron un servidor HTTP real **dentro del runner Django con una base de datos de pruebas aislada**: no prueban el contenedor temporal `8001` mediante JWT contra la base persistente. No se ha validado M8 autenticado en staging ni se ha integrado Web/Mobile.
 
 ---
 
@@ -199,7 +202,7 @@ Expo 54/React Native, `expo-router`, cliente HTTP y refresh/almacenamiento segur
 ## 9. Despliegue y operación: aún no ejecutados para M8
 
 - No se han modificado variables de staging ni habilitado `M45_SUPERVISION_API_ENABLED`.
-- No se ha desplegado el commit `3a74d86` a VPS ni realizado smoke HTTP con JWT adulto para M8.
+- No se han desplegado los commits M8 en VPS ni realizado smoke HTTP autenticado en staging. Los tests HTTP con JWT aprobados utilizaron `LiveServerTestCase` y base temporal de Django en desarrollo local.
 - No hay migraciones M8; cualquier despliegue requiere comprobar versión desplegada, rutas, configuración efectiva, encabezados HTTP, revocaciones, logs y rollback de imagen.
 - Antes de staging: contrato de Naza revisado; caso de prueba con identidades sintéticas, feature flag habilitada **solo de manera controlada**, y separación de datos de prueba sin usar menores reales.
 - Mantener la operación y automatización M7 sin reiniciar servicios de infraestructura inadvertidamente; coordinar ventanas de despliegue y respaldos con el runbook vigente de M7.
@@ -211,14 +214,20 @@ Expo 54/React Native, `expo-router`, cliente HTTP y refresh/almacenamiento segur
 - [x] M8.0 — Auditoría de servicios y dependencias.
 - [x] M8.1 — Alcance de supervisión completa (R-03) aprobado para MVP; niveles graduables post-MVP.
 - [x] M8.1-A — Auditoría de Families, Contacts, Messaging y Alerts.
-- [x] M8.2-A — Filtro opcional de alertas por menor, ocho pruebas nuevas y commit local `3a74d86`.
+- [x] M8.2-A — Filtro opcional de alertas por menor, ocho pruebas nuevas y commit `3a74d86` (publicado en rama M8).
 - [x] M8.2-A — Regresión de Alerts y backend, sin migraciones nuevas.
 - [x] M8.2-B — Auditoría estática y **19/19 pruebas dirigidas** de supervisión M4.5.
-- [ ] M8.2-C — Consolidar contrato para Nazareno: **paginaciones y serializers principales ya verificados**; pendientes campos de `GuardianRelationshipSerializer`, errores HTTP efectivos y configuración de API base.
-- [ ] M8.2-D — Aprobar y versionar el documento canónico de M8 en `docs/`.
-- [ ] M8.3 — Integración Web y Mobile, responsable Nazareno; coordinar QA conjunto.
-- [ ] M8.4 — Pruebas de integración, revocación con pantallas abiertas, protección de datos, sesiones y smoke autenticado.
-- [ ] M8.5 — Despliegue controlado en staging, validación de feature flag y operación.
+- [x] M8.2-C — Contrato inicial para Nazareno versionado en `cb487a3` y publicado; paginaciones Families/Contacts/Messaging/Alerts auditadas. **Sigue abierto** completar campos de `GuardianRelationshipSerializer`, matriz detallada de errores y API base efectiva para Web.
+- [x] M8.2-D — Documento canónico inicial `docs/m8-supervision.md` versionado en `cb487a3` (no equivale a aprobación final del milestone).
+- [x] M8.3-A — Rama `feat/m8-supervision` publicada en GitHub (hasta `cb487a3` en el último checkpoint remoto).
+- [x] M8.3-B — Backend M8 temporal en loopback `127.0.0.1:8001`, flags verificadas; backend habitual `127.0.0.1:8000` sin supervisión.
+- [x] M8.3-C — Cinco comprobaciones HTTP anónimas, respuestas y encabezados `no-store`.
+- [x] M8.3-D/E — Tres pruebas HTTP autenticadas con base de Django aislada y regresión completa **1.767/1.767**, sin migraciones.
+- [x] M8.3-F — Archivo permanente `test_m8_supervision_live_http.py` registrado en commit local `1cec03f`.
+- [ ] M8.3-G — Registrar evidencias actualizadas en Git, publicar commits pendientes y retirar el backend temporal; verificar flags originales.
+- [ ] M8.3-H — Completar campos/errores pendientes del contrato de Naza.
+- [ ] M8.4 — Integración Web/Mobile por Nazareno y QA conjunto: revocación con pantallas abiertas, protección de datos, sesiones y paginación.
+- [ ] M8.5 — Despliegue controlado en staging y validación autenticada con datos ficticios, después de definir las salvaguardas correspondientes.
 - [ ] M8.6 — Revisión de seguridad R-04, aceptación conjunta, documentación final, PR/merge y cierre del milestone.
 
 ---
@@ -227,4 +236,4 @@ Expo 54/React Native, `expo-router`, cliente HTTP y refresh/almacenamiento segur
 
 M8 **no se considera cerrado** hasta contar, como mínimo, con: backend y contratos aprobados; integración funcional Web y Mobile o justificación explícita de alcance aceptado; pruebas de revocación y separación de familias; validación autenticada de staging; revisión de privacidad y riesgo R-04 acorde al uso previsto; documentación canónica actualizada; y trazabilidad de commits/PR/merge.
 
-**Siguiente checkpoint:** revisar este borrador frente al árbol del repositorio, completar la matriz HTTP con Nazareno, crear `docs/m8-supervision.md` en la rama M8, ejecutar `git diff --check`, revisar el diff y registrar un commit documental diferenciado. Mantener separado el contrato de integración. No atribuir a `3a74d86` cambios documentales que todavía no están committeados.
+**Siguiente checkpoint:** revisar y registrar esta actualización documental en un commit separado, retirar `heykids-m8-supervision-smoke`, comprobar que el backend habitual mantiene `M45_SUPERVISION_API_ENABLED=False` y publicar los commits locales pendientes. Luego completar la matriz de integración con Nazareno. La validación de staging y R-04 siguen abiertas; no declarar M8 cerrado.
