@@ -3,7 +3,7 @@ import { Users, UserCheck, Inbox, ShieldAlert, Smartphone } from 'lucide-react';
 import { ErrorNotice } from '../../shared/components/ErrorNotice';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { useSupervisedChildren } from '../contacts/hooks/useSupervisedChildren';
-import { MOCK_ALERTS } from '../alerts/mockData';
+import { useAlerts } from '../alerts/context/AlertsContext';
 import { MOCK_DEVICES } from '../devices/mockData';
 import { StatTile } from './components/StatTile';
 import { ChildSummaryCard } from './components/ChildSummaryCard';
@@ -16,10 +16,10 @@ import styles from './DashboardOverviewPage.module.scss';
 // igual que app/AppRouter.tsx — no una feature más. El resto de las features
 // no debería importarse entre sí (ver README, "Convenciones").
 //
-// Hijos, contactos, bloqueos y solicitudes pendientes son reales (backend M2 y
-// M3). Alertas y dispositivos siguen siendo datos de ejemplo hasta que existan
-// M7 y M9: sus tiles llevan la marca "Ejemplo" y no se muestran por hijo,
-// porque los ids de esos datos no corresponden a hijos reales.
+// Hijos, contactos, bloqueos, solicitudes pendientes y alertas sin leer son
+// reales (backend M2, M3 y M7). Los dispositivos siguen siendo datos de ejemplo
+// hasta que exista M9: su tile lleva la marca "Ejemplo" y no se muestra por
+// hijo, porque los ids de esos datos no corresponden a hijos reales.
 
 const MOCK_BADGE = 'Ejemplo';
 
@@ -32,7 +32,10 @@ export function DashboardOverviewPage() {
     reload,
   } = useFamilyOverview(supervisedChildren, !childrenLoading && !childrenError);
 
-  const openAlertsCount = MOCK_ALERTS.filter((alert) => alert.status === 'OPEN').length;
+  const { unreadCount, hasMore: alertsHaveMore, isLoading: alertsLoading, loadError: alertsError } = useAlerts();
+
+  // Sin lista cargada (o con error) no se muestra un 0 que parezca real.
+  const unreadAlertsValue = alertsLoading || alertsError ? '—' : `${unreadCount}${alertsHaveMore ? '+' : ''}`;
   const activeDevicesCount = MOCK_DEVICES.filter((device) => device.status === 'ACTIVE').length;
 
   const isLoading = childrenLoading || overviewLoading;
@@ -56,7 +59,7 @@ export function DashboardOverviewPage() {
           to="/dashboard/contacts"
         />
         <StatTile icon={<Inbox size={20} />} label="Solicitudes por aprobar" value={pendingValue} to="/dashboard/contacts" />
-        <StatTile icon={<ShieldAlert size={20} />} label="Alertas abiertas" value={openAlertsCount} badge={MOCK_BADGE} />
+        <StatTile icon={<ShieldAlert size={20} />} label="Alertas sin leer" value={unreadAlertsValue} to="/dashboard/alerts" />
         <StatTile
           icon={<Smartphone size={20} />}
           label="Dispositivos activos"

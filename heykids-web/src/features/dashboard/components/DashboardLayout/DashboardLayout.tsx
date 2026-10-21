@@ -6,7 +6,7 @@ import styles from './DashboardLayout.module.scss';
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Resumen', end: true },
   { to: '/dashboard/supervision', label: 'Supervisión', preview: true },
-  { to: '/dashboard/alerts', label: 'Alertas', preview: true },
+  { to: '/dashboard/alerts', label: 'Alertas' },
   { to: '/dashboard/contacts', label: 'Contactos' },
   { to: '/dashboard/chat', label: 'Chat' },
   { to: '/dashboard/family', label: 'Familia' },

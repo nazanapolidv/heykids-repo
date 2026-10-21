@@ -1,43 +1,66 @@
-import { useState } from 'react';
 import { PageHeader } from '../../shared/components/PageHeader';
-import { PreviewNotice } from '../../shared/components/PreviewNotice';
-import { getChildDisplayName } from '../../shared/mocks/family';
-import { MOCK_ALERTS } from './mockData';
+import { ErrorNotice } from '../../shared/components/ErrorNotice';
+import { LoadingState } from '../../shared/components/LoadingState';
 import { AlertItem } from './components/AlertItem';
-import type { Alert } from './types';
+import { useAlerts } from './context/AlertsContext';
+import { useChildAliases } from './hooks/useChildAliases';
 import styles from './AlertsPage.module.scss';
 
-// Visualización de alertas generadas por el Risk Engine (semáforo
-// verde/amarillo/rojo). Reutiliza la clase utilitaria .risk-badge de
-// src/styles/global.scss.
+// Bandeja de alertas del tutor (RF-08), contra GET /v1/alerts/ (M7). El estado
+// vive en AlertsContext, compartido con el menú y el Resumen.
 //
-// Usa datos mock (ver mockData.ts) porque alertsService todavía no tiene
-// un endpoint real contra el cual pegar (ver memoria project-backend-state).
+// El backend solo informa quién, cuándo y si ya se leyó: no hay motivo, nivel
+// de riesgo ni texto del mensaje (por privacidad, a propósito), así que esta
+// pantalla es una bandeja de avisos y no un semáforo. Tampoco dice que se haya
+// notificado a nadie: una alerta registrada no es una alerta entregada.
 
 export function AlertsPage() {
-  const [alerts, setAlerts] = useState<Alert[]>(MOCK_ALERTS);
+  const { alerts, isLoading, loadError, hasMore, isLoadingMore, moreError, unreadCount, reload, loadMore, markRead } =
+    useAlerts();
+  const aliases = useChildAliases();
 
-  function updateStatus(id: string, status: Alert['status']) {
-    setAlerts((prev) => prev.map((alert) => (alert.id === id ? { ...alert, status } : alert)));
-  }
-
-  const sorted = [...alerts].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  const subtitle =
+    unreadCount > 0
+      ? `${unreadCount}${hasMore ? '+' : ''} sin leer · del aviso más reciente al más antiguo.`
+      : 'Avisos sobre la actividad de tus hijos, del más reciente al más antiguo.';
 
   return (
     <div>
-      <PageHeader title="Alertas" subtitle="Alertas generadas por el Risk Engine, ordenadas por más recientes." />
-      <PreviewNotice pending="las alertas reales del servidor" />
-      <div className={styles.list}>
-        {sorted.map((alert) => (
-          <AlertItem
-            key={alert.id}
-            alert={alert}
-            childName={getChildDisplayName(alert.childId)}
-            onMarkSeen={(id) => updateStatus(id, 'SEEN')}
-            onResolve={(id) => updateStatus(id, 'RESOLVED')}
-          />
-        ))}
-      </div>
+      <PageHeader title="Alertas" subtitle={subtitle} />
+
+      <p className={styles.note}>
+        Por privacidad, acá solo ves que se registró una alerta, cuándo ocurrió y sobre qué hijo o hija. No se muestra
+        el contenido de los mensajes.
+      </p>
+
+      {isLoading && <LoadingState label="Cargando alertas…" />}
+      {loadError && <ErrorNotice message={loadError} onRetry={reload} />}
+
+      {!isLoading && !loadError && (
+        <>
+          {alerts.length === 0 && (
+            <p className={styles.status}>No tenés alertas. Cuando se registre una, la vas a ver acá.</p>
+          )}
+
+          <div className={styles.list}>
+            {alerts.map((alert) => (
+              <AlertItem
+                key={alert.alert_id}
+                alert={alert}
+                childAlias={aliases.get(alert.subject_child_id) ?? null}
+                onMarkRead={markRead}
+              />
+            ))}
+          </div>
+
+          {moreError && <ErrorNotice message={moreError} />}
+          {hasMore && (
+            <button type="button" className={styles.moreButton} onClick={loadMore} disabled={isLoadingMore}>
+              {isLoadingMore ? 'Cargando…' : 'Cargar más alertas'}
+            </button>
+          )}
+        </>
+      )}
     </div>
   );
 }

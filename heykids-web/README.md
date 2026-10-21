@@ -10,7 +10,7 @@ Esa funcionalidad vive únicamente en la app Mobile (React Native / Expo).
 2. **Registro y login de Tutor Principal y Tutores Secundarios.**
 3. **Dashboard de supervisión parental**:
    - Gestión de niveles de supervisión (`FULL` / `MODERATE` / `EXCEPTIONS`).
-   - Visualización de alertas del Risk Engine (verde / amarillo / rojo).
+   - Bandeja de alertas (M7): qué hijo, cuándo y si ya se leyó; sin contenido, motivo ni nivel de riesgo.
 4. **Gestión administrativa** de relaciones familiares y dispositivos vinculados.
 
 Todo lo que no entra en esta lista (chat, sesión de hijo, etc.) queda
@@ -43,7 +43,7 @@ src/
 │   ├── auth/                  # login/registro de tutor (AuthContext, forms)
 │   ├── dashboard/              # shell del panel (DashboardLayout, Overview)
 │   ├── supervision/             # niveles FULL/MODERATE/EXCEPTIONS
-│   ├── alerts/                   # alertas del Risk Engine
+│   ├── alerts/                   # bandeja de alertas (M7)
 │   ├── family/                    # relaciones familiares, tutores secundarios
 │   └── devices/                    # dispositivos vinculados
 ├── styles/                  # design tokens y estilos globales
@@ -94,7 +94,7 @@ sí mismo un componente (ej. `AuthForm.module.scss`, usado por `LoginForm` y
 | `/register`                | Público  | Registro de Tutor Principal               |
 | `/dashboard`                | Tutor    | Resumen general                           |
 | `/dashboard/supervision`   | Tutor    | Niveles de supervisión por hijo           |
-| `/dashboard/alerts`         | Tutor    | Alertas del Risk Engine                   |
+| `/dashboard/alerts`         | Tutor    | Bandeja de alertas                        |
 | `/dashboard/family`         | Tutor    | Gestión de hijos y tutores secundarios    |
 | `/dashboard/devices`        | Tutor    | Dispositivos vinculados                   |
 

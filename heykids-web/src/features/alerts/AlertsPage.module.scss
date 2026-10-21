@@ -5,3 +5,38 @@
   flex-direction: column;
   gap: $spacing-sm;
 }
+
+.note {
+  margin-bottom: $spacing-md;
+  border-radius: $radius-md;
+  background: $color-bg-alt;
+  border: 1px solid $color-border;
+  padding: $spacing-sm $spacing-md;
+  font-size: 13px;
+  color: $color-text-muted;
+}
+
+.status {
+  font-size: 13px;
+  color: $color-text-muted;
+}
+
+.moreButton {
+  margin-top: $spacing-md;
+  border-radius: $radius-full;
+  border: 2px solid $color-border;
+  background: $color-bg-alt;
+  color: $color-text-muted;
+  padding: $spacing-xs $spacing-md;
+  font-size: 12px;
+  font-weight: 700;
+
+  &:hover:not(:disabled) {
+    border-color: $color-primary;
+    color: $color-primary-dark;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+  }
+}

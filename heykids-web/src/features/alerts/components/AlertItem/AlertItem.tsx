@@ -1,56 +1,63 @@
-import { Check, Eye } from 'lucide-react';
-import { ALERT_REASON_LABELS } from '../../mockData';
-import type { Alert, AlertStatus } from '../../types';
+import { useState } from 'react';
+import { Check, ShieldAlert } from 'lucide-react';
+import { describeError } from '../../../../shared/api/describeError';
+import { ErrorNotice } from '../../../../shared/components/ErrorNotice';
+import { formatDateTime } from '../../../../shared/format/formatDateTime';
+import type { AlertSummary } from '../../types';
 import styles from './AlertItem.module.scss';
 
-const STATUS_LABELS: Record<AlertStatus, string> = {
-  OPEN: 'Abierta',
-  SEEN: 'Vista',
-  RESOLVED: 'Resuelta',
-};
-
 interface AlertItemProps {
-  alert: Alert;
-  childName: string;
-  onMarkSeen: (id: string) => void;
-  onResolve: (id: string) => void;
+  alert: AlertSummary;
+  // null si no se pudo resolver el alias del hijo (ver useChildAliases).
+  childAlias: string | null;
+  onMarkRead: (alertId: string) => Promise<void>;
 }
 
-export function AlertItem({ alert, childName, onMarkSeen, onResolve }: AlertItemProps) {
-  const formattedDate = new Date(alert.createdAt).toLocaleString('es-AR', {
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+// Una alerta del backend trae solo quién (subject_child_id), cuándo y si ya se
+// leyó. No hay motivo ni nivel de riesgo para mostrar, y no se inventan.
+export function AlertItem({ alert, childAlias, onMarkRead }: AlertItemProps) {
+  const [isMarking, setIsMarking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const isUnread = alert.read_at === null;
+
+  async function handleMarkRead() {
+    setError(null);
+    setIsMarking(true);
+    try {
+      await onMarkRead(alert.alert_id);
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setIsMarking(false);
+    }
+  }
 
   return (
-    <div className={styles.item}>
-      <div className={styles.info}>
-        <span className={`risk-badge risk-badge--${alert.severity.toLowerCase()}`}>
-          {alert.severity === 'RED' ? 'Rojo' : 'Amarillo'}
+    <div className={styles.wrapper}>
+      <div className={`${styles.item} ${isUnread ? styles.unread : ''}`}>
+        <span className={styles.icon} aria-hidden="true">
+          <ShieldAlert size={20} />
         </span>
-        <div>
-          <div className={styles.reason}>
-            {ALERT_REASON_LABELS[alert.reasonCode] ?? alert.reasonCode} · {childName}
-          </div>
-          <div className={styles.meta}>
-            {formattedDate} · {STATUS_LABELS[alert.status]}
-          </div>
+
+        <div className={styles.text}>
+          <span className={styles.title}>
+            Alerta sobre {childAlias ? `@${childAlias}` : 'uno de tus hijos'}
+            {isUnread && <span className={styles.newBadge}>Sin leer</span>}
+          </span>
+          <span className={styles.meta}>
+            Ocurrió el {formatDateTime(alert.event_at)}
+            {alert.read_at && ` · Leída el ${formatDateTime(alert.read_at)}`}
+          </span>
         </div>
-      </div>
-      <div className={styles.actions}>
-        {alert.status === 'OPEN' && (
-          <button type="button" className={styles.actionButton} onClick={() => onMarkSeen(alert.id)}>
-            <Eye size={14} /> Marcar vista
-          </button>
-        )}
-        {alert.status !== 'RESOLVED' && (
-          <button type="button" className={styles.actionButtonPrimary} onClick={() => onResolve(alert.id)}>
-            <Check size={14} /> Resolver
+
+        {isUnread && (
+          <button type="button" className={styles.actionButton} onClick={handleMarkRead} disabled={isMarking}>
+            <Check size={14} /> {isMarking ? 'Marcando…' : 'Marcar como leída'}
           </button>
         )}
       </div>
+
+      {error && <ErrorNotice message={error} />}
     </div>
   );
 }
