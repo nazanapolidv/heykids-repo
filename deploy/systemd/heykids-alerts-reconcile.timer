@@ -1,0 +1,12 @@
+[Unit]
+Description=HeyKids Staging Alerts Reconciliation Timer
+Documentation=man:systemd.timer(5)
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+AccuracySec=1min
+Unit=heykids-alerts-reconcile.service
+
+[Install]
+WantedBy=timers.target

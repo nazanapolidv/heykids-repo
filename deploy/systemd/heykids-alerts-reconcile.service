@@ -1,0 +1,30 @@
+[Unit]
+Description=HeyKids Staging Alerts and Risk Reconciliation
+Documentation=man:systemd.service(5)
+Requires=docker.service
+Wants=network-online.target
+After=docker.service network-online.target heykids-staging.service
+
+AssertPathExists=/opt/heykids/staging/heykids-repo/compose.staging.yml
+AssertPathExists=/opt/heykids/staging/env/staging.env
+
+[Service]
+Type=oneshot
+User=root
+
+WorkingDirectory=/opt/heykids/staging/heykids-repo
+
+# Directorio temporal para el bloqueo de ejecución.
+RuntimeDirectory=heykids-alerts
+RuntimeDirectoryMode=0700
+
+# Impide dos ejecuciones simultáneas que utilicen este bloqueo.
+# El código 75 identifica un conflicto de lock.
+ExecStart=/usr/bin/flock -n -E 75 /run/heykids-alerts/reconcile.lock /usr/bin/docker compose --env-file ../env/staging.env -f compose.staging.yml exec -T backend python manage.py reconcile_alerts --batch-size 100 --since 2026-10-12T18:02:03.291316+00:00
+
+# Tiempo máximo permitido para un barrido.
+TimeoutStartSec=12min
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=heykids-alerts-reconcile

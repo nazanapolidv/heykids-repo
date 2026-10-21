@@ -54,7 +54,10 @@ from modules.moderation.exceptions import (
     ModerationStateError,
 )
 from modules.moderation.rules import evaluate_message
-from modules.risk.integration import schedule_risk_after_commit
+from modules.alerts.capture_integration import try_capture_audience_for_new_decision
+from modules.alerts.integration import (
+    schedule_alerts_and_risk_after_commit as schedule_risk_after_commit,
+)
 
 from modules.moderation.services import (
     find_moderation_decision,
@@ -755,6 +758,9 @@ def send_message(
             )
 
             if moderation_result.created:
+                try_capture_audience_for_new_decision(
+                    decision_id=moderation_result.decision.pk,
+                )
                 schedule_risk_after_commit(
                     decision_id=(
                         moderation_result
@@ -831,6 +837,9 @@ def send_message(
             )
 
             if moderation_result.created:
+                try_capture_audience_for_new_decision(
+                    decision_id=moderation_result.decision.pk,
+                )
                 schedule_risk_after_commit(
                     decision_id=(
                         moderation_result
