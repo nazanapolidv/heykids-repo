@@ -1,44 +1,68 @@
-import { useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '../../shared/components/PageHeader';
-import { PreviewNotice } from '../../shared/components/PreviewNotice';
-import { MOCK_CHILDREN_PROFILES } from '../../shared/mocks/family';
-import { MOCK_SUPERVISION_SETTINGS } from './mockData';
-import { SupervisionLevelCard } from './components/SupervisionLevelCard';
-import type { SupervisionLevel, SupervisionSetting } from './types';
+import { ErrorNotice } from '../../shared/components/ErrorNotice';
+import { LoadingState } from '../../shared/components/LoadingState';
+import { useChildDirectory } from '../../shared/families/useChildDirectory';
+import { ChildConversations } from './components/ChildConversations';
+import { SupervisionNotice } from './components/SupervisionNotice';
 import styles from './SupervisionPage.module.scss';
 
-// Gestión de niveles de supervisión (FULL / MODERATE / EXCEPTIONS) por hijo.
-// Responsabilidad central del Centro de Control Parental.
+// Supervisión parental (R-03): el tutor lee las conversaciones de cada uno de
+// sus hijos, contra /v1/messaging/supervision/. Es solo lectura. Reemplaza a
+// los niveles FULL/MODERATE/EXCEPTIONS, que el backend no tiene: el MVP
+// aprobado es lectura completa.
 //
-// Usa datos mock (ver mockData.ts) porque supervisionService todavía no
-// tiene un endpoint real contra el cual pegar (ver memoria
-// project-backend-state). El cambio de nivel solo actualiza estado local.
+// El hijo elegido va en la URL (/dashboard/supervision/:childId) para que
+// "Volver" desde un hilo regrese al mismo hijo; sin id se muestra el primero.
 
 export function SupervisionPage() {
-  const [settings, setSettings] = useState<SupervisionSetting[]>(MOCK_SUPERVISION_SETTINGS);
+  const { childId } = useParams<{ childId: string }>();
+  const { children, isLoading, error } = useChildDirectory();
 
-  function handleChange(childId: string, level: SupervisionLevel) {
-    setSettings((prev) => prev.map((setting) => (setting.childId === childId ? { ...setting, level } : setting)));
-  }
+  const selected = childId ? children.find((child) => child.id === childId) : children[0];
 
   return (
     <div>
-      <PageHeader title="Supervisión" subtitle="Elegí el nivel de supervisión para cada hijo." />
-      <PreviewNotice pending="la supervisión real del servidor" />
-      <div className={styles.list}>
-        {MOCK_CHILDREN_PROFILES.map((child) => {
-          const setting = settings.find((item) => item.childId === child.userId);
-          if (!setting) return null;
-          return (
-            <SupervisionLevelCard
-              key={child.userId}
-              childName={child.displayName}
-              level={setting.level}
-              onChange={(level) => handleChange(child.userId, level)}
-            />
-          );
-        })}
-      </div>
+      <PageHeader title="Supervisión" subtitle="Leé las conversaciones de tus hijos." />
+
+      <SupervisionNotice />
+
+      {isLoading && <LoadingState label="Cargando tus hijos…" />}
+      {error && <ErrorNotice message={error} />}
+
+      {!isLoading && !error && children.length === 0 && (
+        <p className={styles.status}>
+          Todavía no agregaste ningún hijo. <Link to="/dashboard/family">Crear una cuenta de hijo</Link>
+        </p>
+      )}
+
+      {!isLoading && !error && children.length > 0 && (
+        <>
+          {children.length > 1 && (
+            <nav className={styles.children} aria-label="Hijos">
+              {children.map((child) => (
+                <Link
+                  key={child.id}
+                  to={`/dashboard/supervision/${child.id}`}
+                  className={`${styles.chip} ${child.id === selected?.id ? styles.chipActive : ''}`}
+                  aria-current={child.id === selected?.id ? 'page' : undefined}
+                >
+                  @{child.alias}
+                </Link>
+              ))}
+            </nav>
+          )}
+
+          {selected ? (
+            // key: cada hijo con su propio estado (ver ChildConversations).
+            <ChildConversations key={selected.id} childId={selected.id} childAlias={selected.alias} />
+          ) : (
+            <p className={styles.status}>
+              No encontramos a ese hijo entre los tuyos. <Link to="/dashboard/supervision">Ver tus hijos</Link>
+            </p>
+          )}
+        </>
+      )}
     </div>
   );
 }

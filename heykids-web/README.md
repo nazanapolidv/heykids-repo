@@ -9,7 +9,7 @@ Esa funcionalidad vive únicamente en la app Mobile (React Native / Expo).
 1. **Landing page pública** — explica el producto y la visión de seguridad.
 2. **Registro y login de Tutor Principal y Tutores Secundarios.**
 3. **Dashboard de supervisión parental**:
-   - Gestión de niveles de supervisión (`FULL` / `MODERATE` / `EXCEPTIONS`).
+   - Supervisión de solo lectura: el tutor lee las conversaciones de cada hijo (R-03, detrás de flag en el backend).
    - Bandeja de alertas (M7): qué hijo, cuándo y si ya se leyó; sin contenido, motivo ni nivel de riesgo.
 4. **Gestión administrativa** de relaciones familiares y dispositivos vinculados.
 
@@ -42,7 +42,7 @@ src/
 │   ├── landing/              # landing pública (Nav, Hero, Pricing, FAQ, ...)
 │   ├── auth/                  # login/registro de tutor (AuthContext, forms)
 │   ├── dashboard/              # shell del panel (DashboardLayout, Overview)
-│   ├── supervision/             # niveles FULL/MODERATE/EXCEPTIONS
+│   ├── supervision/             # lectura de conversaciones de los hijos (R-03)
 │   ├── alerts/                   # bandeja de alertas (M7)
 │   ├── family/                    # relaciones familiares, tutores secundarios
 │   └── devices/                    # dispositivos vinculados
@@ -93,7 +93,7 @@ sí mismo un componente (ej. `AuthForm.module.scss`, usado por `LoginForm` y
 | `/login`                   | Público  | Login de tutor                            |
 | `/register`                | Público  | Registro de Tutor Principal               |
 | `/dashboard`                | Tutor    | Resumen general                           |
-| `/dashboard/supervision`   | Tutor    | Niveles de supervisión por hijo           |
+| `/dashboard/supervision`   | Tutor    | Conversaciones de los hijos (solo lectura)|
 | `/dashboard/alerts`         | Tutor    | Bandeja de alertas                        |
 | `/dashboard/family`         | Tutor    | Gestión de hijos y tutores secundarios    |
 | `/dashboard/devices`        | Tutor    | Dispositivos vinculados                   |

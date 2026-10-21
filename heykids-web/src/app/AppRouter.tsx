@@ -10,6 +10,7 @@ import { RegisterPage } from '../features/auth/RegisterPage';
 import { LogoutButton } from '../features/auth/components/LogoutButton';
 import { DashboardOverviewPage } from '../features/dashboard/DashboardOverviewPage';
 import { SupervisionPage } from '../features/supervision/SupervisionPage';
+import { SupervisedThreadPage } from '../features/supervision/SupervisedThreadPage';
 import { AlertsPage } from '../features/alerts/AlertsPage';
 import { ContactsPage } from '../features/contacts/ContactsPage';
 import { ChatPage } from '../features/messaging/ChatPage';
@@ -53,6 +54,8 @@ export function AppRouter() {
             <Route element={<DashboardShell />}>
               <Route path="/dashboard" element={<DashboardOverviewPage />} />
               <Route path="/dashboard/supervision" element={<SupervisionPage />} />
+              <Route path="/dashboard/supervision/:childId" element={<SupervisionPage />} />
+              <Route path="/dashboard/supervision/:childId/:conversationId" element={<SupervisedThreadPage />} />
               <Route path="/dashboard/alerts" element={<AlertsPage />} />
               <Route path="/dashboard/contacts" element={<ContactsPage />} />
               <Route path="/dashboard/chat" element={<ChatPage />} />

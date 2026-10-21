@@ -16,12 +16,8 @@ export interface ChatMessage {
   cursor: string;
 }
 
-// Paginación por cursor firmado (no es el PageNumberPagination de DRF).
-export interface CursorPage<T> {
-  results: T[];
-  next_cursor: string | null;
-  has_more: boolean;
-}
+// Paginación por cursor firmado: ver shared/types/pagination.ts.
+export type { CursorPage } from '../../shared/types/pagination';
 
 // Una fila de la bandeja del tutor (GET adult-conversations/). El backend solo
 // incluye chats con autorización vigente, así que communication_enabled llega
