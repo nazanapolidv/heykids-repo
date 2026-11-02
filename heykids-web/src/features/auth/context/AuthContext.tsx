@@ -3,7 +3,6 @@ import type { AuthUser } from '../../../shared/types/user';
 import { ApiError, setAccessToken } from '../../../shared/api/apiClient';
 import { authService } from '../api/authService';
 import { generateAliasFromEmail } from '../generateAlias';
-import { MOCK_TUTOR_ID } from '../../../shared/mocks/family';
 
 export interface RegisterTutorPayload {
   email: string;
@@ -16,10 +15,6 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   registerPrimaryTutor: (payload: RegisterTutorPayload) => Promise<void>;
   logout: () => Promise<void>;
-  // Sesión de prueba sin backend, solo para desarrollo local (ver memoria
-  // project-backend-state). Nunca se ejecuta fuera de `npm run dev` — ver
-  // LoginPage.
-  loginAsMockTutor: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -75,15 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const loginAsMockTutor = useCallback(() => {
-    if (!import.meta.env.DEV) return;
-    setSession({ id: MOCK_TUTOR_ID, alias: 'tutor.demo', user_type: 'ADULT' });
-  }, []);
-
   return (
-    <AuthContext.Provider
-      value={{ session, isLoading, login, registerPrimaryTutor, logout, loginAsMockTutor }}
-    >
+    <AuthContext.Provider value={{ session, isLoading, login, registerPrimaryTutor, logout }}>
       {children}
     </AuthContext.Provider>
   );
