@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ChatModal } from '@/features/messaging/components/ChatModal';
@@ -33,6 +33,7 @@ export default function ChatsScreen() {
   const [hasMore, setHasMore] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const isLoadingMoreRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [activeConversation, setActiveConversation] = useState<ConversationSummary | null>(null);
 
@@ -79,7 +80,10 @@ export default function ChatsScreen() {
   }, [subscribeToMessages, load]);
 
   async function loadMore() {
-    if (!hasMore || isLoadingMore || !nextCursor) return;
+    // La guarda real es la ref: `isLoadingMore` es estado y dos llamadas antes
+    // del siguiente render lo ven en false las dos (página repetida).
+    if (!hasMore || isLoadingMoreRef.current || !nextCursor) return;
+    isLoadingMoreRef.current = true;
     setIsLoadingMore(true);
     try {
       const page = await messagingService.listConversations(nextCursor);
@@ -87,6 +91,7 @@ export default function ChatsScreen() {
       setNextCursor(page.nextCursor);
       setHasMore(page.hasMore);
     } finally {
+      isLoadingMoreRef.current = false;
       setIsLoadingMore(false);
     }
   }

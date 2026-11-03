@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { messagingService } from '@/features/messaging/api/messagingService';
@@ -36,6 +36,7 @@ export function TutorsSection() {
   const [hasMore, setHasMore] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const isLoadingMoreRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [openingAdultId, setOpeningAdultId] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -63,7 +64,10 @@ export function TutorsSection() {
   );
 
   async function loadMore() {
-    if (!hasMore || isLoadingMore || !nextCursor) return;
+    // La guarda real es la ref: `isLoadingMore` es estado y dos llamadas antes
+    // del siguiente render lo ven en false las dos (página repetida).
+    if (!hasMore || isLoadingMoreRef.current || !nextCursor) return;
+    isLoadingMoreRef.current = true;
     setIsLoadingMore(true);
     try {
       const page = await messagingService.listAdultCounterparts(nextCursor);
@@ -73,6 +77,7 @@ export function TutorsSection() {
     } catch {
       // Se puede reintentar con el mismo botón.
     } finally {
+      isLoadingMoreRef.current = false;
       setIsLoadingMore(false);
     }
   }
