@@ -1,0 +1,125 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../../shared/api/apiClient';
+import { familiesDirectory } from '../../../../shared/families/familiesDirectory';
+import type { GuardianRelationship, GuardianRole } from '../../../../shared/families/types';
+import { useAuth } from '../../../auth/context/AuthContext';
+import { familyService } from '../../api/familyService';
+import { ChildGuardians } from './ChildGuardians';
+
+vi.mock('../../../auth/context/AuthContext', () => ({ useAuth: vi.fn() }));
+vi.mock('../../../../shared/families/familiesDirectory', () => ({
+  familiesDirectory: { listGuardians: vi.fn() },
+}));
+vi.mock('../../api/familyService', () => ({
+  familyService: {
+    listChildInvitations: vi.fn(),
+    transferPrimary: vi.fn(),
+    revokeGuardian: vi.fn(),
+    inviteGuardian: vi.fn(),
+    cancelInvitation: vi.fn(),
+  },
+}));
+
+const listGuardians = vi.mocked(familiesDirectory.listGuardians);
+const transferPrimary = vi.mocked(familyService.transferPrimary);
+
+function guardian(id: string, alias: string, role: GuardianRole): GuardianRelationship {
+  return { id, guardian: { id: `user-${alias}`, alias }, role, status: 'ACTIVE', created_at: '2026-10-01T10:00:00Z' };
+}
+
+const ME_PRIMARY = guardian('rel-me', 'ana', 'PRIMARY');
+const OTHER_SECONDARY = guardian('rel-beto', 'beto', 'SECONDARY');
+
+function loggedInAs(alias: string) {
+  vi.mocked(useAuth).mockReturnValue({ session: { id: `user-${alias}`, alias, user_type: 'ADULT' } } as never);
+}
+
+beforeEach(() => {
+  listGuardians.mockReset();
+  transferPrimary.mockReset();
+  vi.mocked(familyService.listChildInvitations).mockReset().mockResolvedValue([]);
+});
+
+describe('ChildGuardians — transferir la tutela principal', () => {
+  it('el PRIMARY ve "Hacer principal" en cada tutor secundario, y no en sí mismo', async () => {
+    loggedInAs('ana');
+    listGuardians.mockResolvedValue([ME_PRIMARY, OTHER_SECONDARY]);
+
+    render(<ChildGuardians familyId="fam-1" childId="child-1" />);
+
+    expect(await screen.findByLabelText('Hacer principal a @beto')).toBeTruthy();
+    expect(screen.queryByLabelText('Hacer principal a @ana')).toBeNull();
+  });
+
+  it('un tutor secundario no ve la acción (el backend respondería 403)', async () => {
+    loggedInAs('beto');
+    listGuardians.mockResolvedValue([ME_PRIMARY, OTHER_SECONDARY]);
+
+    render(<ChildGuardians familyId="fam-1" childId="child-1" />);
+
+    await screen.findByText('@ana');
+    expect(screen.queryByText('Hacer principal')).toBeNull();
+  });
+
+  it('explica las consecuencias con el alias del nuevo principal y no llama al backend hasta confirmar', async () => {
+    loggedInAs('ana');
+    listGuardians.mockResolvedValue([ME_PRIMARY, OTHER_SECONDARY]);
+    render(<ChildGuardians familyId="fam-1" childId="child-1" />);
+
+    fireEvent.click(await screen.findByLabelText('Hacer principal a @beto'));
+
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.textContent).toContain('@beto será el tutor principal');
+    expect(dialog.textContent).toContain('pasar a ser tutor secundario');
+    expect(transferPrimary).not.toHaveBeenCalled();
+  });
+
+  it('cancelar cierra la confirmación sin transferir', async () => {
+    loggedInAs('ana');
+    listGuardians.mockResolvedValue([ME_PRIMARY, OTHER_SECONDARY]);
+    render(<ChildGuardians familyId="fam-1" childId="child-1" />);
+
+    fireEvent.click(await screen.findByLabelText('Hacer principal a @beto'));
+    fireEvent.click(screen.getByText('Cancelar'));
+
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(transferPrimary).not.toHaveBeenCalled();
+  });
+
+  it('confirmar transfiere con el id de la relación elegida y relee los tutores: el que transfirió pierde las acciones de PRIMARY', async () => {
+    loggedInAs('ana');
+    listGuardians.mockResolvedValueOnce([ME_PRIMARY, OTHER_SECONDARY]);
+    // Después de transferir, los roles están intercambiados.
+    listGuardians.mockResolvedValueOnce([guardian('rel-me', 'ana', 'SECONDARY'), guardian('rel-beto', 'beto', 'PRIMARY')]);
+    transferPrimary.mockResolvedValue(guardian('rel-beto', 'beto', 'PRIMARY'));
+    render(<ChildGuardians familyId="fam-1" childId="child-1" />);
+
+    fireEvent.click(await screen.findByLabelText('Hacer principal a @beto'));
+    fireEvent.click(screen.getByText('Transferir tutela principal'));
+
+    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(transferPrimary).toHaveBeenCalledWith('fam-1', 'child-1', 'rel-beto');
+    expect(listGuardians).toHaveBeenCalledTimes(2);
+    await screen.findByText('@beto');
+    expect(screen.queryByText('Hacer principal')).toBeNull();
+    expect(screen.queryByPlaceholderText('email del tutor a invitar')).toBeNull();
+  });
+
+  it('si el backend rechaza (409), muestra su mensaje, deja la confirmación abierta y NO relee ni cambia roles', async () => {
+    loggedInAs('ana');
+    listGuardians.mockResolvedValue([ME_PRIMARY, OTHER_SECONDARY]);
+    transferPrimary.mockRejectedValue(
+      new ApiError(409, 'El nuevo tutor principal debe ser un tutor secundario activo y elegible del menor.'),
+    );
+    render(<ChildGuardians familyId="fam-1" childId="child-1" />);
+
+    fireEvent.click(await screen.findByLabelText('Hacer principal a @beto'));
+    fireEvent.click(screen.getByText('Transferir tutela principal'));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('debe ser un tutor secundario activo');
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    expect(listGuardians).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Hacer principal a @beto')).toBeTruthy();
+  });
+});
