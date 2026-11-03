@@ -1,0 +1,48 @@
+@use '../../../../styles/variables' as *;
+
+.actions,
+.confirm {
+  display: flex;
+  align-items: center;
+  gap: $spacing-xs;
+  flex-wrap: wrap;
+}
+
+.confirmText {
+  font-size: 12px;
+  font-weight: 600;
+  color: $color-text;
+}
+
+.button,
+.approve {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-xs;
+  border-radius: $radius-full;
+  padding: $spacing-xs $spacing-md;
+  font-size: 12px;
+  font-weight: 700;
+  border: 2px solid $color-border;
+  background: $color-bg-alt;
+  color: $color-text;
+
+  &:disabled {
+    opacity: 0.6;
+  }
+}
+
+.button:hover:not(:disabled) {
+  border-color: $color-risk-red;
+  color: $color-risk-red;
+}
+
+.approve {
+  border-color: $color-primary;
+  background: $color-primary;
+  color: white;
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.05);
+  }
+}

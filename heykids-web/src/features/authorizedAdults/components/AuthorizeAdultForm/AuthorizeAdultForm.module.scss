@@ -1,0 +1,67 @@
+@use '../../../../styles/variables' as *;
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+}
+
+.label {
+  font-size: 13px;
+  font-weight: 700;
+  color: $color-text;
+}
+
+.row {
+  display: flex;
+  gap: $spacing-sm;
+  flex-wrap: wrap;
+}
+
+.input {
+  flex: 1;
+  min-width: 220px;
+  border-radius: $radius-sm;
+  border: 2px solid $color-bg;
+  padding: $spacing-xs $spacing-sm;
+  font-size: 13px;
+  font-weight: 600;
+  color: $color-text;
+
+  &:focus {
+    outline: none;
+    border-color: $color-primary;
+  }
+
+  &[aria-invalid='true'] {
+    border-color: $color-risk-red;
+  }
+}
+
+.submit {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-xs;
+  border-radius: $radius-sm;
+  border: none;
+  background: $color-primary;
+  color: white;
+  padding: $spacing-xs $spacing-md;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.05);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+  }
+}
+
+.error {
+  font-size: 12px;
+  font-weight: 600;
+  color: $color-risk-red;
+}

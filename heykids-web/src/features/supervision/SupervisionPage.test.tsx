@@ -32,7 +32,12 @@ function page(results: SupervisedConversation[]): CursorPage<SupervisedConversat
 }
 
 function setChildren(children: Child[], extra: { isLoading?: boolean; error?: string | null } = {}) {
-  directory.mockReturnValue({ children, isLoading: extra.isLoading ?? false, error: extra.error ?? null });
+  directory.mockReturnValue({
+    children,
+    familyIdByChild: {},
+    isLoading: extra.isLoading ?? false,
+    error: extra.error ?? null,
+  });
 }
 
 function renderAt(path: string) {

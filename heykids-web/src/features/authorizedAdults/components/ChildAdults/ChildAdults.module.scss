@@ -1,0 +1,74 @@
+@use '../../../../styles/variables' as *;
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+  border-radius: $radius-lg;
+  background: $color-bg-alt;
+  border: 1px solid $color-border;
+  padding: $spacing-lg;
+}
+
+.heading {
+  margin-top: $spacing-sm;
+  font-size: 15px;
+  font-weight: 800;
+  color: $color-text;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+}
+
+.status,
+.unavailable {
+  font-size: 13px;
+  color: $color-text-muted;
+}
+
+.notice {
+  border-radius: $radius-md;
+  background: rgba($color-primary, 0.12);
+  padding: $spacing-sm $spacing-md;
+  font-size: 13px;
+  font-weight: 600;
+  color: $color-text;
+}
+
+.history {
+  margin-top: $spacing-xs;
+  border-top: 1px solid $color-border;
+  padding-top: $spacing-sm;
+}
+
+.historySummary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: $color-primary-dark;
+}
+
+.historyList {
+  list-style: none;
+  margin: $spacing-sm 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+}
+
+.historyRow {
+  display: flex;
+  justify-content: space-between;
+  gap: $spacing-md;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: $color-text;
+}
+
+.historyMeta {
+  color: $color-text-muted;
+}

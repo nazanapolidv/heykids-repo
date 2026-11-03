@@ -1,0 +1,39 @@
+@use '../../styles/variables' as *;
+
+.children {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-sm;
+  margin-bottom: $spacing-md;
+}
+
+.chip {
+  border-radius: $radius-full;
+  border: 2px solid $color-border;
+  background: $color-bg-alt;
+  padding: $spacing-xs $spacing-md;
+  font-size: 13px;
+  font-weight: 700;
+  color: $color-text-muted;
+
+  &:hover {
+    border-color: $color-primary;
+    color: $color-primary-dark;
+  }
+}
+
+.chipActive {
+  border-color: $color-primary;
+  background: $color-primary;
+  color: white;
+
+  &:hover {
+    color: white;
+  }
+}
+
+.status,
+.unavailable {
+  font-size: 13px;
+  color: $color-text-muted;
+}

@@ -11,6 +11,7 @@ Esa funcionalidad vive únicamente en la app Mobile (React Native / Expo).
 3. **Dashboard de supervisión parental**:
    - Supervisión de solo lectura: el tutor lee las conversaciones de cada hijo (R-03, detrás de flag en el backend).
    - Bandeja de alertas (M7): qué hijo, cuándo y si ya se leyó; sin contenido, motivo ni nivel de riesgo.
+   - Adultos autorizados (RF-04, M4.5): un tutor autoriza a un adulto a chatear con UN hijo. Hacen falta la aceptación del adulto y la aprobación del tutor principal y de otro secundario; cualquier tutor puede suspender al instante, y revocar o reactivar también pide las dos aprobaciones. Detrás de `M45_ADULT_ADMIN_API_ENABLED` (apagado por defecto en el backend). El adulto se identifica por su "código" (su id de cuenta) porque el backend todavía no busca adultos por alias.
 4. **Gestión administrativa** de relaciones familiares y dispositivos vinculados.
 
 Todo lo que no entra en esta lista (chat, sesión de hijo, etc.) queda
@@ -44,6 +45,7 @@ src/
 │   ├── dashboard/              # shell del panel (DashboardLayout, Overview)
 │   ├── supervision/             # lectura de conversaciones de los hijos (R-03)
 │   ├── alerts/                   # bandeja de alertas (M7)
+│   ├── authorizedAdults/          # adultos autorizados por hijo (RF-04, M4.5)
 │   ├── family/                    # relaciones familiares, tutores secundarios
 │   └── devices/                    # dispositivos vinculados
 ├── styles/                  # design tokens y estilos globales
@@ -95,6 +97,7 @@ sí mismo un componente (ej. `AuthForm.module.scss`, usado por `LoginForm` y
 | `/dashboard`                | Tutor    | Resumen general                           |
 | `/dashboard/supervision`   | Tutor    | Conversaciones de los hijos (solo lectura)|
 | `/dashboard/alerts`         | Tutor    | Bandeja de alertas                        |
+| `/dashboard/adults`         | Tutor    | Adultos autorizados (y sus invitaciones)  |
 | `/dashboard/family`         | Tutor    | Gestión de hijos y tutores secundarios    |
 | `/dashboard/devices`        | Tutor    | Dispositivos vinculados                   |
 

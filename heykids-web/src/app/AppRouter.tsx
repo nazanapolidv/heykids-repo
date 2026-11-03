@@ -13,6 +13,7 @@ import { SupervisionPage } from '../features/supervision/SupervisionPage';
 import { SupervisedThreadPage } from '../features/supervision/SupervisedThreadPage';
 import { AlertsPage } from '../features/alerts/AlertsPage';
 import { ContactsPage } from '../features/contacts/ContactsPage';
+import { AuthorizedAdultsPage } from '../features/authorizedAdults/AuthorizedAdultsPage';
 import { ChatPage } from '../features/messaging/ChatPage';
 import { ChatThreadPage } from '../features/messaging/ChatThreadPage';
 import { FamilyPage } from '../features/family/FamilyPage';
@@ -58,6 +59,8 @@ export function AppRouter() {
               <Route path="/dashboard/supervision/:childId/:conversationId" element={<SupervisedThreadPage />} />
               <Route path="/dashboard/alerts" element={<AlertsPage />} />
               <Route path="/dashboard/contacts" element={<ContactsPage />} />
+              <Route path="/dashboard/adults" element={<AuthorizedAdultsPage />} />
+              <Route path="/dashboard/adults/:childId" element={<AuthorizedAdultsPage />} />
               <Route path="/dashboard/chat" element={<ChatPage />} />
               <Route path="/dashboard/chat/:conversationId" element={<ChatThreadPage />} />
               <Route path="/dashboard/family" element={<FamilyPage />} />

@@ -1,0 +1,94 @@
+@use '../../../../styles/variables' as *;
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+  margin-bottom: $spacing-md;
+  border-radius: $radius-lg;
+  background: $color-bg-alt;
+  border: 2px solid $color-primary;
+  padding: $spacing-md $spacing-lg;
+}
+
+.title {
+  font-size: 15px;
+  font-weight: 800;
+  color: $color-text;
+}
+
+.notice {
+  border-radius: $radius-md;
+  background: rgba($color-primary, 0.12);
+  padding: $spacing-sm $spacing-md;
+  font-size: 13px;
+  font-weight: 600;
+  color: $color-text;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-md;
+  flex-wrap: wrap;
+  border-radius: $radius-md;
+  background: $color-bg;
+  padding: $spacing-sm $spacing-md;
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.text {
+  font-size: 14px;
+  color: $color-text;
+}
+
+.meta {
+  font-size: 12px;
+  color: $color-text-muted;
+}
+
+.actions {
+  display: flex;
+  gap: $spacing-xs;
+}
+
+.accept,
+.reject {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-xs;
+  border-radius: $radius-full;
+  padding: $spacing-xs $spacing-md;
+  font-size: 12px;
+  font-weight: 700;
+  border: 2px solid $color-border;
+  background: $color-bg-alt;
+  color: $color-text;
+
+  &:disabled {
+    opacity: 0.6;
+  }
+}
+
+.accept {
+  border-color: $color-primary;
+  background: $color-primary;
+  color: white;
+}
+
+.reject:hover:not(:disabled) {
+  border-color: $color-risk-red;
+  color: $color-risk-red;
+}
