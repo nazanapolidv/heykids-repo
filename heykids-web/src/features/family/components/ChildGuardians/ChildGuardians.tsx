@@ -6,6 +6,7 @@ import { describeError } from '../../../../shared/api/describeError';
 import { ErrorNotice } from '../../../../shared/components/ErrorNotice';
 import { LoadingState } from '../../../../shared/components/LoadingState';
 import { familyService } from '../../api/familyService';
+import { ConfirmPanel } from '../ConfirmPanel';
 import { familiesDirectory } from '../../../../shared/families/familiesDirectory';
 import type { GuardianRelationship } from '../../../../shared/families/types';
 import type { GuardianInvitation } from '../../types';
@@ -18,9 +19,10 @@ interface ChildGuardiansProps {
 
 // Gestión de tutores de un hijo contra el contrato real de families (M2):
 // listar tutores activos, invitar un tutor secundario por email, cancelar
-// invitaciones pendientes y revocar un SECONDARY. Solo el PRIMARY actual del
-// hijo puede invitar/cancelar/revocar — el backend devuelve 403 si no lo es,
-// así que esas acciones se ocultan directamente en vez de mostrarlas rotas.
+// invitaciones pendientes, revocar un SECONDARY y transferirle la tutela
+// principal. Solo el PRIMARY actual del hijo puede invitar/cancelar/revocar/
+// transferir — el backend devuelve 403 si no lo es, así que esas acciones se
+// ocultan directamente en vez de mostrarlas rotas.
 
 export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
   const { session } = useAuth();
@@ -32,6 +34,9 @@ export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
   const [emailError, setEmailError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | null>(null);
   const [isInviting, setIsInviting] = useState(false);
+  const [transferTarget, setTransferTarget] = useState<GuardianRelationship | null>(null);
+  const [transferError, setTransferError] = useState<string | null>(null);
+  const [isTransferring, setIsTransferring] = useState(false);
 
   const isPrimary = guardians.some(
     (g) => g.guardian.id === session?.id && g.role === 'PRIMARY' && g.status === 'ACTIVE',
@@ -103,6 +108,28 @@ export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
     }
   }
 
+  // Los dos cambian de rol: quien transfiere queda como SECONDARY, así que se
+  // vuelve a leer todo (las acciones de PRIMARY desaparecen de esta pantalla).
+  async function handleTransfer() {
+    if (!transferTarget) return;
+    setTransferError(null);
+    setIsTransferring(true);
+    try {
+      await familyService.transferPrimary(familyId, childId, transferTarget.id);
+      setTransferTarget(null);
+      await load();
+    } catch (error) {
+      setTransferError(describeError(error));
+    } finally {
+      setIsTransferring(false);
+    }
+  }
+
+  function openTransfer(guardian: GuardianRelationship) {
+    setTransferError(null);
+    setTransferTarget(guardian);
+  }
+
   if (isLoading) return <LoadingState label="Cargando tutores…" />;
   if (loadError) return <ErrorNotice message={loadError} onRetry={load} />;
 
@@ -117,18 +144,39 @@ export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
             <span className={styles.alias}>@{guardian.guardian.alias}</span>
             <span className={styles.role}>{guardian.role === 'PRIMARY' ? 'Principal' : 'Secundario'}</span>
             {isPrimary && guardian.role === 'SECONDARY' && (
-              <button
-                type="button"
-                className={styles.iconButton}
-                onClick={() => handleRevoke(guardian.id)}
-                aria-label="Revocar tutor secundario"
-              >
-                <X size={14} />
-              </button>
+              <>
+                <button
+                  type="button"
+                  className={styles.textButton}
+                  onClick={() => openTransfer(guardian)}
+                  aria-label={`Hacer principal a @${guardian.guardian.alias}`}
+                >
+                  Hacer principal
+                </button>
+                <button
+                  type="button"
+                  className={styles.iconButton}
+                  onClick={() => handleRevoke(guardian.id)}
+                  aria-label="Revocar tutor secundario"
+                >
+                  <X size={14} />
+                </button>
+              </>
             )}
           </div>
         ))}
       </div>
+
+      {isPrimary && transferTarget && (
+        <ConfirmPanel
+          message={`Vas a pasar a ser tutor secundario de este hijo y @${transferTarget.guardian.alias} será el tutor principal. Solo el principal puede invitar o quitar tutores, aprobar contactos y resolver bloqueos. Para recuperar el rol, @${transferTarget.guardian.alias} tendría que transferírtelo.`}
+          confirmLabel="Transferir tutela principal"
+          onConfirm={handleTransfer}
+          onCancel={() => setTransferTarget(null)}
+          isBusy={isTransferring}
+          error={transferError}
+        />
+      )}
 
       {isPrimary && (
         <>

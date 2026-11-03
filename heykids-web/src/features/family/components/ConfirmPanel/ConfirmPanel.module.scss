@@ -1,0 +1,52 @@
+@use '../../../../styles/variables' as *;
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+  border-radius: $radius-sm;
+  border: 2px solid $color-accent-yellow;
+  background: rgba(245, 185, 66, 0.08);
+  padding: $spacing-sm $spacing-md;
+}
+
+.message {
+  font-size: 13px;
+  line-height: 1.45;
+  color: $color-text;
+}
+
+.error {
+  font-size: 13px;
+  font-weight: 600;
+  color: $color-risk-red;
+}
+
+.actions {
+  display: flex;
+  gap: $spacing-xs;
+}
+
+.confirm,
+.cancel {
+  border-radius: $radius-sm;
+  padding: $spacing-xs $spacing-md;
+  font-size: 13px;
+  font-weight: 700;
+
+  &:disabled {
+    opacity: 0.6;
+  }
+}
+
+.confirm {
+  border: none;
+  background: $color-primary;
+  color: white;
+}
+
+.cancel {
+  border: 2px solid $color-border;
+  background: white;
+  color: $color-text-muted;
+}

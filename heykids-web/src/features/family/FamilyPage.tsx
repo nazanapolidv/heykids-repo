@@ -8,6 +8,7 @@ import { familyService } from './api/familyService';
 import { AddChildForm } from './components/AddChildForm';
 import { ChildCard } from './components/ChildCard';
 import { ChildGuardians } from './components/ChildGuardians';
+import { FamilyManagement } from './components/FamilyManagement';
 import { ReceivedInvitations } from './components/ReceivedInvitations';
 import { familiesDirectory } from '../../shared/families/familiesDirectory';
 import type { Child, Family } from '../../shared/families/types';
@@ -28,9 +29,17 @@ export function FamilyPage() {
   const [families, setFamilies] = useState<Family[]>([]);
   const [selectedFamilyId, setSelectedFamilyId] = useState<string | null>(null);
   const [children, setChildren] = useState<Child[]>([]);
+  // Familia de la que ya se leyeron los hijos. Entre elegir una Family y que
+  // empiece su carga hay un render con children vacío que NO es "sin hijos":
+  // sin esto, se mostraría "Archivar familia vacía" por un instante.
+  const [childrenLoadedFor, setChildrenLoadedFor] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingChildren, setIsLoadingChildren] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Sube cuando la lista de Families cambia desde acá (archivar, salir): vuelve
+  // a leerla y, si el tutor se quedó sin ninguna, se le crea una nueva como
+  // la primera vez.
+  const [reloadCount, setReloadCount] = useState(0);
 
   useEffect(() => {
     if (!session) return;
@@ -58,7 +67,7 @@ export function FamilyPage() {
     return () => {
       cancelled = true;
     };
-  }, [session]);
+  }, [session, reloadCount]);
 
   useEffect(() => {
     if (!selectedFamilyId) return;
@@ -69,7 +78,10 @@ export function FamilyPage() {
       setIsLoadingChildren(true);
       try {
         const familyChildren = await familiesDirectory.listChildren(selectedFamilyId!);
-        if (!cancelled) setChildren(familyChildren);
+        if (!cancelled) {
+          setChildren(familyChildren);
+          setChildrenLoadedFor(selectedFamilyId!);
+        }
       } catch (error) {
         if (!cancelled) setLoadError(describeError(error));
       } finally {
@@ -83,9 +95,19 @@ export function FamilyPage() {
     };
   }, [selectedFamilyId]);
 
+  function handleFamiliesChanged() {
+    setIsLoading(true);
+    setSelectedFamilyId(null);
+    setChildren([]);
+    setChildrenLoadedFor(null);
+    setReloadCount((count) => count + 1);
+  }
+
   function handleChildCreated(child: Child) {
     setChildren((prev) => [...prev, child]);
   }
+
+  const childrenReady = childrenLoadedFor === selectedFamilyId && !isLoadingChildren;
 
   return (
     <div>
@@ -113,7 +135,7 @@ export function FamilyPage() {
 
           {isLoadingChildren && <LoadingState label="Cargando hijos…" />}
 
-          {!isLoadingChildren && (
+          {childrenReady && (
             <div className={styles.list}>
               {children.length === 0 && <p className={styles.empty}>Todavía no agregaste ningún hijo.</p>}
               {children.map((child) => (
@@ -125,6 +147,15 @@ export function FamilyPage() {
           )}
 
           {selectedFamilyId && <AddChildForm familyId={selectedFamilyId} onChildCreated={handleChildCreated} />}
+
+          {selectedFamilyId && childrenReady && (
+            <FamilyManagement
+              key={selectedFamilyId}
+              familyId={selectedFamilyId}
+              canArchive={children.length === 0 && families.length > 1}
+              onChanged={handleFamiliesChanged}
+            />
+          )}
         </>
       )}
     </div>
