@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '@/shared/api/apiClient';
 import type { PaginatedResponse } from '../types';
@@ -23,6 +23,7 @@ export function usePaginatedList<T>(fetchPage: (page: number) => Promise<Paginat
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isLoadingMoreRef = useRef(false);
 
   const reload = useCallback(async () => {
     setIsLoading(true);
@@ -45,7 +46,10 @@ export function usePaginatedList<T>(fetchPage: (page: number) => Promise<Paginat
   }, [reload]);
 
   async function loadMore() {
-    if (!hasMore || isLoadingMore) return;
+    // `isLoadingMore` es estado: dos llamadas antes del siguiente render lo ven
+    // en false las dos. La guarda real es la ref.
+    if (!hasMore || isLoadingMoreRef.current) return;
+    isLoadingMoreRef.current = true;
     setIsLoadingMore(true);
     try {
       const nextPage = page + 1;
@@ -56,6 +60,7 @@ export function usePaginatedList<T>(fetchPage: (page: number) => Promise<Paginat
     } catch {
       // Un fallo trayendo "más" no debe tirar abajo lo que ya se ve.
     } finally {
+      isLoadingMoreRef.current = false;
       setIsLoadingMore(false);
     }
   }
