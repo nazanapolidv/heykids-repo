@@ -8,6 +8,25 @@
   padding-top: $spacing-md;
 }
 
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: $spacing-sm;
+  margin-bottom: $spacing-xs;
+  border-radius: $radius-sm;
+  background: $color-bg-alt;
+  border: 1px solid $color-border;
+  padding: $spacing-xs $spacing-sm;
+  font-size: 13px;
+  color: $color-text-muted;
+}
+
+.noticeIcon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: $color-primary-dark;
+}
+
 .list {
   display: flex;
   flex-direction: column;

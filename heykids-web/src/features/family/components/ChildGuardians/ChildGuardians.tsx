@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { X } from 'lucide-react';
+import { Info, X } from 'lucide-react';
 import { useAuth } from '../../../auth/context/AuthContext';
 import { ApiError } from '../../../../shared/api/apiClient';
 import { describeError } from '../../../../shared/api/describeError';
@@ -136,8 +136,32 @@ export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
   const activeGuardians = guardians.filter((g) => g.status === 'ACTIVE');
   const pendingInvitations = invitations.filter((inv) => inv.status === 'PENDING');
 
+  // Doble tutela (R-01, docs/m4.5 §3.2): crear la cuenta del hijo no la
+  // habilita. Hasta que un SECONDARY acepte, el backend rechaza el chat con
+  // otros chicos; el chat con su tutor sigue funcionando (§5.3). El backend no
+  // expone ese estado, así que se deduce de los tutores activos.
+  const needsSecondGuardian = !activeGuardians.some((g) => g.role === 'SECONDARY');
+
+  let nextStep = 'El tutor principal puede invitarlo desde esta pantalla.';
+  if (isPrimary) {
+    nextStep =
+      pendingInvitations.length > 0
+        ? 'Ya hay una invitación pendiente: falta que la acepten.'
+        : 'Invitalo acá abajo con su email.';
+  }
+
   return (
     <div className={styles.wrapper}>
+      {needsSecondGuardian && (
+        <div className={styles.notice} role="note">
+          <Info size={16} className={styles.noticeIcon} />
+          <p>
+            Esta cuenta todavía no está habilitada para chatear con otros chicos: necesita un segundo tutor. Mientras
+            tanto, solo puede chatear con su tutor. {nextStep}
+          </p>
+        </div>
+      )}
+
       <div className={styles.list}>
         {activeGuardians.map((guardian) => (
           <div key={guardian.id} className={styles.row}>

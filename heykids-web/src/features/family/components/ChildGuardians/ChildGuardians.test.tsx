@@ -41,6 +41,68 @@ beforeEach(() => {
   vi.mocked(familyService.listChildInvitations).mockReset().mockResolvedValue([]);
 });
 
+describe('ChildGuardians — aviso de cuenta todavía no habilitada (doble tutela)', () => {
+  const PENDING_INVITATION = {
+    id: 'inv-1',
+    invitee: { id: 'user-caro', alias: 'caro' },
+    status: 'PENDING',
+  } as never;
+
+  it('con un solo tutor avisa que no puede chatear con otros chicos y le dice al PRIMARY que invite', async () => {
+    loggedInAs('ana');
+    listGuardians.mockResolvedValue([ME_PRIMARY]);
+
+    render(<ChildGuardians familyId="fam-1" childId="child-1" />);
+
+    const notice = await screen.findByRole('note');
+    expect(notice.textContent).toContain('todavía no está habilitada para chatear con otros chicos');
+    expect(notice.textContent).toContain('solo puede chatear con su tutor');
+    expect(notice.textContent).toContain('Invitalo acá abajo');
+  });
+
+  it('con una invitación pendiente dice que falta aceptarla, no que invite de nuevo', async () => {
+    loggedInAs('ana');
+    listGuardians.mockResolvedValue([ME_PRIMARY]);
+    vi.mocked(familyService.listChildInvitations).mockResolvedValue([PENDING_INVITATION]);
+
+    render(<ChildGuardians familyId="fam-1" childId="child-1" />);
+
+    const notice = await screen.findByRole('note');
+    expect(notice.textContent).toContain('falta que la acepten');
+    expect(notice.textContent).not.toContain('Invitalo');
+  });
+
+  it('un SECONDARY revocado no cuenta como segundo tutor', async () => {
+    loggedInAs('ana');
+    listGuardians.mockResolvedValue([ME_PRIMARY, { ...OTHER_SECONDARY, status: 'REVOKED' } as never]);
+
+    render(<ChildGuardians familyId="fam-1" childId="child-1" />);
+
+    expect(await screen.findByRole('note')).toBeTruthy();
+  });
+
+  it('a quien no es el PRIMARY no le pide invitar (no puede): le dice quién puede', async () => {
+    loggedInAs('dani');
+    listGuardians.mockResolvedValue([ME_PRIMARY]);
+
+    render(<ChildGuardians familyId="fam-1" childId="child-1" />);
+
+    const notice = await screen.findByRole('note');
+    expect(notice.textContent).toContain('El tutor principal puede invitarlo');
+    expect(notice.textContent).not.toContain('Invitalo acá abajo');
+  });
+
+  it('con PRIMARY y SECONDARY activos no hay aviso', async () => {
+    loggedInAs('ana');
+    listGuardians.mockResolvedValue([ME_PRIMARY, OTHER_SECONDARY]);
+
+    render(<ChildGuardians familyId="fam-1" childId="child-1" />);
+
+    await screen.findByText('@beto');
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+});
+
 describe('ChildGuardians — transferir la tutela principal', () => {
   it('el PRIMARY ve "Hacer principal" en cada tutor secundario, y no en sí mismo', async () => {
     loggedInAs('ana');
