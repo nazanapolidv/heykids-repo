@@ -340,3 +340,10 @@ Estos ajustes corresponden a los commits locales `e130736` y `0d99d56`.
 Regresión backend: **1.776/1.776 aprobadas**.
 
 Todavía no están desplegados en staging.
+
+---
+
+## Contrato complementario M4.5 — adultos autorizados
+
+Las operaciones administrativas de contactos adultos están documentadas en [Contrato M4.5 para Nazareno](m8-contrato-adultos-autorizados-nazareno.md).
+Este contrato es independiente de la API de supervisión de conversaciones.
