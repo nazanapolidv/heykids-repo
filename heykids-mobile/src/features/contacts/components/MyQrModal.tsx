@@ -49,7 +49,6 @@ export function MyQrModal({ visible, onClose }: MyQrModalProps) {
       setToken(null);
       setError(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
   useEffect(() => {

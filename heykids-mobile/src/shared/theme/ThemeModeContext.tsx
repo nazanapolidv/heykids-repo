@@ -27,7 +27,6 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
         setThemeModeState(stored);
       }
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function setThemeMode(mode: ThemeMode) {
