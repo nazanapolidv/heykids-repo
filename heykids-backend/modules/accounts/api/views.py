@@ -67,6 +67,30 @@ def _delete_refresh_cookie(response):
         samesite=settings.AUTH_REFRESH_COOKIE_SAMESITE,
     )
 
+class SessionCurrentUserView(APIView):
+    """
+    Recupera la identidad mínima de la sesión autenticada.
+
+    Válido para ADULT y CHILD.
+    No expone credenciales ni tokens.
+    """
+
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        response = Response(
+            SessionUserSerializer(request.user).data,
+            status=status.HTTP_200_OK,
+        )
+
+        response["Cache-Control"] = (
+            "private, no-store, max-age=0"
+        )
+        response["Pragma"] = "no-cache"
+
+        return response
+
+
 class AdultRegisterView(APIView):
     """
     Registra una nueva cuenta adulta.

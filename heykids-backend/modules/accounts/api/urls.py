@@ -10,6 +10,7 @@ from .views import (
     SessionMobileLogoutView,
     SessionMobileRefreshView,
     SessionWebLogoutView,
+    SessionCurrentUserView,
     SessionWebRefreshView,
     csrf_token_view,
 )
@@ -18,6 +19,11 @@ app_name = "accounts"
 
 
 urlpatterns = [
+    path(
+        "me/",
+        SessionCurrentUserView.as_view(),
+        name="session-me",
+    ),
     path(
         "adults/register/",
         AdultRegisterView.as_view(),
