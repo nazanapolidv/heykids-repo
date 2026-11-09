@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 
 import { messagingService, type ConversationChannel } from '@/features/messaging/api/messagingService';
+import { SupervisionNotice } from '@/features/messaging/components/SupervisionNotice';
 import { useMessagingRealtime } from '@/features/messaging/realtime/MessagingRealtimeProvider';
 import type { MessageItem } from '@/features/messaging/types';
 import { ApiError } from '@/shared/api/apiClient';
@@ -225,6 +226,8 @@ export function ChatModal({
           <ThemedText style={[styles.headerTitle, { color: text }]}>@{counterpartAlias}</ThemedText>
           <View style={{ width: 48 }} />
         </View>
+
+        <SupervisionNotice variant="chat" />
 
         {isLoading ? (
           <ActivityIndicator color={BrandColors.primary} style={{ marginTop: Spacing.xl }} />

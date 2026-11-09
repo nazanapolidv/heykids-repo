@@ -18,6 +18,7 @@ const MAPPING = {
   'person.2.fill': 'people',
   'person.crop.circle.fill': 'account-circle',
   'chevron.right': 'chevron-right',
+  'eye.fill': 'visibility',
 } as IconMapping;
 
 /**

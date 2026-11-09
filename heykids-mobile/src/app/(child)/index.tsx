@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ChatModal } from '@/features/messaging/components/ChatModal';
+import { SupervisionNotice } from '@/features/messaging/components/SupervisionNotice';
 import { TutorsSection } from '@/features/messaging/components/TutorsSection';
 import { useMessagingRealtime } from '@/features/messaging/realtime/MessagingRealtimeProvider';
 import { messagingService } from '@/features/messaging/api/messagingService';
@@ -100,6 +101,8 @@ export default function ChatsScreen() {
     <>
       <ScrollView style={{ backgroundColor: background }} contentContainerStyle={styles.container}>
         <ThemedText type="title">Chats</ThemedText>
+
+        <SupervisionNotice />
 
         <TutorsSection />
 
