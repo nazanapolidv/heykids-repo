@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../../shared/api/apiClient';
 import { supervisionService } from '../../api/supervisionService';
-import { NOT_AVAILABLE_MESSAGE } from '../../errors';
+import { FEATURE_DISABLED_MESSAGE, NOT_AVAILABLE_MESSAGE } from '../../errors';
 import type { CursorPage, SupervisedConversation } from '../../types';
 import { ChildConversations } from './ChildConversations';
 
@@ -65,6 +65,19 @@ describe('ChildConversations', () => {
 
     const notice = await screen.findByText(NOT_AVAILABLE_MESSAGE);
     expect(notice.getAttribute('role')).toBe('status');
+    expect(screen.queryByText('Reintentar')).toBeNull();
+  });
+
+  it('403 feature_disabled dice que la supervisión todavía no está habilitada, sin reintentar', async () => {
+    listConversations.mockRejectedValue(
+      new ApiError(403, 'Funcionalidad no disponible.', { error: { code: 'feature_disabled', detail: 'x' } }),
+    );
+
+    render(renderFor('child-1', 'ana'));
+
+    const notice = await screen.findByText(FEATURE_DISABLED_MESSAGE);
+    expect(notice.getAttribute('role')).toBe('status');
+    expect(screen.queryByText(NOT_AVAILABLE_MESSAGE)).toBeNull();
     expect(screen.queryByText('Reintentar')).toBeNull();
   });
 

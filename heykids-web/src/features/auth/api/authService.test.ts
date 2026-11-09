@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { setAccessToken } from '../../../shared/api/apiClient';
 import { jsonResponse, mockFetch } from '../../../test/http';
 import { authService } from './authService';
 
@@ -51,5 +52,44 @@ describe('authService', () => {
 
     expect(calls[1].url.endsWith('/v1/accounts/session/logout/web/')).toBe(true);
     expect(calls[1].headers['X-CSRFToken']).toBe('csrf-2');
+  });
+
+  it('me pregunta quién es la sesión con el access en el header', async () => {
+    const calls = mockFetch(() => jsonResponse(200, USER));
+    setAccessToken('jwt-1');
+
+    const result = await authService.me();
+
+    expect(calls[0].method).toBe('GET');
+    expect(calls[0].url.endsWith('/v1/accounts/me/')).toBe(true);
+    expect(calls[0].headers.Authorization).toBe('Bearer jwt-1');
+    expect(result).toEqual(USER);
+    setAccessToken(null);
+  });
+
+  it('un 401 en el login (credenciales malas) no intenta renovar ninguna sesión', async () => {
+    const calls = mockFetch((call) =>
+      call.url.endsWith('/session/csrf/')
+        ? jsonResponse(200, { csrf_token: 'csrf-1' })
+        : jsonResponse(401, { detail: 'Credenciales inválidas.' }),
+    );
+    setAccessToken('access-de-otra-sesion');
+
+    await expect(authService.login({ email: 'a@b.com', password: 'mal' })).rejects.toMatchObject({ status: 401 });
+
+    expect(calls.some((c) => c.url.endsWith('/session/refresh/web/'))).toBe(false);
+    setAccessToken(null);
+  });
+
+  it('un 401 al cerrar sesión (access ya vencido) tampoco intenta renovar', async () => {
+    const calls = mockFetch((call) =>
+      call.url.endsWith('/session/csrf/') ? jsonResponse(200, { csrf_token: 'c' }) : jsonResponse(401, {}),
+    );
+    setAccessToken('access-vencido');
+
+    await expect(authService.logout()).rejects.toMatchObject({ status: 401 });
+
+    expect(calls.some((c) => c.url.endsWith('/session/refresh/web/'))).toBe(false);
+    setAccessToken(null);
   });
 });

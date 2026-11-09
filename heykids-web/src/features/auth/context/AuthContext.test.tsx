@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { apiClient, setAccessToken } from '../../../shared/api/apiClient';
 import { jsonResponse, mockFetch, type RecordedCall } from '../../../test/http';
@@ -16,14 +16,25 @@ function path(call: RecordedCall) {
 }
 
 // Backend simulado mínimo: CSRF siempre responde; el resto lo decide cada test.
+// Salvo que el test diga otra cosa, no hay sesión previa que restaurar (el
+// refresh responde 401, como sin cookie).
 function backend(handlers: Record<string, (call: RecordedCall) => Response>) {
   return mockFetch((call) => {
     const route = `${call.method} ${path(call)}`;
     if (route === 'GET /v1/accounts/session/csrf/') return jsonResponse(200, { csrf_token: 'csrf' });
+    if (route === 'POST /v1/accounts/session/refresh/web/' && !handlers[route]) return jsonResponse(401, {});
     const handler = handlers[route];
     if (!handler) throw new Error(`ruta no simulada: ${route}`);
     return handler(call);
   });
+}
+
+// Monta el provider y espera a que termine la restauración inicial, para que no
+// se mezcle con lo que cada test hace después.
+async function mountAuth() {
+  const hook = renderHook(() => useAuth(), { wrapper });
+  await waitFor(() => expect(hook.result.current.isRestoring).toBe(false));
+  return hook;
 }
 
 afterEach(() => {
@@ -31,8 +42,9 @@ afterEach(() => {
 });
 
 describe('AuthProvider', () => {
-  it('arranca sin sesión', () => {
-    const { result } = renderHook(() => useAuth(), { wrapper });
+  it('arranca sin sesión', async () => {
+    backend({});
+    const { result } = await mountAuth();
 
     expect(result.current.session).toBeNull();
     expect(result.current.isLoading).toBe(false);
@@ -43,7 +55,7 @@ describe('AuthProvider', () => {
       'POST /v1/accounts/adults/login/web/': () => jsonResponse(200, { access: 'jwt-1', user: USER }),
       'GET /v1/algo/': () => jsonResponse(200, {}),
     });
-    const { result } = renderHook(() => useAuth(), { wrapper });
+    const { result } = await mountAuth();
 
     await act(() => result.current.login('ana@example.com', 'secreto123'));
     await apiClient.get('/v1/algo/');
@@ -57,7 +69,7 @@ describe('AuthProvider', () => {
     backend({
       'POST /v1/accounts/adults/login/web/': () => jsonResponse(400, { detail: 'Credenciales inválidas.' }),
     });
-    const { result } = renderHook(() => useAuth(), { wrapper });
+    const { result } = await mountAuth();
 
     await act(async () => {
       await expect(result.current.login('ana@example.com', 'mal')).rejects.toMatchObject({
@@ -76,7 +88,7 @@ describe('AuthProvider', () => {
       'POST /v1/accounts/session/logout/web/': () => jsonResponse(204),
       'GET /v1/algo/': () => jsonResponse(200, {}),
     });
-    const { result } = renderHook(() => useAuth(), { wrapper });
+    const { result } = await mountAuth();
     await act(() => result.current.login('ana@example.com', 'secreto123'));
 
     await act(() => result.current.logout());
@@ -92,7 +104,7 @@ describe('AuthProvider', () => {
       'POST /v1/accounts/session/logout/web/': () => jsonResponse(500, { detail: 'boom' }),
       'GET /v1/algo/': () => jsonResponse(200, {}),
     });
-    const { result } = renderHook(() => useAuth(), { wrapper });
+    const { result } = await mountAuth();
     await act(() => result.current.login('ana@example.com', 'secreto123'));
 
     await act(async () => {
@@ -110,7 +122,7 @@ describe('AuthProvider', () => {
         'POST /v1/accounts/adults/register/': () => jsonResponse(201, { id: 'u1' }),
         'POST /v1/accounts/adults/login/web/': () => jsonResponse(200, { access: 'jwt-1', user: USER }),
       });
-      const { result } = renderHook(() => useAuth(), { wrapper });
+      const { result } = await mountAuth();
 
       await act(() => result.current.registerPrimaryTutor({ email: 'ana@example.com', password: 'secreto123' }));
 
@@ -129,7 +141,7 @@ describe('AuthProvider', () => {
           ++attempts === 1 ? jsonResponse(400, { alias: ['Ya existe.'] }) : jsonResponse(201, { id: 'u1' }),
         'POST /v1/accounts/adults/login/web/': () => jsonResponse(200, { access: 'jwt-1', user: USER }),
       });
-      const { result } = renderHook(() => useAuth(), { wrapper });
+      const { result } = await mountAuth();
 
       await act(() => result.current.registerPrimaryTutor({ email: 'ana@example.com', password: 'secreto123' }));
 
@@ -141,7 +153,7 @@ describe('AuthProvider', () => {
       const calls = backend({
         'POST /v1/accounts/adults/register/': () => jsonResponse(400, { alias: ['Ya existe.'] }),
       });
-      const { result } = renderHook(() => useAuth(), { wrapper });
+      const { result } = await mountAuth();
 
       await act(async () => {
         await expect(
@@ -158,7 +170,7 @@ describe('AuthProvider', () => {
       const calls = backend({
         'POST /v1/accounts/adults/register/': () => jsonResponse(400, { email: ['Ya está registrado.'] }),
       });
-      const { result } = renderHook(() => useAuth(), { wrapper });
+      const { result } = await mountAuth();
 
       await act(async () => {
         await expect(
