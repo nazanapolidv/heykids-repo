@@ -130,9 +130,13 @@ class M8SupervisionLiveHTTPTests(LiveServerTestCase):
             headers.get("Cache-Control", "").lower(),
         )
 
-        data = json.loads(raw.decode("utf-8")) if (
-            status_code == 200 and raw
-        ) else {}
+        data = (
+            json.loads(raw.decode("utf-8"))
+            if raw and "application/json" in headers.get(
+                "Content-Type", ""
+            )
+            else {}
+        )
 
         return status_code, data
 
@@ -248,9 +252,13 @@ class M8SupervisionLiveHTTPTests(LiveServerTestCase):
         self.assertGreater(AuditEvent.objects.count(), audits_before)
 
     @override_settings(M45_SUPERVISION_API_ENABLED=False)
-    def test_disabled_flag_hides_endpoint_over_http(self):
-        status_code, _ = self.http_get(
+    def test_disabled_flag_is_distinguishable_over_http(self):
+        status_code, data = self.http_get(
             self.primary,
             self.list_url(),
         )
-        self.assertEqual(status_code, 404)
+        self.assertEqual(status_code, 403)
+        self.assertEqual(
+            data["error"]["code"],
+            "feature_disabled",
+        )
