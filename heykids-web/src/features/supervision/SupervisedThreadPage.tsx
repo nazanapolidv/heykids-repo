@@ -9,7 +9,7 @@ import { useChildDirectory } from '../../shared/families/useChildDirectory';
 import { supervisionService } from './api/supervisionService';
 import { SupervisionNotice } from './components/SupervisionNotice';
 import { conversationTypeLabel } from './conversationTypeLabel';
-import { NOT_AVAILABLE_MESSAGE, describeSupervisionError, isNotAvailable } from './errors';
+import { describeSupervisionError, isNotAvailable } from './errors';
 import type { SupervisedConversation, SupervisedMessage } from './types';
 import styles from './SupervisedThreadPage.module.scss';
 
@@ -174,7 +174,7 @@ function SupervisedThread({ childId, conversationId }: SupervisedThreadProps) {
 
       {!isLoading && loadError !== null && isNotAvailable(loadError) && (
         <p className={styles.unavailable} role="status">
-          {NOT_AVAILABLE_MESSAGE}
+          {describeSupervisionError(loadError)}
         </p>
       )}
       {!isLoading && loadError !== null && !isNotAvailable(loadError) && (

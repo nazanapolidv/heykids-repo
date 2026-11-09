@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ErrorNotice } from '../../../../shared/components/ErrorNotice';
 import { LoadingState } from '../../../../shared/components/LoadingState';
 import { supervisionService } from '../../api/supervisionService';
-import { NOT_AVAILABLE_MESSAGE, describeSupervisionError, isNotAvailable } from '../../errors';
+import { describeSupervisionError, isNotAvailable } from '../../errors';
 import type { SupervisedConversation } from '../../types';
 import { SupervisedConversationItem } from '../SupervisedConversationItem';
 import styles from './ChildConversations.module.scss';
@@ -81,12 +81,12 @@ export function ChildConversations({ childId, childAlias }: ChildConversationsPr
   if (isLoading) return <LoadingState label="Cargando conversaciones…" />;
 
   if (loadError) {
-    // Flag apagado o sin acceso (el backend no los distingue): no es un fallo
+    // Flag apagado (403 feature_disabled) o sin acceso (404): no es un fallo
     // transitorio ni hay nada que reintentar.
     if (isNotAvailable(loadError)) {
       return (
         <p className={styles.unavailable} role="status">
-          {NOT_AVAILABLE_MESSAGE}
+          {describeSupervisionError(loadError)}
         </p>
       );
     }

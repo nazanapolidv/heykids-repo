@@ -6,9 +6,9 @@ import { LoadingState } from '../shared/components/LoadingState';
 // posible en Web: Tutor Principal o Secundario — no hace falta chequeo de
 // rol adicional, cualquier sesión válida en Web es de un tutor.
 export function ProtectedRoute() {
-  const { session, isLoading } = useAuth();
+  const { session, isRestoring } = useAuth();
 
-  if (isLoading) {
+  if (isRestoring) {
     return <LoadingState />;
   }
 

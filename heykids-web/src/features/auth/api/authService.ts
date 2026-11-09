@@ -36,7 +36,9 @@ interface WebLoginResponse {
 }
 
 async function getCsrfToken(): Promise<string> {
-  const { csrf_token } = await apiClient.get<{ csrf_token: string }>(`${ACCOUNTS_BASE}/session/csrf/`);
+  const { csrf_token } = await apiClient.get<{ csrf_token: string }>(`${ACCOUNTS_BASE}/session/csrf/`, {
+    skipAuthRefresh: true,
+  });
   return csrf_token;
 }
 
@@ -44,12 +46,13 @@ export const authService = {
   // No inicia sesión: el backend no emite tokens en el registro. Hay que
   // loguearse aparte con las mismas credenciales (ver AuthContext).
   register: (payload: RegisterAdultPayload) =>
-    apiClient.post<RegisterAdultResponse>(`${ACCOUNTS_BASE}/adults/register/`, payload),
+    apiClient.post<RegisterAdultResponse>(`${ACCOUNTS_BASE}/adults/register/`, payload, { skipAuthRefresh: true }),
 
   login: async (payload: AdultLoginPayload) => {
     const csrfToken = await getCsrfToken();
     return apiClient.post<WebLoginResponse>(`${ACCOUNTS_BASE}/adults/login/web/`, payload, {
       headers: { 'X-CSRFToken': csrfToken },
+      skipAuthRefresh: true,
     });
   },
 
@@ -57,6 +60,13 @@ export const authService = {
     const csrfToken = await getCsrfToken();
     await apiClient.post<void>(`${ACCOUNTS_BASE}/session/logout/web/`, undefined, {
       headers: { 'X-CSRFToken': csrfToken },
+      skipAuthRefresh: true,
     });
   },
+
+  // Quién es la sesión actual. El refresh web devuelve solo `access` (sin
+  // alias), así que al recargar la página la identidad se reconstruye con esto.
+  // Válido también para una cuenta CHILD: la Web es solo de adultos, así que
+  // quien llama debe descartar cualquier otro user_type.
+  me: () => apiClient.get<AuthUser>(`${ACCOUNTS_BASE}/me/`),
 };
