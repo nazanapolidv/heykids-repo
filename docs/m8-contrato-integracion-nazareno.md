@@ -5,9 +5,9 @@
 |---|---|
 | Responsable backend / seguridad | Nicolás |
 | Responsable de interfaces Web / Mobile | Nazareno |
-| Estado | **BORRADOR para integración**, paginaciones y serializers principales de Families/Contacts verificados; pendientes campos de tutelas, errores HTTP efectivos y configuración de API base. |
-| Rama de backend | `feat/m8-supervision`, commit local `3a74d86` (sin push/despliegue verificados). |
-| Validación local | 1.764/1.764 pruebas backend, 179/179 Alerts, 19/19 supervisión dirigida. |
+| Estado | Contrato actualizado para integración; pendientes QA conjunto, staging y revisión R-04. |
+| Rama de backend | `feat/m8-supervision`, commit técnico de referencia `0d99d56`. Sin merge ni staging M8. |
+| Validación local | Backend 1.776/1.776; Messaging 54/54; sin migraciones. |
 | API base Django | Prefijo de rutas `/api/v1/` (no confundir con el `VITE_API_BASE_URL` efectivo del cliente). |
 
 > **Importante:** Web ya contiene mocks de niveles de supervisión y alertas, junto con servicios apuntando a rutas antiguas o hipotéticas. **No utilizar esos endpoints** como contrato de backend. El objetivo MVP aprobado es la **lectura completa**, no niveles configurables `FULL/MODERATE/EXCEPTIONS`.
@@ -16,7 +16,7 @@
 
 ## 1. Autenticación y permisos
 
-- Todas las consultas descritas requieren sesión adulta autenticada y cuenta activa. Web mantiene access token en memoria y refresh mediante cookie HttpOnly; Mobile utiliza mecanismos de token/almacenamiento seguro existentes.
+- Las consultas de supervisión, Families, Contacts y Alerts para tutores requieren sesión adulta autenticada y cuenta activa. El endpoint `/accounts/me/` también admite CHILD con JWT válido y cuenta activa. Web mantiene access token en memoria y refresh mediante cookie HttpOnly; Mobile utiliza mecanismos de token/almacenamiento seguro existentes.
 - Las rutas de supervisión de Messaging exigen tutela `PRIMARY` o `SECONDARY` vigente **sobre el menor consultado**. Ser adulto o pertenecer a la familia no basta.
 - Las rutas de alertas exigen, además, **`AlertRecipient` vigente y autorización específica de M7**; estar tutelando un menor no da acceso automático a todas sus alertas históricas.
 - Los endpoints de Contacts mantienen autorizaciones propias del módulo. No inferir permisos cruzados desde Families.
@@ -58,7 +58,7 @@ El hook Web `useSupervisedChildren()` ya consulta Families y tutelas; reutilizar
 
 ## 3. Mensajería supervisada — R-03
 
-**Feature flag:** `M45_SUPERVISION_API_ENABLED` vale `False` por defecto. Cuando está deshabilitada, la API devuelve **404** incluso antes de autenticar. No asumir que está activa en staging.
+**Feature flag:** `M45_SUPERVISION_API_ENABLED=False` por defecto. Adulto activo autenticado con flag OFF: `403/feature_disabled`. Solicitantes no elegibles: `404/resource_not_found`.
 
 ### 3.1. Listar conversaciones
 
@@ -72,7 +72,7 @@ Respuesta HTTP 200 (estructura verificada):
 ```ts
 export type SupervisedConversation = {
   id: string;
-  conversation_type: string;  // valores de dominio: CHILD_CHILD, CHILD_GUARDIAN, CHILD_AUTHORIZED_ADULT
+  conversation_type: 'CHILD_CHILD' | 'CHILD_ADULT';
   counterpart_alias: string;
   created_at: string;         // ISO 8601
   last_message_at: string | null;
@@ -264,7 +264,7 @@ La navegación Web existente ya incluye `/dashboard/supervision`, `/dashboard/al
 | Cambio de menor | Cancelar/ignorar resultados tardíos del menor anterior y reiniciar estado/paginación. |
 | Error 5xx / caída de red | Mostrar fallo honesto sin sustituirlo por datos falsos o de otra sesión. |
 
-**Códigos exactos de error por tipo de fallo** (401/403/404/400 y envelope DRF/Messaging) **pendientes de inspección puntual y smoke HTTP autenticado**. No asignar códigos específicos sin revisar `translate_messaging_error`, los permisos y el comportamiento concreto. Los endpoints de Mensajería generan mensajes de error con `error` en algunos casos; `apiClient` ya admite `data.detail` o `data.error.detail`.
+**Códigos HTTP de Messaging confirmados:** ver la adenda M8.4 al final del documento. La tabla no incluye todos los errores de Families, Contacts o Alerts.
 
 Tener presente que `Cache-Control: no-store` protege el transporte HTTP pero **no elimina** automáticamente estados React, historial de navegación, capturas de pantalla ni promesas asíncronas pendientes.
 
@@ -292,3 +292,51 @@ Tener presente que `Cache-Control: no-store` protege el transporte HTTP pero **n
 - [ ] Coordinar ventana de activación de flag y pruebas con datos sintéticos antes de staging.
 - [ ] Revisar y aprobar con Nazareno UX para revocación, caché, suspensión de red, protección de contenido descifrado y navegación parental Mobile.
 - [ ] Hacer commit de los documentos tras revisión y contrastar este contrato con el repositorio correspondiente.
+
+
+---
+
+## Adenda de contrato M8.4 — 09/11/2026
+
+### Restauración de sesión Web
+
+Endpoint: `GET /api/v1/accounts/me/`
+
+Autenticación: `Authorization: Bearer <access_token>`
+
+Respuesta HTTP 200: objeto JSON con `id`, `alias` y `user_type` (`ADULT` o `CHILD`).
+
+Sin token válido o con cuenta inactiva: HTTP 401.
+
+El refresh Web continúa devolviendo únicamente `access`. Después del refresh, Web debe consultar `/accounts/me/` para reconstruir la identidad.
+
+La respuesta incorpora `Cache-Control: no-store`.
+
+### Tipos de conversación
+
+El campo `conversation_type` admite:
+
+- `CHILD_CHILD`
+- `CHILD_ADULT`
+
+`CHILD_GUARDIAN` y `CHILD_AUTHORIZED_ADULT` son modalidades funcionales, no valores serializados.
+
+No inferir el rol del interlocutor a partir de `CHILD_ADULT`.
+
+### Errores HTTP confirmados
+
+| Situación | HTTP | error.code |
+|---|---|---|
+| Supervisión ON, sin JWT | 401 | authentication_failed |
+| Supervisión OFF, adulto autenticado activo | 403 | feature_disabled |
+| Supervisión OFF, solicitante no elegible | 404 | resource_not_found |
+| Supervisión ON, recurso fuera de alcance | 404 | resource_not_found |
+| Método HTTP no permitido | 405 | method_not_allowed |
+
+Los errores de Messaging mantienen el formato de objeto `error` con `code` y `detail`.
+
+Estos ajustes corresponden a los commits locales `e130736` y `0d99d56`.
+
+Regresión backend: **1.776/1.776 aprobadas**.
+
+Todavía no están desplegados en staging.

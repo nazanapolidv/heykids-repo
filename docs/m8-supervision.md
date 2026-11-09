@@ -7,9 +7,9 @@
 | Milestone | **M8 — Supervision**. |
 | Documento canónico | `docs/m8-supervision.md` del repositorio `heykids-repo` (versión de trabajo incorporada al repositorio). |
 | Estado al corte | **EN DESARROLLO.** Filtro de Alerts integrado, contratos publicados y validaciones HTTP locales (anónimas y autenticadas) aprobadas. Integración Web/Mobile, validación autenticada de staging, revisión R-04 y cierre pendientes. |
-| Rama / último commit verificado | `feat/m8-supervision` / **`1cec03f`** (commit de referencia de las pruebas HTTP). `origin/feat/m8-supervision` en **`cb487a3`** al último checkpoint: falta publicar `1cec03f`. No hay merge a `main`. |
+| Rama / último commit verificado | `feat/m8-supervision`, commit técnico de referencia `0d99d56`. Sin merge ni despliegue M8 en staging. |
 | Base | `main` en `fb666b9`, con M1–M7 integrados según las verificaciones del proyecto. |
-| Evidencia local | **179/179 Alerts** y **19/19** pruebas dirigidas M4.5; **5/5** comprobaciones HTTP anónimas; **3/3** pruebas HTTP reales autenticadas; **1.767/1.767** regresión completa (`849,237 s`); `makemigrations --check --dry-run`: `No changes detected`. |
+| Evidencia local | Regresión **1.776/1.776**, Messaging **54/54**, sin migraciones pendientes. Los resultados anteriores son evidencia histórica. |
 | Staging | **M8 no desplegado ni habilitado.** La última evidencia aportada de staging corresponde a M7, no a este commit. |
 | Responsables | Nicolás: backend, seguridad, integración e infraestructura. Nazareno: Web/Mobile. Integración y aceptación: ambos. |
 | Fuente funcional | Manifiesto del Proyecto; continuidad R-03/R-04 del roadmap y de M4.5. |
@@ -25,7 +25,7 @@ M8 integra una experiencia de **supervisión parental de lectura** para los adul
 ### 1.1. Contrato funcional aprobado: R-03
 
 - Ambos tutores **PRIMARY** y **SECONDARY** con tutela vigente pueden supervisar las conversaciones del menor.
-- El alcance incluye `CHILD_CHILD`, `CHILD_GUARDIAN` y `CHILD_AUTHORIZED_ADULT` (adultos no tutores previamente autorizados).
+- El alcance funcional incluye CHILD_CHILD, CHILD_GUARDIAN y CHILD_AUTHORIZED_ADULT. El campo `conversation_type` devuelve `CHILD_CHILD` o `CHILD_ADULT`; las modalidades con adultos comparten `CHILD_ADULT`.
 - Se contempla **todo el historial**, incluidos mensajes anteriores a la incorporación del tutor supervisor.
 - La supervisión no permite enviar, editar, borrar ni hacerse pasar por un participante.
 - La pertenencia a una familia sin tutela vigente sobre ese menor no confiere acceso.
@@ -87,9 +87,9 @@ Serialización de conversación: `id`, `conversation_type`, `counterpart_alias`,
 
 ### 3.3. Feature flag
 
-`M45_SUPERVISION_API_ENABLED` es independiente de `M45_ADULT_ADMIN_API_ENABLED` y su **valor predeterminado es `False`**. Con la flag deshabilitada, `SupervisionAPIView.initial()` devuelve un `404` antes de la autorización regular. Los tests específicos utilizan una configuración habilitada controlada.
+`M45_SUPERVISION_API_ENABLED` es independiente de `M45_ADULT_ADMIN_API_ENABLED` y vale `False` por defecto. Con supervisión OFF, los adultos autenticados activos reciben `403/feature_disabled`; anónimos, tokens inválidos, cuentas inactivas y CHILD reciben `404/resource_not_found`.
 
-**Configuración local verificada:** `docker compose exec -T backend` (puerto `127.0.0.1:8000`) reportó `M45_SUPERVISION_API_ENABLED=False` y `M45_ADULT_ADMIN_API_ENABLED=False`. Se creó un contenedor temporal `heykids-m8-supervision-smoke` en `127.0.0.1:8001` con supervisión `True` y administración M4.5 `False`, sin modificar los archivos Compose; ambos procesos comparten PostgreSQL y Redis de desarrollo. **El contenedor temporal aún debe retirarse.** No se dispone de una constatación actual del valor efectivo en staging. No habilitar allí la flag sin una ventana controlada y revisión R-04.
+**Configuración local verificada:** `docker compose exec -T backend` (puerto `127.0.0.1:8000`) reportó `M45_SUPERVISION_API_ENABLED=False` y `M45_ADULT_ADMIN_API_ENABLED=False`. Se creó un contenedor temporal `heykids-m8-supervision-smoke` en `127.0.0.1:8001` con supervisión `True` y administración M4.5 `False`, sin modificar los archivos Compose; ambos procesos comparten PostgreSQL y Redis de desarrollo. **El contenedor temporal fue retirado; puerto 8001 cerrado.** No se dispone de una constatación actual del valor efectivo en staging. No habilitar allí la flag sin una ventana controlada y revisión R-04.
 
 ---
 
@@ -237,3 +237,27 @@ Expo 54/React Native, `expo-router`, cliente HTTP y refresh/almacenamiento segur
 M8 **no se considera cerrado** hasta contar, como mínimo, con: backend y contratos aprobados; integración funcional Web y Mobile o justificación explícita de alcance aceptado; pruebas de revocación y separación de familias; validación autenticada de staging; revisión de privacidad y riesgo R-04 acorde al uso previsto; documentación canónica actualizada; y trazabilidad de commits/PR/merge.
 
 **Siguiente checkpoint:** revisar y registrar esta actualización documental en un commit separado, retirar `heykids-m8-supervision-smoke`, comprobar que el backend habitual mantiene `M45_SUPERVISION_API_ENABLED=False` y publicar los commits locales pendientes. Luego completar la matriz de integración con Nazareno. La validación de staging y R-04 siguen abiertas; no declarar M8 cerrado.
+
+
+---
+
+## Adenda de integración M8.4 — 09/11/2026
+
+### Ajustes solicitados por Nazareno
+
+- `e130736`: nuevo `GET /api/v1/accounts/me/`. Devuelve `id`, `alias` y `user_type` del usuario JWT autenticado y activo, tanto ADULT como CHILD.
+- El refresh Web conserva su contrato original: devuelve únicamente `access`.
+- `0d99d56`: HTTP 405 ahora devuelve el código `method_not_allowed`.
+- Con supervisión OFF, los adultos activos autenticados reciben HTTP 403 con `feature_disabled`.
+- Las solicitudes no elegibles mantienen HTTP 404 con `resource_not_found`.
+- `conversation_type` devuelve `CHILD_CHILD` o `CHILD_ADULT`. Las modalidades funcionales CHILD_GUARDIAN y CHILD_AUTHORIZED_ADULT utilizan el tipo físico CHILD_ADULT.
+- Pruebas Accounts: 7/7 nuevas y 198/198 del módulo.
+- Pruebas dirigidas Messaging: 54/54 aprobadas.
+- Regresión backend completa: **1.776/1.776 aprobadas**.
+- Migraciones: `No changes detected`.
+
+### Pendientes
+
+Los commits están registrados localmente. Falta sincronizarlos con GitHub, completar la integración con Nazareno y realizar merge y despliegue conjunto en staging.
+
+La revisión de seguridad R-04 continúa pendiente. Las pruebas técnicas no autorizan el uso con menores reales.
