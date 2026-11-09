@@ -4,7 +4,7 @@ import { act, create } from 'react-test-renderer';
 import { REFRESH_TOKEN_KEY, SESSION_USER_KEY, refreshSession } from '@/shared/api/sessionRefresh';
 import { tokenStore } from '@/shared/api/tokenStore';
 import { secureStorage } from '@/shared/storage/secureStorage';
-import { bodyOf, callsTo, fakeResponse, installFetch } from '@/shared/testing/http';
+import { bodyOf, callsTo, fakeResponse, headerOf, installFetch } from '@/shared/testing/http';
 
 import { AuthProvider, useAuth } from '../AuthContext';
 
@@ -130,6 +130,102 @@ describe('AuthProvider — restaurar sesión al abrir la app', () => {
     expect(latest.session).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await secureStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+  });
+});
+
+const ME_PATH = '/v1/accounts/me/';
+
+// Backend simulado: la renovación siempre funciona; /me lo decide cada test.
+function backendWithMe(me: () => Response | Promise<Response>) {
+  return installFetch((url) =>
+    url.includes(REFRESH_PATH) ? fakeResponse(200, { access: 'access-nuevo', refresh: 'refresh-rotado' }) : me()
+  );
+}
+
+describe('AuthProvider — confirmar la identidad con GET /accounts/me/ al restaurar', () => {
+  it('manda lo que dice el servidor, con el access recién renovado, y actualiza lo guardado', async () => {
+    await seedStoredSession();
+    const fetchMock = backendWithMe(() => fakeResponse(200, { id: 'u1', alias: 'mobkid1-nuevo', user_type: 'CHILD' }));
+    await mount();
+
+    expect(latest.session).toEqual({ user: { id: 'u1', alias: 'mobkid1-nuevo', userType: 'CHILD' } });
+    const calls = callsTo(fetchMock, ME_PATH);
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1]?.method).toBe('GET');
+    expect(headerOf(calls[0], 'Authorization')).toBe('Bearer access-nuevo');
+    expect(JSON.parse((await secureStorage.getItem(SESSION_USER_KEY)) as string)).toEqual({
+      id: 'u1',
+      alias: 'mobkid1-nuevo',
+      userType: 'CHILD',
+    });
+  });
+
+  it('si coincide con lo guardado, no reescribe el almacenamiento', async () => {
+    await seedStoredSession();
+    const setItem = jest.spyOn(secureStorage, 'setItem');
+    backendWithMe(() => fakeResponse(200, { id: 'u1', alias: 'mobkid1', user_type: 'CHILD' }));
+    await mount();
+
+    expect(latest.session).toEqual({ user: { id: 'u1', alias: 'mobkid1', userType: 'CHILD' } });
+    expect(setItem).not.toHaveBeenCalledWith(SESSION_USER_KEY, expect.anything());
+    setItem.mockRestore();
+  });
+
+  it('401: la cuenta ya no es válida → sin sesión y limpia lo guardado, SIN pedir otra renovación', async () => {
+    await seedStoredSession();
+    const fetchMock = backendWithMe(() => fakeResponse(401, { detail: 'Authentication credentials were not provided.' }));
+    await mount();
+
+    expect(latest.session).toBeNull();
+    expect(latest.isLoading).toBe(false);
+    expect(callsTo(fetchMock, REFRESH_PATH)).toHaveLength(1);
+    expect(await secureStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+    expect(await secureStorage.getItem(SESSION_USER_KEY)).toBeNull();
+  });
+
+  it('el servidor dice que no es una cuenta de chico → sin sesión y limpia', async () => {
+    await seedStoredSession();
+    backendWithMe(() => fakeResponse(200, { id: 'a1', alias: 'tutor', user_type: 'ADULT' }));
+    await mount();
+
+    expect(latest.session).toBeNull();
+    expect(await secureStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+  });
+
+  it.each([
+    ['404 (todavía no está desplegado)', () => fakeResponse(404, { detail: 'Not found.' })],
+    ['500', () => fakeResponse(500, {})],
+    ['429', () => fakeResponse(429, {})],
+    ['una respuesta sin forma de identidad', () => fakeResponse(200, { cualquier: 'cosa' })],
+  ])('%s → usa el usuario guardado y conserva la sesión', async (_name, respond) => {
+    await seedStoredSession();
+    backendWithMe(respond);
+    await mount();
+
+    expect(latest.session).toEqual({ user: { id: 'u1', alias: 'mobkid1', userType: 'CHILD' } });
+    expect(await secureStorage.getItem(REFRESH_TOKEN_KEY)).toBe('refresh-rotado');
+  });
+
+  it('sin red al preguntar /me → usa el usuario guardado', async () => {
+    await seedStoredSession();
+    installFetch((url) => {
+      if (url.includes(REFRESH_PATH)) return fakeResponse(200, { access: 'access-nuevo', refresh: 'refresh-rotado' });
+      throw new TypeError('Network request failed');
+    });
+    await mount();
+
+    expect(latest.session).toEqual({ user: { id: 'u1', alias: 'mobkid1', userType: 'CHILD' } });
+  });
+
+  it('si la renovación no se pudo hacer, ni siquiera pregunta /me', async () => {
+    await seedStoredSession();
+    const fetchMock = installFetch(() => {
+      throw new TypeError('Network request failed');
+    });
+    await mount();
+
+    expect(latest.session).toBeNull();
+    expect(callsTo(fetchMock, ME_PATH)).toHaveLength(0);
   });
 });
 

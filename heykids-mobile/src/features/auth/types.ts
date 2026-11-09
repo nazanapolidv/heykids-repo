@@ -22,6 +22,14 @@ export interface ChildAuthResponse {
   };
 }
 
+// Shape de `GET /v1/accounts/me/` (M8): la identidad de la sesión vigente. Sirve
+// para ADULT y CHILD; acá solo importa que sea CHILD.
+export interface SessionIdentityResponse {
+  id: string;
+  alias: string;
+  user_type: 'ADULT' | 'CHILD';
+}
+
 // Estado de sesión que expone `AuthContext` a la UI — no incluye el token,
 // ese vive únicamente en `tokenStore` (memoria).
 export interface ChildSession {

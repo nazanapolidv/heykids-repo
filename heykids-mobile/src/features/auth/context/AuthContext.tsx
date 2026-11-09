@@ -8,6 +8,7 @@ import {
   refreshSession,
 } from '@/shared/api/sessionRefresh';
 import { tokenStore } from '@/shared/api/tokenStore';
+import { ApiError } from '@/shared/api/apiClient';
 import { secureStorage } from '@/shared/storage/secureStorage';
 import type { ChildLoginPayload, ChildSession } from '../types';
 import { authService } from '../api/authService';
@@ -44,6 +45,33 @@ function parseStoredUser(raw: string | null): ChildSession['user'] | null {
   return null;
 }
 
+// Al restaurar, la identidad se confirma con el servidor (GET /accounts/me/):
+// manda lo que él diga y se actualiza lo guardado. Mientras ese endpoint no esté
+// disponible (todavía no desplegado, sin red, error del servidor) se usa el
+// usuario guardado en el dispositivo, que es lo que se hacía antes. Un 401, o
+// una cuenta que no es de un chico, significa que esta sesión ya no sirve.
+async function confirmIdentity(stored: ChildSession['user']): Promise<ChildSession['user'] | null> {
+  try {
+    const me = await authService.me();
+    if (!me || typeof me.id !== 'string' || typeof me.alias !== 'string') return stored;
+    if (me.user_type !== 'CHILD') {
+      await clearStoredSession();
+      return null;
+    }
+    const fresh: ChildSession['user'] = { id: me.id, alias: me.alias, userType: 'CHILD' };
+    if (fresh.id !== stored.id || fresh.alias !== stored.alias) {
+      await secureStorage.setItem(SESSION_USER_KEY, JSON.stringify(fresh));
+    }
+    return fresh;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      await clearStoredSession();
+      return null;
+    }
+    return stored;
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<ChildSession | null>(null);
   // Arranca en true: mientras se intenta restaurar la sesión, las pantallas
@@ -65,9 +93,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         const outcome = await refreshSession();
-        if (!cancelled && outcome === 'refreshed') {
-          setSession({ user });
-        }
+        if (cancelled || outcome !== 'refreshed') return;
+        const confirmed = await confirmIdentity(user);
+        if (!cancelled && confirmed) setSession({ user: confirmed });
       } finally {
         if (!cancelled) setIsLoading(false);
       }
