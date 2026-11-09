@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { familiesDirectory } from '../../shared/families/familiesDirectory';
@@ -115,6 +116,26 @@ describe('FamilyPage — gestión de la familia', () => {
     await vi.waitFor(() => expect(createFamily).toHaveBeenCalledTimes(1));
     expect(leaveFamily).toHaveBeenCalledWith('f1');
     await vi.waitFor(() => expect(listChildren).toHaveBeenLastCalledWith('f-nueva'));
+  });
+
+  // StrictMode ejecuta dos veces los efectos en desarrollo: sin compartir la
+  // operación, las dos ven la lista vacía y cada tutor nuevo queda con dos
+  // familias (pasó de verdad contra el backend local).
+  it('en el primer ingreso crea UNA sola familia aunque el efecto corra dos veces (StrictMode)', async () => {
+    listFamilies.mockResolvedValue([]);
+    listChildren.mockResolvedValue([]);
+    createFamily.mockResolvedValue(family('f-nueva'));
+
+    render(
+      <StrictMode>
+        <FamilyPage />
+      </StrictMode>,
+    );
+
+    await screen.findByText('Salir de esta familia');
+    expect(listChildren).toHaveBeenLastCalledWith('f-nueva');
+    expect(createFamily).toHaveBeenCalledTimes(1);
+    expect(createFamily).toHaveBeenCalledWith({ name: 'Familia de ana' });
   });
 
   it('la gestión no se muestra mientras cargan los hijos ni si falló la carga', async () => {

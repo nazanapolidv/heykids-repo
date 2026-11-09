@@ -4,7 +4,7 @@ import { useAuth } from '../auth/context/AuthContext';
 import { describeError } from '../../shared/api/describeError';
 import { ErrorNotice } from '../../shared/components/ErrorNotice';
 import { LoadingState } from '../../shared/components/LoadingState';
-import { familyService } from './api/familyService';
+import { loadOrCreateFamilies } from './api/familyBootstrap';
 import { AddChildForm } from './components/AddChildForm';
 import { ChildCard } from './components/ChildCard';
 import { ChildGuardians } from './components/ChildGuardians';
@@ -48,10 +48,7 @@ export function FamilyPage() {
 
     async function bootstrap() {
       try {
-        let familyList = await familiesDirectory.listFamilies();
-        if (familyList.length === 0) {
-          familyList = [await familyService.createFamily({ name: `Familia de ${session!.alias}` })];
-        }
+        const familyList = await loadOrCreateFamilies(session!);
         if (cancelled) return;
         setFamilies(familyList);
         setSelectedFamilyId(familyList[0].id);
