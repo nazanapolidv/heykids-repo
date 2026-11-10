@@ -13,6 +13,7 @@ import {
 
 import { messagingService, type ConversationChannel } from '@/features/messaging/api/messagingService';
 import { sendAttemptFor, type SendAttempt } from '@/features/messaging/api/sendAttempt';
+import { describeSendError, type SendErrorView } from '@/features/messaging/api/sendError';
 import { SupervisionNotice } from '@/features/messaging/components/SupervisionNotice';
 import { useMessagingRealtime } from '@/features/messaging/realtime/MessagingRealtimeProvider';
 import type { MessageItem } from '@/features/messaging/types';
@@ -80,7 +81,7 @@ export function ChatModal({
   const [error, setError] = useState<string | null>(null);
   const [body, setBody] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<SendErrorView | null>(null);
 
   const scrollRef = useRef<ScrollView>(null);
   const pendingSendRef = useRef<SendAttempt | null>(null);
@@ -209,7 +210,7 @@ export function ChatModal({
       pendingSendRef.current = null;
       setBody('');
     } catch (err) {
-      setSendError(err instanceof ApiError ? err.message : 'No pudimos conectar. Probá de nuevo.');
+      setSendError(describeSendError(err, channel));
     } finally {
       setIsSending(false);
     }
@@ -284,7 +285,12 @@ export function ChatModal({
           </ScrollView>
         )}
 
-        {sendError ? <ThemedText style={[styles.errorText, styles.sendErrorText]}>{sendError}</ThemedText> : null}
+        {sendError ? (
+          <ThemedText style={[styles.errorText, styles.sendErrorText]}>{sendError.message}</ThemedText>
+        ) : null}
+        {sendError?.hint ? (
+          <ThemedText style={[styles.hintText, { color: textMuted }]}>{sendError.hint}</ThemedText>
+        ) : null}
 
         {!communicationEnabled ? (
           <View style={[styles.composerRow, { borderColor: border }]}>
@@ -403,5 +409,10 @@ const styles = StyleSheet.create({
   },
   sendErrorText: {
     paddingTop: Spacing.xs,
+  },
+  hintText: {
+    textAlign: 'center',
+    paddingHorizontal: Spacing.lg,
+    fontSize: 13,
   },
 });
