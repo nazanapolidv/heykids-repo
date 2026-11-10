@@ -168,7 +168,7 @@ export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
             <span className={styles.alias}>@{guardian.guardian.alias}</span>
             <span className={styles.role}>{guardian.role === 'PRIMARY' ? 'Principal' : 'Secundario'}</span>
             {isPrimary && guardian.role === 'SECONDARY' && (
-              <>
+              <span className={styles.actions}>
                 <button
                   type="button"
                   className={styles.textButton}
@@ -185,7 +185,7 @@ export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
                 >
                   <X size={14} />
                 </button>
-              </>
+              </span>
             )}
           </div>
         ))}

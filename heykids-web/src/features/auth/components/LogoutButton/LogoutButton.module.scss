@@ -3,10 +3,21 @@
 .wrap {
   display: flex;
   align-items: center;
-  gap: $spacing-md;
+  gap: $spacing-sm;
+  min-width: 0;
+
+  @media (min-width: $bp-tablet) {
+    gap: $spacing-md;
+  }
 }
 
+// Los alias de adulto salen del email y pueden ser largos: en el celular se
+// recortan en vez de empujar "Cerrar sesión" fuera de la pantalla.
 .alias {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 14px;
   font-weight: 700;
   color: $color-text-muted;
@@ -21,6 +32,8 @@
   color: $color-text;
   font-size: 14px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
   padding: $spacing-xs $spacing-sm;
   border-radius: $radius-sm;
   transition:

@@ -1,35 +1,68 @@
 @use '../../../../styles/variables' as *;
 
+// Mobile-first: en el celular el menú es una fila que se desliza de costado
+// arriba del contenido (una sola línea, todo el ancho para el contenido).
+// Desde tablet vuelve a ser la columna lateral.
 .wrapper {
   display: flex;
-  gap: $spacing-xl;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: $spacing-md;
+
+  @media (min-width: $bp-tablet) {
+    flex-direction: row;
+    gap: $spacing-xl;
+    align-items: flex-start;
+  }
 }
 
 .nav {
   display: flex;
-  flex-direction: column;
   gap: $spacing-xs;
-  min-width: 200px;
+  overflow-x: auto;
+  scrollbar-width: none;
   background: $color-bg-alt;
   border: 1px solid $color-border;
   border-radius: $radius-md;
-  padding: $spacing-sm;
+  padding: $spacing-xs;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+
+  @media (min-width: $bp-tablet) {
+    flex-direction: column;
+    overflow-x: visible;
+    min-width: 200px;
+    padding: $spacing-sm;
+  }
 }
 
 .navLink {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: $spacing-sm;
-  padding: $spacing-sm $spacing-md;
+  padding: $spacing-xs $spacing-md;
   border-radius: $radius-sm;
   color: $color-text;
   font-weight: 600;
   font-size: 14px;
+  white-space: nowrap;
 
   &:hover {
     background: $color-bg;
+  }
+
+  // Sección actual: con el menú en fila, parte de él queda fuera de la
+  // pantalla y sin esto no se sabe dónde se está.
+  &:global(.active) {
+    background: $color-bg;
+    color: $color-primary-dark;
+  }
+
+  @media (min-width: $bp-tablet) {
+    padding: $spacing-sm $spacing-md;
   }
 }
 

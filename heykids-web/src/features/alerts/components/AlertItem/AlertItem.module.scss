@@ -13,8 +13,12 @@
   border-radius: $radius-md;
   background: $color-bg-alt;
   border: 1px solid $color-border;
-  padding: $spacing-md $spacing-lg;
+  padding: $spacing-md;
   flex-wrap: wrap;
+
+  @media (min-width: $bp-tablet) {
+    padding: $spacing-md $spacing-lg;
+  }
 }
 
 // Sin leer: borde y fondo del ícono resaltados, sin alarmar con rojo (el
@@ -40,8 +44,10 @@
   color: $color-text-muted;
 }
 
+// Base de 180px: en el celular el texto no entra junto al botón, así que el
+// botón baja a su propia línea en vez de aplastar el texto en una columna.
 .text {
-  flex: 1;
+  flex: 1 1 180px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -74,6 +80,7 @@
 
 .actionButton {
   display: inline-flex;
+  margin-left: auto;
   align-items: center;
   gap: $spacing-xs;
   border-radius: $radius-full;
