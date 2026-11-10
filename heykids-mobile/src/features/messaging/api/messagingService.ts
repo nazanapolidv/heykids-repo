@@ -1,5 +1,3 @@
-import * as Crypto from 'expo-crypto';
-
 import { apiClient } from '@/shared/api/apiClient';
 import type { AdultCounterpart, ConversationSummary, CursorPage, MessageItem } from '../types';
 
@@ -150,11 +148,18 @@ export const messagingService = {
       .then((dto) => mapPage(dto, mapMessage));
   },
 
-  sendMessage: (conversationId: string, body: string, channel: ConversationChannel = 'child') =>
+  // El client_message_id lo decide quien envía (ver sendAttempt.ts): el mismo
+  // id + el mismo texto es un replay idempotente, no un intento nuevo.
+  sendMessage: (
+    conversationId: string,
+    body: string,
+    clientMessageId: string,
+    channel: ConversationChannel = 'child'
+  ) =>
     apiClient
       .post<MessageDTO>(`${MESSAGES_BASE[channel]}/${conversationId}/messages/`, {
         body,
-        client_message_id: Crypto.randomUUID(),
+        client_message_id: clientMessageId,
       })
       .then(mapMessage),
 };

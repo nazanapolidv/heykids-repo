@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 
 import { messagingService, type ConversationChannel } from '@/features/messaging/api/messagingService';
+import { sendAttemptFor, type SendAttempt } from '@/features/messaging/api/sendAttempt';
 import { SupervisionNotice } from '@/features/messaging/components/SupervisionNotice';
 import { useMessagingRealtime } from '@/features/messaging/realtime/MessagingRealtimeProvider';
 import type { MessageItem } from '@/features/messaging/types';
@@ -82,6 +83,7 @@ export function ChatModal({
   const [sendError, setSendError] = useState<string | null>(null);
 
   const scrollRef = useRef<ScrollView>(null);
+  const pendingSendRef = useRef<SendAttempt | null>(null);
   const { status: realtimeStatus, subscribe: subscribeToMessages, onReady } = useMessagingRealtime();
 
   // Última lista de mensajes, para que el catch-up lea el cursor vigente sin
@@ -194,11 +196,17 @@ export function ChatModal({
     const trimmed = body.trim();
     if (!conversationId || !trimmed || isSending) return;
 
+    // Reintentar el mismo texto (falló la red, o lo bloqueó Moderation y el
+    // chico vuelve a tocar "Enviar") reusa el id: es un replay, no otro intento.
+    const attempt = sendAttemptFor(pendingSendRef.current, conversationId, trimmed);
+    pendingSendRef.current = attempt;
+
     setSendError(null);
     setIsSending(true);
     try {
-      const sent = await messagingService.sendMessage(conversationId, trimmed, channel);
+      const sent = await messagingService.sendMessage(conversationId, trimmed, attempt.clientMessageId, channel);
       setMessages((prev) => mergeNewMessages(prev, [sent]));
+      pendingSendRef.current = null;
       setBody('');
     } catch (err) {
       setSendError(err instanceof ApiError ? err.message : 'No pudimos conectar. Probá de nuevo.');
@@ -208,6 +216,7 @@ export function ChatModal({
   }
 
   function handleClose() {
+    pendingSendRef.current = null;
     setBody('');
     setSendError(null);
     onClose();

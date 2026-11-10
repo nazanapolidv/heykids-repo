@@ -84,29 +84,29 @@ describe('sendMessage', () => {
   it('manda body + client_message_id y devuelve el mensaje mapeado', async () => {
     const fetchMock = installFetch(() => fakeResponse(201, MESSAGE_DTO));
 
-    const sent = await messagingService.sendMessage('c1', 'Hola');
+    const sent = await messagingService.sendMessage('c1', 'Hola', 'id-del-intento');
 
     const [call] = callsTo(fetchMock, '/v1/messaging/conversations/c1/messages/');
     const body = bodyOf(call) as { body: string; client_message_id: string };
     expect(body.body).toBe('Hola');
-    expect(body.client_message_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(body.client_message_id).toBe('id-del-intento');
     expect(sent.sequence).toBe(3);
   });
 
-  it('cada envío genera un client_message_id distinto', async () => {
+  it('no inventa un id propio: reenviar con el mismo id manda el mismo id (replay)', async () => {
     const fetchMock = installFetch(() => fakeResponse(201, MESSAGE_DTO));
 
-    await messagingService.sendMessage('c1', 'uno');
-    await messagingService.sendMessage('c1', 'dos');
+    await messagingService.sendMessage('c1', 'uno', 'mismo-id');
+    await messagingService.sendMessage('c1', 'uno', 'mismo-id');
 
     const ids = (fetchMock.mock.calls as [string, RequestInit][]).map(([, init]) => JSON.parse(init.body as string).client_message_id);
-    expect(new Set(ids).size).toBe(2);
+    expect(ids).toEqual(['mismo-id', 'mismo-id']);
   });
 
   it("channel 'adult' publica en /adult-conversations/", async () => {
     const fetchMock = installFetch(() => fakeResponse(201, MESSAGE_DTO));
 
-    await messagingService.sendMessage('c9', 'Hola mamá', 'adult');
+    await messagingService.sendMessage('c9', 'Hola mamá', 'id-1', 'adult');
 
     expect(callsTo(fetchMock, '/v1/messaging/adult-conversations/c9/messages/')).toHaveLength(1);
   });
