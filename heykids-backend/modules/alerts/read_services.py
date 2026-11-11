@@ -175,6 +175,7 @@ def list_authorized_alert_summaries(
     guardian_id,
     limit=20,
     offset=0,
+    subject_child_id=None,
 ):
     """Pagina exclusivamente sobre alertas autorizadas.
 
@@ -188,6 +189,13 @@ def list_authorized_alert_summaries(
     if (
         not isinstance(guardian_id, UUID)
         or not guardian_id.int
+        or (
+            subject_child_id is not None
+            and (
+                not isinstance(subject_child_id, UUID)
+                or not subject_child_id.int
+            )
+        )
         or not isinstance(limit, int)
         or isinstance(limit, bool)
         or not 1 <= limit <= 50
@@ -198,12 +206,18 @@ def list_authorized_alert_summaries(
         return (), None
 
     with authorization_transaction():
-        candidates = (
-            AlertRecipient.objects
-            .filter(
-                recipient_id=guardian_id,
-                access_revoked_at__isnull=True,
+        candidates_queryset = AlertRecipient.objects.filter(
+            recipient_id=guardian_id,
+            access_revoked_at__isnull=True,
+        )
+
+        if subject_child_id is not None:
+            candidates_queryset = candidates_queryset.filter(
+                alert__subject_child_id=subject_child_id,
             )
+
+        candidates = (
+            candidates_queryset
             .order_by(
                 "-alert__trigger_decision__created_at",
                 "-alert_id",

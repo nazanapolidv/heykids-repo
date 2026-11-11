@@ -49,6 +49,17 @@ class MessagingRoleNotAllowedAPIError(
     messaging_code = "role_not_allowed"
 
 
+class MessagingFeatureDisabledAPIError(MessagingAPIException):
+    """Feature de supervisión no disponible para adultos autenticados."""
+
+    status_code = 403
+    default_detail = (
+        "La supervisión no está disponible actualmente."
+    )
+    default_code = "feature_disabled"
+    messaging_code = "feature_disabled"
+
+
 class MessagingNotFoundAPIError(
     MessagingAPIException
 ):

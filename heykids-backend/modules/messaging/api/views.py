@@ -2,6 +2,7 @@ from rest_framework import status
 from rest_framework.exceptions import (
     APIException,
     AuthenticationFailed,
+    MethodNotAllowed,
     NotAuthenticated,
     NotFound,
     PermissionDenied,
@@ -155,6 +156,10 @@ class MessagingAPIView(APIView):
         elif isinstance(exc, PermissionDenied):
             code = "role_not_allowed"
             detail = "La operación no está habilitada."
+
+        elif isinstance(exc, MethodNotAllowed):
+            code = "method_not_allowed"
+            detail = "Método HTTP no permitido."
 
         elif isinstance(exc, Throttled):
             code = "rate_limited"

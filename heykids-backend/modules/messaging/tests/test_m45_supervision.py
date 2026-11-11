@@ -571,6 +571,11 @@ class M45SupervisionHTTPTests(TestCase):
         )
 
         self.assertEqual(
+            response.data["error"]["code"],
+            "method_not_allowed",
+        )
+
+        self.assertEqual(
             Message.objects.count(),
             0,
         )
@@ -585,13 +590,77 @@ class M45SupervisionHTTPTests(TestCase):
 
         self.assertEqual(
             response.status_code,
-            404,
+            403,
+        )
+
+        self.assertEqual(
+            response.data["error"]["code"],
+            "feature_disabled",
+        )
+
+        self.assertIn(
+            "no-store",
+            response["Cache-Control"],
         )
 
         self.assertEqual(
             AuditEvent.objects.count(),
             0,
         )
+
+
+    @override_settings(M45_SUPERVISION_API_ENABLED=False)
+    def test_disabled_flag_is_opaque_to_anonymous_and_child(self):
+        self.client.credentials()
+
+        anonymous = self.client.get(self.list_url())
+
+        self.assertEqual(anonymous.status_code, 404)
+        self.assertEqual(
+            anonymous.data["error"]["code"],
+            "resource_not_found",
+        )
+
+        self.auth(self.child)
+
+        child = self.client.get(self.list_url())
+
+        self.assertEqual(child.status_code, 404)
+        self.assertEqual(
+            child.data["error"]["code"],
+            "resource_not_found",
+        )
+
+        self.assertEqual(AuditEvent.objects.count(), 0)
+
+    @override_settings(M45_SUPERVISION_API_ENABLED=False)
+    def test_disabled_flag_is_opaque_to_invalid_and_inactive(self):
+        self.client.credentials(
+            HTTP_AUTHORIZATION="Bearer invalid-token",
+        )
+
+        invalid = self.client.get(self.list_url())
+
+        self.assertEqual(invalid.status_code, 404)
+        self.assertEqual(
+            invalid.data["error"]["code"],
+            "resource_not_found",
+        )
+
+        self.auth(self.primary)
+
+        self.primary.is_active = False
+        self.primary.save(update_fields=["is_active"])
+
+        inactive = self.client.get(self.list_url())
+
+        self.assertEqual(inactive.status_code, 404)
+        self.assertEqual(
+            inactive.data["error"]["code"],
+            "resource_not_found",
+        )
+
+        self.assertEqual(AuditEvent.objects.count(), 0)
 
 
     def test_same_family_membership_does_not_grant_supervision(self):

@@ -10,13 +10,16 @@ participantes de las conversaciones.
 from django.conf import settings
 
 from rest_framework import serializers, status
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import APIException, NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from modules.accounts.permissions import IsAdult
 from modules.contacts.permissions import IsActiveAccount
 
+from modules.messaging.api.exceptions import (
+    MessagingFeatureDisabledAPIError,
+)
 from modules.messaging.api.serializers import (
     ConversationListQuerySerializer,
     EmptyQuerySerializer,
@@ -90,9 +93,21 @@ class SupervisionAPIView(MessagingAPIView):
     messaging_rate_scope = "read"
 
     def initial(self, request, *args, **kwargs):
-        # Ocultar la superficie incluso frente a clientes anónimos.
         if not getattr(settings, "M45_SUPERVISION_API_ENABLED", False):
-            raise NotFound()
+            # La flag apagada solo es distinguible para adultos
+            # autenticados, activos y autorizados por los permisos
+            # generales de esta vista.
+            #
+            # No se comprueba aquí ninguna tutela o conversación.
+            # Los clientes anónimos, inválidos, inactivos o CHILD
+            # siguen recibiendo una respuesta opaca.
+            try:
+                self.perform_authentication(request)
+                self.check_permissions(request)
+            except APIException:
+                raise NotFound() from None
+
+            raise MessagingFeatureDisabledAPIError()
 
         return super().initial(request, *args, **kwargs)
 
