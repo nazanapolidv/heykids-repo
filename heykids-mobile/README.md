@@ -52,7 +52,14 @@ Cuidados con el contenido supervisado (M8 §1, §7 y §8):
   pedir la lista de hijos.
 - Fuera de primer plano, la pantalla se tapa para que no quede a la vista en el
   selector de apps. En iOS la captura se toma en `inactive`, cuando el contenido
-  ya está tapado. En Android es de mejor esfuerzo: no se usa `FLAG_SECURE`.
+  ya está tapado.
+- En Android, mientras Supervisión está enfocada la ventana lleva `FLAG_SECURE`
+  (`useScreenCaptureProtection`, con `expo-screen-capture`): no se pueden sacar
+  capturas ni grabar la pantalla, y la vista previa del selector de apps sale en
+  negro. El hilo es un `Modal` (otra ventana), y React Native le copia el flag al
+  abrirlo. Alertas, Cuenta y el área del chico no llevan el flag. Validado en un
+  emulador con Android 16: capturas negras en Supervisión y en el hilo, normales
+  en el resto.
 
 ### Lo que no hace (y por qué)
 

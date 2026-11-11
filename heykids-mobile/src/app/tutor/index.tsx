@@ -5,6 +5,7 @@ import { ChildConversations } from '@/features/supervision/components/ChildConve
 import { PrivacyCover } from '@/features/supervision/components/PrivacyCover';
 import { SupervisedThreadModal } from '@/features/supervision/components/SupervisedThreadModal';
 import { SupervisionNotice } from '@/features/supervision/components/SupervisionNotice';
+import { useScreenCaptureProtection } from '@/features/supervision/hooks/useScreenCaptureProtection';
 import type { SupervisedConversation } from '@/features/supervision/types';
 import { ThemedText } from '@/shared/components/themed-text';
 import { BrandColors, FontFamily, Radius, RiskColors, Spacing } from '@/shared/constants/theme';
@@ -39,6 +40,8 @@ export default function SupervisionScreen() {
   // Sube para volver a montar la lista del hijo (sin datos viejos).
   const [listVersion, setListVersion] = useState(0);
   const isActive = useAppActive(reload);
+  // Android: sin capturas ni vista previa en el selector de apps (FLAG_SECURE).
+  useScreenCaptureProtection();
 
   const handleAccessLost = useCallback(() => {
     void reload();
