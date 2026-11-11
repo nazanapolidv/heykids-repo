@@ -1,5 +1,6 @@
 import { apiClient } from '@/shared/api/apiClient';
-import type { AdultCounterpart, ConversationSummary, CursorPage, MessageItem } from '../types';
+import { mapCursorPage, type CursorPageDTO } from '@/shared/api/pagination';
+import type { AdultCounterpart, ConversationSummary, MessageItem } from '../types';
 
 // Base real: /api/v1/messaging/. Todo IsChild (M4 §1: solo CHILD↔CHILD).
 // El envío/lectura es HTTP; WebSocket (docs/m4-messaging.md §12-17) queda
@@ -24,12 +25,6 @@ export interface MessageDTO {
   cursor: string;
 }
 
-interface CursorPageDTO<T> {
-  results: T[];
-  next_cursor: string | null;
-  has_more: boolean;
-}
-
 function mapConversation(dto: ConversationDTO): ConversationSummary {
   return {
     id: dto.id,
@@ -51,10 +46,6 @@ export function mapMessage(dto: MessageDTO): MessageItem {
     createdAt: dto.created_at,
     cursor: dto.cursor,
   };
-}
-
-function mapPage<Dto, T>(dto: CursorPageDTO<Dto>, mapItem: (item: Dto) => T): CursorPage<T> {
-  return { results: dto.results.map(mapItem), nextCursor: dto.next_cursor, hasMore: dto.has_more };
 }
 
 // CHILD↔CHILD vive en /conversations/; CHILD↔tutor (M4.5) en /adult-conversations/.
@@ -104,7 +95,7 @@ export const messagingService = {
       .get<CursorPageDTO<AdultCounterpartDTO>>(
         `/v1/messaging/adult-counterparts/${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`
       )
-      .then((dto) => mapPage(dto, mapAdultCounterpart)),
+      .then((dto) => mapCursorPage(dto, mapAdultCounterpart)),
 
   // Ticket de un solo uso (TTL <= 60 s y <= lo que le queda al access) para
   // abrir el WebSocket. M4 §12: solo CHILD ACTIVE.
@@ -129,7 +120,7 @@ export const messagingService = {
       .get<CursorPageDTO<ConversationDTO>>(
         `/v1/messaging/conversations/${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`
       )
-      .then((dto) => mapPage(dto, mapConversation)),
+      .then((dto) => mapCursorPage(dto, mapConversation)),
 
   getConversation: (conversationId: string) =>
     apiClient.get<ConversationDTO>(`/v1/messaging/conversations/${conversationId}/`).then(mapConversation),
@@ -145,7 +136,7 @@ export const messagingService = {
 
     return apiClient
       .get<CursorPageDTO<MessageDTO>>(`${base}/${conversationId}/messages/${query ? `?${query}` : ''}`)
-      .then((dto) => mapPage(dto, mapMessage));
+      .then((dto) => mapCursorPage(dto, mapMessage));
   },
 
   // El client_message_id lo decide quien envía (ver sendAttempt.ts): el mismo

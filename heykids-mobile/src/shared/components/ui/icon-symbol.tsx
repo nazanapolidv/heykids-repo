@@ -19,6 +19,7 @@ const MAPPING = {
   'person.crop.circle.fill': 'account-circle',
   'chevron.right': 'chevron-right',
   'eye.fill': 'visibility',
+  'bell.fill': 'notifications',
 } as IconMapping;
 
 /**

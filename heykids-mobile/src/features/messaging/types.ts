@@ -34,8 +34,4 @@ export interface MessageItem {
   cursor: string;
 }
 
-export interface CursorPage<T> {
-  results: T[];
-  nextCursor: string | null;
-  hasMore: boolean;
-}
+export type { CursorPage } from '@/shared/api/pagination';
