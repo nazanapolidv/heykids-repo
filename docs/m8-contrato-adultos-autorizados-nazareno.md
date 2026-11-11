@@ -289,3 +289,27 @@ El backend persistente conserva ambas flags M4.5 en False.
 5. Auditar revocación extraordinaria de tutores.
 6. Mantener supervisión R-04 bloqueada hasta revisión
    de seguridad específica.
+
+
+---
+
+## Actualización de cierre técnico — 11/11/2026
+
+Esta actualización reemplaza los estados pendientes de
+regresión e integración mencionados en el checkpoint original.
+
+- API administrativa M4.5 implementada y documentada.
+- Pruebas específicas: 106 aprobadas por grupos.
+- Regresión integrada del backend: 1.780/1.780 aprobadas.
+- Sin migraciones pendientes.
+- Código publicado en `main`, commit `e9fbf20`.
+- Backend M8 desplegado y saludable en staging.
+- `M45_ADULT_ADMIN_API_ENABLED=False` en staging.
+- `M45_SUPERVISION_API_ENABLED=False` en staging.
+
+El despliegue no implica habilitación de la API administrativa.
+La integración funcional y el QA conjunto siguen pendientes.
+
+La revocación extraordinaria de tutores es independiente
+de este contrato y no se expondrá como endpoint público
+durante M8.4.

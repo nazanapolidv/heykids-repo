@@ -284,15 +284,29 @@ Tener presente que `Cache-Control: no-store` protege el transporte HTTP pero **n
 
 **Condición de seguridad:** existe el riesgo R-04 de exposición de contenido sensible ante tutores implicados en abuso/violencia. El MVP académico no debe presentarse como seguro para menores reales sin revisión especializada, consentimiento/transparencia adecuada y protocolos de protección.
 
-## 10. Pendientes antes de declarar este contrato «definitivo»
+## 10. Estado de integración y pendientes — 11/11/2026
 
-- [x] Verificar arrays de Families, serializers y paginación de Contacts (20 por página), y límites de Messaging (50 por defecto, máximo 100). **Pendiente separado:** campos exactos de `GuardianRelationshipSerializer`.
-- [ ] Inspeccionar `translate_messaging_error` y respuestas efectivas de permisos/validación; documentar tabla de estados definitiva.
-- [ ] Verificar configuración efectiva de API base y exposición de `/api/v1` en Web/Mobile.
-- [ ] Coordinar ventana de activación de flag y pruebas con datos sintéticos antes de staging.
-- [ ] Revisar y aprobar con Nazareno UX para revocación, caché, suspensión de red, protección de contenido descifrado y navegación parental Mobile.
-- [ ] Hacer commit de los documentos tras revisión y contrastar este contrato con el repositorio correspondiente.
+**Entrega técnica integrada; aceptación funcional pendiente.**
 
+- [x] Verificar contratos de Families, Contacts, Messaging y Alerts.
+- [x] Confirmar los códigos HTTP de supervisión para autenticación,
+  flag deshabilitada, recursos fuera de alcance y métodos no permitidos.
+- [x] Implementar `/api/v1/accounts/me/` para restauración de sesión.
+- [x] Publicar Backend M8 junto con Web y Mobile en `main`.
+- [x] Ejecutar pruebas automatizadas de los tres componentes.
+- [x] Desplegar el backend M8 en staging con ambas flags deshabilitadas.
+- [x] Documentar la API M4.5 de administración de adultos autorizados.
+- [ ] Completar los campos pendientes de GuardianRelationshipSerializer
+  y la matriz detallada de traducción de errores de Messaging.
+- [ ] Confirmar la API base efectiva de Web y Mobile contra staging.
+- [ ] Ejecutar QA funcional conjunto con identidades sintéticas:
+  revocación, sesiones, paginación, segundo plano y ámbito incorrecto.
+- [ ] Validar en dispositivo Android la protección de pantallas sensibles
+  mediante FLAG_SECURE, cuando Nazareno complete su implementación.
+- [ ] Revisar la política de privacidad y el riesgo R-04 antes
+  de habilitar supervisión sobre información de menores reales.
+
+Las pruebas automatizadas no sustituyen el QA funcional conjunto.
 
 ---
 
@@ -347,3 +361,40 @@ Todavía no están desplegados en staging.
 
 Las operaciones administrativas de contactos adultos están documentadas en [Contrato M4.5 para Nazareno](m8-contrato-adultos-autorizados-nazareno.md).
 Este contrato es independiente de la API de supervisión de conversaciones.
+
+
+---
+
+## Actualización de cierre técnico — 11/11/2026
+
+La adenda del 09/11/2026 constituye una referencia histórica.
+El estado vigente es el siguiente:
+
+- Backend M8 integrado en `main`: `e9fbf20`.
+- Rama de integración local: `integration/m8-web-mobile`.
+- Backend desplegado en staging con imagen `m8-e9fbf20`.
+- Endpoint `/api/v1/accounts/me/` registrado en staging;
+  sin JWT responde HTTP 401.
+- Healthcheck de staging aprobado: Django, PostgreSQL y Redis.
+- Timers de Alerts M7 activos después del despliegue.
+- `M45_SUPERVISION_API_ENABLED=False`.
+- `M45_ADULT_ADMIN_API_ENABLED=False`.
+- Backend: 1.780/1.780 pruebas aprobadas.
+- Web: 366/366 pruebas aprobadas; build correcto.
+- Mobile: 194/194 pruebas aprobadas; lint correcto.
+- Web lint: cero errores y dos advertencias conocidas.
+- Sin migraciones pendientes.
+
+Las 2.340 pruebas corresponden a suites automatizadas separadas,
+ejecutadas sobre la integración local, no a un QA end-to-end
+en staging.
+
+La revocación ordinaria de un SECONDARY puede probarse utilizando
+un PRIMARY y dos SECONDARY activos sobre el mismo menor.
+El PRIMARY revoca a uno de los SECONDARY y permanecen dos
+tutores activos. No requiere SQL manual ni exponer el servicio
+de revocación extraordinaria.
+
+El QA funcional conjunto, FLAG_SECURE en Android y R-04
+siguen pendientes. No declarar este contrato definitivamente
+aceptado hasta completar esas validaciones.

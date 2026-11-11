@@ -219,16 +219,16 @@ Expo 54/React Native, `expo-router`, cliente HTTP y refresh/almacenamiento segur
 - [x] M8.2-B — Auditoría estática y **19/19 pruebas dirigidas** de supervisión M4.5.
 - [x] M8.2-C — Contrato inicial para Nazareno versionado en `cb487a3` y publicado; paginaciones Families/Contacts/Messaging/Alerts auditadas. **Sigue abierto** completar campos de `GuardianRelationshipSerializer`, matriz detallada de errores y API base efectiva para Web.
 - [x] M8.2-D — Documento canónico inicial `docs/m8-supervision.md` versionado en `cb487a3` (no equivale a aprobación final del milestone).
-- [x] M8.3-A — Rama `feat/m8-supervision` publicada en GitHub (hasta `cb487a3` en el último checkpoint remoto).
+- [x] M8.3-A — Rama M8 publicada hasta `0840187`; integrada posteriormente en `main` mediante `e9fbf20`.
 - [x] M8.3-B — Backend M8 temporal en loopback `127.0.0.1:8001`, flags verificadas; backend habitual `127.0.0.1:8000` sin supervisión.
 - [x] M8.3-C — Cinco comprobaciones HTTP anónimas, respuestas y encabezados `no-store`.
 - [x] M8.3-D/E — Tres pruebas HTTP autenticadas con base de Django aislada y regresión completa **1.767/1.767**, sin migraciones.
-- [x] M8.3-F — Archivo permanente `test_m8_supervision_live_http.py` registrado en commit local `1cec03f`.
-- [ ] M8.3-G — Registrar evidencias actualizadas en Git, publicar commits pendientes y retirar el backend temporal; verificar flags originales.
-- [ ] M8.3-H — Completar campos/errores pendientes del contrato de Naza.
-- [ ] M8.4 — Integración Web/Mobile por Nazareno y QA conjunto: revocación con pantallas abiertas, protección de datos, sesiones y paginación.
-- [ ] M8.5 — Despliegue controlado en staging y validación autenticada con datos ficticios, después de definir las salvaguardas correspondientes.
-- [ ] M8.6 — Revisión de seguridad R-04, aceptación conjunta, documentación final, PR/merge y cierre del milestone.
+- [x] M8.3-F — Pruebas HTTP autenticadas permanentes versionadas y publicadas en Git.
+- [x] M8.3-G — Evidencias registradas en Git, commits publicados, backend temporal retirado y flags habituales verificadas como deshabilitadas.
+- [ ] M8.3-H — Contrato principal actualizado; quedan detalles de GuardianRelationshipSerializer, traducción de errores y API base efectiva de clientes.
+- [ ] M8.4 — Integración técnica Backend/Web/Mobile validada con 2.340 pruebas automatizadas; pendiente QA conjunto de revocación, sesiones, paginación, segundo plano y privacidad.
+- [ ] M8.5 — Backend M8 desplegado y saludable en staging; pendiente QA autenticado con datos sintéticos aislados y activación temporal controlada de supervisión.
+- [ ] M8.6 — Merge a `main` completado; pendientes revisión R-04, aceptación conjunta y cierre definitivo del milestone.
 
 ---
 
@@ -236,7 +236,7 @@ Expo 54/React Native, `expo-router`, cliente HTTP y refresh/almacenamiento segur
 
 M8 **no se considera cerrado** hasta contar, como mínimo, con: backend y contratos aprobados; integración funcional Web y Mobile o justificación explícita de alcance aceptado; pruebas de revocación y separación de familias; validación autenticada de staging; revisión de privacidad y riesgo R-04 acorde al uso previsto; documentación canónica actualizada; y trazabilidad de commits/PR/merge.
 
-**Siguiente checkpoint:** revisar y registrar esta actualización documental en un commit separado, retirar `heykids-m8-supervision-smoke`, comprobar que el backend habitual mantiene `M45_SUPERVISION_API_ENABLED=False` y publicar los commits locales pendientes. Luego completar la matriz de integración con Nazareno. La validación de staging y R-04 siguen abiertas; no declarar M8 cerrado.
+**Siguiente checkpoint:** coordinar QA funcional con Nazareno en un entorno aislado con datos sintéticos. La aceptación definitiva permanece pendiente de R-04. No exponer revocación extraordinaria ni activar supervisión sobre datos de menores reales.
 
 
 ---
@@ -261,3 +261,56 @@ M8 **no se considera cerrado** hasta contar, como mínimo, con: backend y contra
 Los commits están registrados localmente. Falta sincronizarlos con GitHub, completar la integración con Nazareno y realizar merge y despliegue conjunto en staging.
 
 La revisión de seguridad R-04 continúa pendiente. Las pruebas técnicas no autorizan el uso con menores reales.
+
+
+---
+
+## Actualización de cierre técnico — 11/11/2026
+
+### Integración y validaciones
+
+- `main`: `e9fbf20`, integración de Backend M8 y Web/Mobile.
+- Backend: 1.780/1.780 pruebas aprobadas.
+- Web: 366/366 pruebas aprobadas; build y lint sin errores.
+- Mobile: 194/194 pruebas aprobadas; lint aprobado.
+- Total: 2.340 pruebas automatizadas, en ejecuciones separadas.
+- Migraciones pendientes: ninguna.
+
+### Staging
+
+- Rama local VPS: `staging/m8-supervision`.
+- Código integrado: `e9fbf20`.
+- Imagen backend: `heykids-staging-backend:m8-e9fbf20`.
+- Backend, PostgreSQL y Redis saludables.
+- `/health/` correcto y `/accounts/me/` accesible.
+- Las flags M4.5 permanecen deshabilitadas.
+- Timers de Alerts M7 preservados y activos.
+- Imagen antigua M7 conservada como rollback temporal.
+
+Se preparó `/opt/heykids/qa-m8/compose.qa.yml` para un
+posible entorno de QA aislado, pero no se levantaron
+contenedores de QA ni se crearon credenciales o datos nuevos.
+
+### Revocación de tutores
+
+Se confirmó que la API ordinaria permite revocar un SECONDARY
+si el menor conserva al menos dos tutores activos.
+
+Para QA se utilizará un PRIMARY y dos SECONDARY, revocando
+uno de los secundarios con la pantalla abierta.
+
+La revocación extraordinaria de Families permanece
+exclusivamente como servicio interno; no se expone como API.
+
+### Pendientes para aceptación final
+
+- QA funcional Web/Mobile con identidades sintéticas.
+- Verificación en Android real, incluyendo FLAG_SECURE.
+- Validación de revocación, sesiones, paginación,
+  segundo plano y separación entre familias.
+- Revisión de seguridad y privacidad R-04.
+- Aprobación conjunta con Nazareno.
+
+**Estado:** entrega técnica del backend M8.4 completada.
+El milestone M8 y su aceptación funcional definitiva
+continúan abiertos.
