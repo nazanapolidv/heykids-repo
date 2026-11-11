@@ -10,34 +10,38 @@ import {
 import { tokenStore } from '@/shared/api/tokenStore';
 import { ApiError } from '@/shared/api/apiClient';
 import { secureStorage } from '@/shared/storage/secureStorage';
-import type { ChildLoginPayload, ChildSession } from '../types';
+import type { AdultLoginPayload, AuthResponse, ChildLoginPayload, Session, UserType } from '../types';
 import { authService } from '../api/authService';
 
 // Contrato de sesión M1: el Access Token vive solo en memoria (`tokenStore`)
 // y el Refresh Token es lo único sensible que se persiste. Al abrir la app se
 // restaura la sesión renovando con ese refresh (que rota, ver sessionRefresh);
-// si ya no sirve, el chico vuelve al login con su PIN.
+// si ya no sirve, se vuelve al login (el chico con su PIN, el tutor con su
+// email y contraseña). Chico y tutor comparten todo salvo el login: el tipo de
+// cuenta de la sesión decide a qué área de la app se entra.
 
 interface AuthContextValue {
-  session: ChildSession | null;
+  session: Session | null;
+  // Solo mientras se restaura la sesión guardada al abrir la app. Los logins
+  // no lo tocan: cada formulario muestra su propio estado de envío.
   isLoading: boolean;
   login: (payload: ChildLoginPayload) => Promise<void>;
+  loginAdult: (payload: AdultLoginPayload) => Promise<void>;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-function parseStoredUser(raw: string | null): ChildSession['user'] | null {
+function isUserType(value: unknown): value is UserType {
+  return value === 'CHILD' || value === 'ADULT';
+}
+
+function parseStoredUser(raw: string | null): Session['user'] | null {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw);
-    if (
-      value &&
-      typeof value.id === 'string' &&
-      typeof value.alias === 'string' &&
-      value.userType === 'CHILD'
-    ) {
-      return { id: value.id, alias: value.alias, userType: 'CHILD' };
+    if (value && typeof value.id === 'string' && typeof value.alias === 'string' && isUserType(value.userType)) {
+      return { id: value.id, alias: value.alias, userType: value.userType };
     }
   } catch {
     // Dato corrupto: se trata como si no hubiera sesión guardada.
@@ -49,16 +53,17 @@ function parseStoredUser(raw: string | null): ChildSession['user'] | null {
 // manda lo que él diga y se actualiza lo guardado. Mientras ese endpoint no esté
 // disponible (todavía no desplegado, sin red, error del servidor) se usa el
 // usuario guardado en el dispositivo, que es lo que se hacía antes. Un 401, o
-// una cuenta que no es de un chico, significa que esta sesión ya no sirve.
-async function confirmIdentity(stored: ChildSession['user']): Promise<ChildSession['user'] | null> {
+// una cuenta de otro tipo que la guardada (no se puede pasar de chico a tutor
+// ni al revés sin volver a ingresar), significa que esta sesión ya no sirve.
+async function confirmIdentity(stored: Session['user']): Promise<Session['user'] | null> {
   try {
     const me = await authService.me();
     if (!me || typeof me.id !== 'string' || typeof me.alias !== 'string') return stored;
-    if (me.user_type !== 'CHILD') {
+    if (me.user_type !== stored.userType) {
       await clearStoredSession();
       return null;
     }
-    const fresh: ChildSession['user'] = { id: me.id, alias: me.alias, userType: 'CHILD' };
+    const fresh: Session['user'] = { id: me.id, alias: me.alias, userType: stored.userType };
     if (fresh.id !== stored.id || fresh.alias !== stored.alias) {
       await secureStorage.setItem(SESSION_USER_KEY, JSON.stringify(fresh));
     }
@@ -73,7 +78,7 @@ async function confirmIdentity(stored: ChildSession['user']): Promise<ChildSessi
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<ChildSession | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
   // Arranca en true: mientras se intenta restaurar la sesión, las pantallas
   // no deben decidir entre login y contenido.
   const [isLoading, setIsLoading] = useState(true);
@@ -111,23 +116,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // pantallas protegidas redirigen solas al login al quedar session en null.
   useEffect(() => onSessionExpired(() => setSession(null)), []);
 
-  const login = useCallback(async (payload: ChildLoginPayload) => {
-    setIsLoading(true);
-    try {
-      const result = await authService.login(payload);
-      const user: ChildSession['user'] = {
-        id: result.user.id,
-        alias: result.user.alias,
-        userType: result.user.user_type,
-      };
-      tokenStore.set(result.access);
-      await secureStorage.setItem(REFRESH_TOKEN_KEY, result.refresh);
-      await secureStorage.setItem(SESSION_USER_KEY, JSON.stringify(user));
-      setSession({ user });
-    } finally {
-      setIsLoading(false);
-    }
+  const startSession = useCallback(async (result: AuthResponse, expected: UserType) => {
+    // Cada formulario llama a su endpoint, así que esto no debería pasar; si
+    // pasara, no se entra con una cuenta del tipo equivocado.
+    if (result.user.user_type !== expected) throw new Error('Tipo de cuenta inesperado.');
+    const user: Session['user'] = { id: result.user.id, alias: result.user.alias, userType: expected };
+    tokenStore.set(result.access);
+    await secureStorage.setItem(REFRESH_TOKEN_KEY, result.refresh);
+    await secureStorage.setItem(SESSION_USER_KEY, JSON.stringify(user));
+    setSession({ user });
   }, []);
+
+  const login = useCallback(
+    async (payload: ChildLoginPayload) => startSession(await authService.login(payload), 'CHILD'),
+    [startSession]
+  );
+
+  const loginAdult = useCallback(
+    async (payload: AdultLoginPayload) => startSession(await authService.loginAdult(payload), 'ADULT'),
+    [startSession]
+  );
 
   const logout = useCallback(async () => {
     const refresh = await secureStorage.getItem(REFRESH_TOKEN_KEY);
@@ -146,7 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ session, isLoading, login, logout }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ session, isLoading, login, loginAdult, logout }}>{children}</AuthContext.Provider>
   );
 }
 

@@ -13,7 +13,9 @@ type AuthValue = ReturnType<typeof useAuth>;
 const REFRESH_PATH = '/v1/accounts/session/refresh/mobile/';
 const LOGIN_PATH = '/v1/accounts/children/login/mobile/';
 const LOGOUT_PATH = '/v1/accounts/session/logout/mobile/';
+const ADULT_LOGIN_PATH = '/v1/accounts/adults/login/mobile/';
 const STORED_USER = JSON.stringify({ id: 'u1', alias: 'mobkid1', userType: 'CHILD' });
+const STORED_ADULT = JSON.stringify({ id: 'a1', alias: 'tutora1', userType: 'ADULT' });
 
 let latest: AuthValue;
 let renders: AuthValue[];
@@ -113,13 +115,23 @@ describe('AuthProvider — restaurar sesión al abrir la app', () => {
     expect(await secureStorage.getItem(SESSION_USER_KEY)).toBeNull();
   });
 
-  it('usuario guardado con otro tipo (no CHILD): se descarta', async () => {
-    await seedStoredSession('refresh-guardado', JSON.stringify({ id: 'u1', alias: 'x', userType: 'ADULT' }));
+  it('usuario guardado con un tipo desconocido: se descarta sin tocar la red', async () => {
+    await seedStoredSession('refresh-guardado', JSON.stringify({ id: 'u1', alias: 'x', userType: 'PARENT' }));
     const fetchMock = installFetch(() => fakeResponse(200, {}));
     await mount();
 
     expect(latest.session).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(await secureStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+  });
+
+  it('sesión de tutor guardada: se restaura como ADULT sin pedir la contraseña', async () => {
+    await seedStoredSession('refresh-guardado', STORED_ADULT);
+    installFetch(() => fakeResponse(200, { access: 'access-nuevo', refresh: 'refresh-rotado' }));
+    await mount();
+
+    expect(latest.session).toEqual({ user: { id: 'a1', alias: 'tutora1', userType: 'ADULT' } });
+    expect(tokenStore.get()).toBe('access-nuevo');
   });
 
   it('refresh sin usuario guardado (instalación vieja): no restaura y limpia', async () => {
@@ -183,13 +195,30 @@ describe('AuthProvider — confirmar la identidad con GET /accounts/me/ al resta
     expect(await secureStorage.getItem(SESSION_USER_KEY)).toBeNull();
   });
 
-  it('el servidor dice que no es una cuenta de chico → sin sesión y limpia', async () => {
+  it('guardada de chico pero el servidor dice tutor → sin sesión y limpia', async () => {
     await seedStoredSession();
     backendWithMe(() => fakeResponse(200, { id: 'a1', alias: 'tutor', user_type: 'ADULT' }));
     await mount();
 
     expect(latest.session).toBeNull();
     expect(await secureStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+  });
+
+  it('guardada de tutor pero el servidor dice chico → sin sesión y limpia', async () => {
+    await seedStoredSession('refresh-guardado', STORED_ADULT);
+    backendWithMe(() => fakeResponse(200, { id: 'a1', alias: 'tutora1', user_type: 'CHILD' }));
+    await mount();
+
+    expect(latest.session).toBeNull();
+    expect(await secureStorage.getItem(SESSION_USER_KEY)).toBeNull();
+  });
+
+  it('tutor confirmado por el servidor: conserva el tipo ADULT y toma el alias del servidor', async () => {
+    await seedStoredSession('refresh-guardado', STORED_ADULT);
+    backendWithMe(() => fakeResponse(200, { id: 'a1', alias: 'tutora1-nueva', user_type: 'ADULT' }));
+    await mount();
+
+    expect(latest.session).toEqual({ user: { id: 'a1', alias: 'tutora1-nueva', userType: 'ADULT' } });
   });
 
   it.each([
@@ -278,6 +307,78 @@ describe('AuthProvider — login y logout', () => {
     expect(latest.session).toBeNull();
     expect(tokenStore.get()).toBeNull();
     expect(await secureStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+  });
+
+  it('login de tutor: usa el endpoint de adultos con email y contraseña y deja sesión ADULT', async () => {
+    const fetchMock = installFetch(() =>
+      fakeResponse(200, {
+        access: 'access-tutor',
+        refresh: 'refresh-tutor',
+        user: { id: 'a1', alias: 'tutora1', user_type: 'ADULT' },
+      })
+    );
+    await mount();
+    await act(async () => {
+      await latest.loginAdult({ email: 'tutora@test.local', password: 'una clave' });
+    });
+
+    const calls = callsTo(fetchMock, ADULT_LOGIN_PATH);
+    expect(calls).toHaveLength(1);
+    expect(bodyOf(calls[0])).toEqual({ email: 'tutora@test.local', password: 'una clave' });
+    expect(latest.session).toEqual({ user: { id: 'a1', alias: 'tutora1', userType: 'ADULT' } });
+    expect(tokenStore.get()).toBe('access-tutor');
+    expect(await secureStorage.getItem(REFRESH_TOKEN_KEY)).toBe('refresh-tutor');
+    expect(JSON.parse((await secureStorage.getItem(SESSION_USER_KEY)) as string)).toEqual({
+      id: 'a1',
+      alias: 'tutora1',
+      userType: 'ADULT',
+    });
+  });
+
+  it('login de tutor con credenciales inválidas: propaga el mensaje real y no deja nada guardado', async () => {
+    installFetch(() => fakeResponse(400, { non_field_errors: ['Credenciales inválidas.'] }));
+    await mount();
+
+    let error: { message?: string } = {};
+    await act(async () => {
+      try {
+        await latest.loginAdult({ email: 'tutora@test.local', password: 'mal' });
+      } catch (e) {
+        error = e as typeof error;
+      }
+    });
+
+    expect(error.message).toBe('Credenciales inválidas.');
+    expect(latest.session).toBeNull();
+    expect(tokenStore.get()).toBeNull();
+    expect(await secureStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+  });
+
+  it('si un login devuelve otro tipo de cuenta que el esperado, no entra ni guarda nada', async () => {
+    installFetch(() =>
+      fakeResponse(200, { access: 'a', refresh: 'r', user: { id: 'a1', alias: 'tutora1', user_type: 'ADULT' } })
+    );
+    await mount();
+
+    await act(async () => {
+      await expect(latest.login({ alias: 'mobkid1', pin: '482913' })).rejects.toThrow();
+    });
+
+    expect(latest.session).toBeNull();
+    expect(tokenStore.get()).toBeNull();
+    expect(await secureStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+  });
+
+  it('los logins no tocan isLoading: el formulario no se desmonta mientras envía', async () => {
+    installFetch(() => fakeResponse(400, { non_field_errors: ['Credenciales inválidas.'] }));
+    await mount();
+    const before = renders.length;
+
+    await act(async () => {
+      await latest.loginAdult({ email: 'tutora@test.local', password: 'mal' }).catch(() => undefined);
+    });
+
+    expect(renders.slice(before).every((value) => value.isLoading === false)).toBe(true);
   });
 
   it('logout: avisa al backend con el refresh y limpia todo', async () => {

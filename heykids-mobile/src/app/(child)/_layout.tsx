@@ -7,8 +7,8 @@ import { IconSymbol } from '@/shared/components/ui/icon-symbol';
 import { Colors } from '@/shared/constants/theme';
 import { useColorScheme } from '@/shared/hooks/use-color-scheme';
 
-// Navegación del área autenticada del Hijo: Chats, Contactos, Perfil.
-// Alcance MVP Core (Manifiesto / v1.docx) — pantallas todavía por implementar.
+// Navegación del área autenticada del Hijo: Chats, Contactos, Perfil. Solo
+// para cuentas CHILD; el tutor tiene su propia área en `tutor/`.
 
 export default function ChildLayout() {
   const colorScheme = useColorScheme();
@@ -16,6 +16,8 @@ export default function ChildLayout() {
 
   if (isLoading) return null;
   if (!session) return <Redirect href="/login" />;
+  // Un tutor no entra al área del chico: va a la suya.
+  if (session.user.userType !== 'CHILD') return <Redirect href="/tutor" />;
 
   return (
     <MessagingRealtimeProvider>
