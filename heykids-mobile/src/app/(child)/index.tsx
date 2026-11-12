@@ -2,9 +2,11 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { useAuth } from '@/features/auth/context/AuthContext';
 import { ChatModal } from '@/features/messaging/components/ChatModal';
 import { SupervisionNotice } from '@/features/messaging/components/SupervisionNotice';
 import { TutorsSection } from '@/features/messaging/components/TutorsSection';
+import { useSupervisionNoticeSeen } from '@/features/messaging/hooks/useSupervisionNoticeSeen';
 import { useMessagingRealtime } from '@/features/messaging/realtime/MessagingRealtimeProvider';
 import { messagingService } from '@/features/messaging/api/messagingService';
 import type { ConversationSummary } from '@/features/messaging/types';
@@ -39,6 +41,8 @@ export default function ChatsScreen() {
   const [activeConversation, setActiveConversation] = useState<ConversationSummary | null>(null);
 
   const { subscribe: subscribeToMessages } = useMessagingRealtime();
+  const { session } = useAuth();
+  const { shouldShow: noticeShouldShow, markSeen: markNoticeSeen } = useSupervisionNoticeSeen(session?.user.id);
 
   // `silent` evita el spinner cuando se refresca por un evento en vivo.
   const load = useCallback(async (silent = false) => {
@@ -102,7 +106,8 @@ export default function ChatsScreen() {
       <ScrollView style={{ backgroundColor: background }} contentContainerStyle={styles.container}>
         <ThemedText type="title">Chats</ThemedText>
 
-        <SupervisionNotice />
+        {/* Solo la primera vez; después queda en Perfil (R-03). */}
+        {noticeShouldShow ? <SupervisionNotice onDismiss={markNoticeSeen} /> : null}
 
         <TutorsSection />
 

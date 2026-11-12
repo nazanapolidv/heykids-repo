@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { LogoutButton } from '@/features/auth/components/LogoutButton';
 import { useAuth } from '@/features/auth/context/AuthContext';
+import { SupervisionNotice } from '@/features/messaging/components/SupervisionNotice';
 import { ThemeModeSelector } from '@/shared/components/ThemeModeSelector';
 import { ThemedText } from '@/shared/components/themed-text';
 import { ThemedView } from '@/shared/components/themed-view';
@@ -32,6 +33,11 @@ export default function ProfileScreen() {
 
         <LogoutButton />
       </View>
+
+      {/* Lugar fijo del aviso de supervisión (R-03): en Chats solo sale la primera vez. */}
+      <View style={styles.notice}>
+        <SupervisionNotice />
+      </View>
     </ThemedView>
   );
 }
@@ -55,6 +61,10 @@ const styles = StyleSheet.create({
   alias: {
     fontFamily: FontFamily.extraBold,
     fontSize: 24,
+  },
+  notice: {
+    width: '100%',
+    maxWidth: 360,
   },
   hint: {
     fontSize: 13,
