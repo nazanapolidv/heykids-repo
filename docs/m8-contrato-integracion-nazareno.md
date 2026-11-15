@@ -398,3 +398,51 @@ de revocación extraordinaria.
 El QA funcional conjunto, FLAG_SECURE en Android y R-04
 siguen pendientes. No declarar este contrato definitivamente
 aceptado hasta completar esas validaciones.
+
+## M8.8 — Contexto navegable de alertas
+
+El resumen REST autorizado de M7 incorpora `conversation_id`.
+
+Endpoints afectados:
+
+- `GET /api/v1/alerts/`
+- `GET /api/v1/alerts/{alert_id}/`
+- `POST /api/v1/alerts/{alert_id}/read/`
+
+Campos del resumen:
+
+- `alert_id`
+- `subject_child_id`
+- `conversation_id`
+- `event_at`
+- `granted_at`
+- `read_at`
+
+### Reglas de integración
+
+1. `conversation_id` identifica la conversación asociada
+   a la decisión de moderación que originó la alerta.
+2. Web y Mobile pueden ofrecer "Ver conversación"
+   utilizando ese identificador.
+3. La navegación debe consultar nuevamente la autorización
+   de supervisión M8; el UUID no concede acceso.
+4. Una alerta puede originarse en un intento de envío
+   bloqueado. En ese caso, la conversación existe,
+   pero el mensaje bloqueado no es visible en su historial.
+5. Una revocación de tutela debe impedir nuevas consultas,
+   incluso con una sesión JWT emitida previamente.
+6. No se incluyen texto, evidencia, categorías sensibles
+   ni identificadores de mensajes en el resumen.
+7. No se incorpora `priority`: las alertas actuales
+   ya se materializan a partir de señales prioritarias
+   M5 o escalaciones M6.
+8. Se mantiene pendiente la revisión de privacidad R-04.
+
+### Compatibilidad
+
+Cambio aditivo de respuesta REST. No requiere migraciones
+ni altera la generación, selección de destinatarios o
+entrega de alertas.
+
+Validación local: pruebas HTTP y regresión de Alerts
+satisfactorias (182/182).
