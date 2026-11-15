@@ -5,6 +5,9 @@ import { Testimonials } from './components/Testimonials';
 import { PlatformSection } from './components/PlatformSection';
 import { Pricing } from './components/Pricing';
 import { FAQ } from './components/FAQ';
+import { AppDownload } from './components/AppDownload';
+import { AboutUs } from './components/AboutUs';
+import { Contact } from './components/Contact';
 import { Footer } from './components/Footer';
 
 // Landing pública — explica el producto y la visión de seguridad.
@@ -18,8 +21,11 @@ export function LandingPage() {
       <Pillars />
       <Testimonials />
       <PlatformSection />
+      <AppDownload />
       <Pricing />
       <FAQ />
+      <AboutUs />
+      <Contact />
       <Footer />
     </div>
   );

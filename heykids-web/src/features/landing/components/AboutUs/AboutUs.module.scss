@@ -1,0 +1,98 @@
+@use '../../../../styles/variables' as *;
+
+.section {
+  padding: ($spacing-xl * 2) 0;
+}
+
+.container {
+  margin: 0 auto;
+  max-width: 880px;
+  padding: 0 $spacing-md;
+}
+
+.heading {
+  text-align: center;
+
+  h2 {
+    font-size: 30px;
+    font-weight: 800;
+
+    @media (min-width: $bp-tablet) {
+      font-size: 36px;
+    }
+  }
+
+  p {
+    margin-top: $spacing-sm;
+    color: $color-text-muted;
+  }
+}
+
+.purpose {
+  margin-top: $spacing-lg;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-md;
+  line-height: 1.7;
+  color: $color-text;
+
+  @media (min-width: $bp-tablet) {
+    text-align: center;
+  }
+}
+
+.team {
+  margin-top: $spacing-xl;
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: $spacing-lg;
+
+  @media (min-width: $bp-mobile) {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  }
+}
+
+.member {
+  border-radius: $radius-lg;
+  border: 1px solid $color-border;
+  background: white;
+  padding: $spacing-lg;
+  text-align: center;
+}
+
+.avatar {
+  margin: 0 auto;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: $radius-full;
+  background: rgba($color-primary, 0.15);
+  color: $color-primary-dark;
+  font-size: 26px;
+  font-weight: 800;
+}
+
+.name {
+  margin-top: $spacing-md;
+  font-weight: 800;
+}
+
+.role {
+  margin-top: $spacing-xs;
+  font-size: 14px;
+  color: $color-text-muted;
+}
+
+// Dato pendiente: bien visible para que no pase como texto definitivo.
+.pending {
+  display: inline-block;
+  border: 1px dashed $color-brand-orange;
+  border-radius: $radius-sm;
+  background: rgba($color-brand-orange, 0.08);
+  color: #9a5f00; // naranja de marca oscurecido para que se lea sobre el fondo claro
+  font-size: 0.9em;
+  font-weight: 700;
+  padding: 0 $spacing-xs;
+}

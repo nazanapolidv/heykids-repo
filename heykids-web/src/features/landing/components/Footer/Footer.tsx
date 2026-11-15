@@ -32,10 +32,10 @@ export function Footer() {
               <a href="#">Centro de Ayuda</a>
             </li>
             <li>
-              <a href="#">Contacto Técnico</a>
+              <a href="#contacto">Contacto Técnico</a>
             </li>
             <li>
-              <a href="#">Denuncias / Consultas</a>
+              <a href="#contacto">Denuncias / Consultas</a>
             </li>
           </ul>
         </div>

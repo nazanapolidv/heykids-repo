@@ -10,7 +10,10 @@ export function Nav() {
         <nav className={styles.links}>
           <a href="#funciones">Funciones</a>
           <a href="#plataformas">Plataformas</a>
+          <a href="#descargar">Descargar</a>
           <a href="#precios">Precios</a>
+          <a href="#quienes-somos">Quiénes somos</a>
+          <a href="#contacto">Contacto</a>
         </nav>
         <div className={styles.actions}>
           <Link to="/login" className={styles.loginLink}>

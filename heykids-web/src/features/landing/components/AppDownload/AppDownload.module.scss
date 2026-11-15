@@ -1,0 +1,84 @@
+@use '../../../../styles/variables' as *;
+
+.section {
+  padding: ($spacing-xl * 2) $spacing-md;
+}
+
+.card {
+  margin: 0 auto;
+  max-width: 880px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $spacing-lg;
+  border-radius: $radius-lg;
+  padding: $spacing-xl $spacing-lg;
+  background: linear-gradient(135deg, $color-primary, $color-secondary);
+  color: white;
+  text-align: center;
+
+  @media (min-width: $bp-tablet) {
+    flex-direction: row;
+    align-items: flex-start;
+    text-align: left;
+    padding: $spacing-xl * 1.5;
+  }
+}
+
+.icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: $radius-full;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.body {
+  h2 {
+    font-size: 26px;
+    font-weight: 800;
+
+    @media (min-width: $bp-tablet) {
+      font-size: 32px;
+    }
+  }
+
+  p {
+    margin-top: $spacing-sm;
+    line-height: 1.6;
+    opacity: 0.95;
+  }
+}
+
+.button {
+  margin-top: $spacing-lg;
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-sm;
+  border: none;
+  border-radius: $radius-full;
+  background: $color-brand-orange;
+  color: white;
+  font-size: 15px;
+  font-weight: 800;
+  padding: $spacing-md $spacing-xl;
+  box-shadow: 0 6px 18px rgba(14, 26, 43, 0.2);
+  transition: filter 0.2s;
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.05);
+  }
+
+  &:disabled {
+    background: rgba(255, 255, 255, 0.25);
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+}
+
+.body .note {
+  font-size: 13px;
+  opacity: 0.85;
+}
