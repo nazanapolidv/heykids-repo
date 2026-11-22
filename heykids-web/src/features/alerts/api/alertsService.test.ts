@@ -5,6 +5,7 @@ import { alertsService } from './alertsService';
 const SUMMARY = {
   alert_id: 'a1',
   subject_child_id: 'c1',
+  conversation_id: 'conv-1',
   event_at: '2026-10-10T10:00:00Z',
   granted_at: '2026-10-10T10:00:01Z',
   read_at: null,

@@ -17,6 +17,7 @@ function alert(id: string, eventAt: string, readAt: string | null = null): Alert
   return {
     alert_id: id,
     subject_child_id: 'child-1',
+    conversation_id: 'conv-1',
     event_at: eventAt,
     granted_at: eventAt,
     read_at: readAt,

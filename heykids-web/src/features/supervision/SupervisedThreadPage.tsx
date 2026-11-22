@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { ErrorNotice } from '../../shared/components/ErrorNotice';
@@ -42,7 +42,13 @@ interface SupervisedThreadProps {
   conversationId: string;
 }
 
+// Se llega acá desde una alerta (AlertItem) con state.fromAlert.
+function cameFromAlert(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && (state as { fromAlert?: unknown }).fromAlert === true;
+}
+
 function SupervisedThread({ childId, conversationId }: SupervisedThreadProps) {
+  const fromAlert = cameFromAlert(useLocation().state);
   const { children } = useChildDirectory();
   const childAlias = children.find((child) => child.id === childId)?.alias ?? null;
 
@@ -164,11 +170,19 @@ function SupervisedThread({ childId, conversationId }: SupervisedThreadProps) {
         }
       />
 
-      <Link to={`/dashboard/supervision/${childId}`} className={styles.back}>
-        <ArrowLeft size={14} /> Volver
+      <Link to={fromAlert ? '/dashboard/alerts' : `/dashboard/supervision/${childId}`} className={styles.back}>
+        <ArrowLeft size={14} /> {fromAlert ? 'Volver a Alertas' : 'Volver'}
       </Link>
 
       <SupervisionNotice />
+
+      {/* M8.8: si la alerta salió de un envío bloqueado, ese mensaje no está en el historial. */}
+      {fromAlert && (
+        <p className={styles.alertNote} role="note">
+          Esta es la conversación donde se registró la alerta. Si el mensaje que la originó fue bloqueado, no aparece
+          en el historial.
+        </p>
+      )}
 
       {isLoading && <LoadingState />}
 

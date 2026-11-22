@@ -78,9 +78,16 @@
   color: white;
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: $spacing-sm;
+  margin-left: auto;
+}
+
 .actionButton {
   display: inline-flex;
-  margin-left: auto;
   align-items: center;
   gap: $spacing-xs;
   border-radius: $radius-full;
@@ -102,4 +109,10 @@
   &:disabled {
     opacity: 0.6;
   }
+}
+
+.primaryAction {
+  border-color: $color-primary;
+  color: $color-primary-dark;
+  text-decoration: none;
 }
