@@ -1,11 +1,14 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { supervisionService } from '@/features/supervision/api/supervisionService';
 import { ChildConversations } from '@/features/supervision/components/ChildConversations';
 import { PrivacyCover } from '@/features/supervision/components/PrivacyCover';
 import { SupervisedThreadModal } from '@/features/supervision/components/SupervisedThreadModal';
 import { SupervisionNotice } from '@/features/supervision/components/SupervisionNotice';
+import { useRequestedChild } from '@/features/supervision/hooks/useRequestedChild';
 import { useScreenCaptureProtection } from '@/features/supervision/hooks/useScreenCaptureProtection';
+import { describeSupervisionError } from '@/features/supervision/errors';
 import type { SupervisedConversation } from '@/features/supervision/types';
 import { ThemedText } from '@/shared/components/themed-text';
 import { BrandColors, FontFamily, Radius, RiskColors, Spacing } from '@/shared/constants/theme';
@@ -25,7 +28,11 @@ interface OpenThread {
   childId: string;
   childAlias: string;
   conversation: SupervisedConversation;
+  fromAlert: boolean;
 }
+
+// Apertura de la conversación de una alerta: mientras se pide, o por qué no se pudo.
+type AlertOpening = { status: 'loading' } | { status: 'error'; message: string } | null;
 
 export default function SupervisionScreen() {
   const background = useThemeColor({}, 'background');
@@ -50,9 +57,50 @@ export default function SupervisionScreen() {
 
   const selected = children.find((child) => child.id === selectedId) ?? children[0] ?? null;
 
-  function selectChild(childId: string) {
+  const [alertOpening, setAlertOpening] = useState<AlertOpening>(null);
+  // Cada elección de hijo invalida una apertura desde alerta que siga en curso.
+  const openingToken = useRef(0);
+  const childrenRef = useRef(children);
+  childrenRef.current = children;
+
+  const selectChild = useCallback((childId: string) => {
+    openingToken.current += 1;
+    setAlertOpening(null);
     setOpenThread(null);
     setSelectedId(childId);
+  }, []);
+
+  // Desde una alerta: ese hijo queda elegido y se abre su conversación. Se
+  // pide a la supervisión de M8, que vuelve a validar el permiso: el id de la
+  // alerta solo no da acceso. Si falla, queda la lista de chats de ese hijo.
+  const openRequested = useCallback(
+    async (childId: string, conversationId: string | null) => {
+      selectChild(childId);
+      if (!conversationId) return;
+      const token = openingToken.current;
+      setAlertOpening({ status: 'loading' });
+      try {
+        const conversation = await supervisionService.getConversation(childId, conversationId);
+        if (token !== openingToken.current) return;
+        const childAlias = childrenRef.current.find((child) => child.id === childId)?.alias ?? '';
+        setAlertOpening(null);
+        setOpenThread({ childId, childAlias, conversation, fromAlert: true });
+      } catch (error) {
+        if (token !== openingToken.current) return;
+        setAlertOpening({
+          status: 'error',
+          message: `No se pudo abrir la conversación de esa alerta. ${describeSupervisionError(error)}`,
+        });
+      }
+    },
+    [selectChild]
+  );
+
+  const { notFound: requestedNotFound, clearNotFound } = useRequestedChild(children, isLoading, openRequested);
+
+  function pickChild(childId: string) {
+    clearNotFound();
+    selectChild(childId);
   }
 
   return (
@@ -80,6 +128,21 @@ export default function SupervisionScreen() {
           </ThemedText>
         ) : (
           <>
+            {requestedNotFound ? (
+              <ThemedText style={styles.errorText}>
+                Ya no tenés acceso a los chats del hijo de esa alerta. Elegí otro hijo para ver sus chats.
+              </ThemedText>
+            ) : null}
+
+            {alertOpening?.status === 'loading' ? (
+              <View style={styles.opening}>
+                <ActivityIndicator color={BrandColors.primary} />
+                <ThemedText style={{ color: textMuted }}>Abriendo la conversación de la alerta…</ThemedText>
+              </View>
+            ) : alertOpening?.status === 'error' ? (
+              <ThemedText style={styles.errorText}>{alertOpening.message}</ThemedText>
+            ) : null}
+
             {/* Siempre visible, aunque haya un solo hijo: dice de quién son los chats. */}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
               {children.map((child) => {
@@ -87,7 +150,7 @@ export default function SupervisionScreen() {
                 return (
                   <Pressable
                     key={child.id}
-                    onPress={() => selectChild(child.id)}
+                    onPress={() => pickChild(child.id)}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
                     style={[
@@ -110,7 +173,7 @@ export default function SupervisionScreen() {
               childId={selected.id}
               childAlias={selected.alias}
               onOpen={(conversation) =>
-                setOpenThread({ childId: selected.id, childAlias: selected.alias, conversation })
+                setOpenThread({ childId: selected.id, childAlias: selected.alias, conversation, fromAlert: false })
               }
             />
           </>
@@ -125,6 +188,7 @@ export default function SupervisionScreen() {
         conversation={openThread?.conversation ?? null}
         onClose={() => setOpenThread(null)}
         onAccessLost={handleAccessLost}
+        fromAlert={openThread?.fromAlert ?? false}
       />
     </View>
   );
@@ -157,6 +221,11 @@ const styles = StyleSheet.create({
   },
   errorBox: {
     gap: Spacing.xs,
+  },
+  opening: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
   },
   errorText: {
     color: RiskColors.red,

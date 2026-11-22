@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -65,6 +66,9 @@ export default function AlertsScreen() {
               alert={alert}
               childAlias={aliases.get(alert.subjectChildId) ?? null}
               onMarkRead={markRead}
+              onOpenConversation={(childId, conversationId) =>
+                router.navigate({ pathname: '/tutor', params: { childId, conversationId } })
+              }
             />
           ))}
 

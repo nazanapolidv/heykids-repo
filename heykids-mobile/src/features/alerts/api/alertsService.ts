@@ -10,6 +10,7 @@ const ALERTS_BASE = '/v1/alerts';
 interface AlertDTO {
   alert_id: string;
   subject_child_id: string;
+  conversation_id: string;
   event_at: string;
   granted_at: string;
   read_at: string | null;
@@ -24,6 +25,7 @@ function mapAlert(dto: AlertDTO): AlertSummary {
   return {
     alertId: dto.alert_id,
     subjectChildId: dto.subject_child_id,
+    conversationId: dto.conversation_id,
     eventAt: dto.event_at,
     grantedAt: dto.granted_at,
     readAt: dto.read_at,

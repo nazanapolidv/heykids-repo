@@ -68,11 +68,17 @@ function allText(renderer: ReactTestRenderer): string {
     .join(' | ');
 }
 
-async function mountThread() {
+async function mountThread({ fromAlert = false } = {}) {
   let renderer!: ReactTestRenderer;
   await act(async () => {
     renderer = create(
-      <SupervisedThreadModal childId="kid1" childAlias="kid1" conversation={SUMMARY} onClose={() => undefined} />
+      <SupervisedThreadModal
+        childId="kid1"
+        childAlias="kid1"
+        conversation={SUMMARY}
+        onClose={() => undefined}
+        fromAlert={fromAlert}
+      />
     );
   });
   return renderer;
@@ -106,8 +112,23 @@ describe('SupervisedThreadModal', () => {
     expect(text).toContain('hola');
     expect(text).toContain('todo bien?');
     expect(text).toContain('@kid1');
-    expect(text).toContain('@amiga1');
+    expect(text).toContain('Chat con @amiga1');
     expect(text).toContain('Solo lectura');
+  });
+
+  it('abierto desde una alerta avisa que un mensaje bloqueado no aparece en el historial', async () => {
+    installFetch((url) =>
+      url.includes('/messages/')
+        ? fakeResponse(200, { results: [message(1, 'kid1', 'hola')], next_cursor: null, has_more: false })
+        : fakeResponse(200, DETAIL)
+    );
+
+    const fromAlert = allText(await mountThread({ fromAlert: true }));
+    expect(fromAlert).toContain('Si el mensaje que la originó fue bloqueado, no aparece');
+    expect(fromAlert).toContain('hola');
+
+    const fromList = allText(await mountThread());
+    expect(fromList).not.toContain('Si el mensaje que la originó fue bloqueado');
   });
 
   it('si al actualizar se perdió el acceso (404), descarta TODO lo mostrado', async () => {
