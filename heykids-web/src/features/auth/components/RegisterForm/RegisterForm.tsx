@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ApiError } from '../../../../shared/api/apiClient';
 import { FormField } from '../FormField';
 import { PasswordField } from '../PasswordField';
+import { PASSWORD_MIN_LENGTH, checkPasswordPolicy, translateBackendPasswordError } from '../../passwordPolicy';
 import styles from '../AuthForm.module.scss';
 
 export function RegisterForm() {
@@ -23,6 +24,12 @@ export function RegisterForm() {
     setEmailError(undefined);
     setPasswordError(undefined);
 
+    const policyError = checkPasswordPolicy(password);
+    if (policyError) {
+      setPasswordError(policyError);
+      return;
+    }
+
     if (!acceptedTerms) {
       setFormError('Tenés que aceptar los Términos y la Política de Privacidad para continuar.');
       return;
@@ -35,8 +42,14 @@ export function RegisterForm() {
       if (error instanceof ApiError && error.body && typeof error.body === 'object') {
         const fieldErrors = error.body as Record<string, string[] | undefined>;
         const email0 = fieldErrors.email?.[0];
-        const password0 = fieldErrors.password?.[0];
-        const other0 = fieldErrors.non_field_errors?.[0] ?? fieldErrors.alias?.[0];
+        // Los validadores de contraseña de Django llegan en `non_field_errors`
+        // (y en inglés): los que son de la contraseña se muestran en su campo.
+        const nonField = fieldErrors.non_field_errors ?? [];
+        const passwordMessages = [...(fieldErrors.password ?? []), ...nonField]
+          .map(translateBackendPasswordError)
+          .filter((m): m is string => Boolean(m));
+        const password0 = passwordMessages[0];
+        const other0 = nonField.find((m) => !translateBackendPasswordError(m)) ?? fieldErrors.alias?.[0];
 
         setEmailError(email0);
         setPasswordError(password0);
@@ -70,12 +83,14 @@ export function RegisterForm() {
         <PasswordField
           id="register-password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          hint="Usá al menos 8 caracteres, con una mayúscula y un número."
+          onChange={(e) => {
+            setPassword(e.target.value);
+            setPasswordError(undefined);
+          }}
+          hint={`Usá al menos ${PASSWORD_MIN_LENGTH} caracteres, con una mayúscula y un número.`}
           autoComplete="new-password"
           error={passwordError}
           required
-          minLength={8}
         />
 
         <label className={styles.terms}>
