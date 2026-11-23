@@ -155,8 +155,26 @@ CORS_ALLOW_CREDENTIALS = True
 # Browser Origin debe pertenecer a la misma allowlist explícita
 # utilizada por los clientes Web autorizados.
 # Los clientes native pueden no enviar Origin.
+# Orígenes adicionales exclusivos de WebSocket.
+# Útiles para clientes nativos que envían Origin automáticamente.
+# No se utilizan como prueba de identidad del cliente.
+MESSAGING_WS_EXTRA_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get(
+        "MESSAGING_WS_EXTRA_ALLOWED_ORIGINS", ""
+    ).split(",")
+    if origin.strip()
+]
+
+# Conservamos los orígenes Web y agregamos solamente los
+# adicionales configurados de manera explícita.
 MESSAGING_WS_ALLOWED_ORIGINS = tuple(
-    CORS_ALLOWED_ORIGINS
+    dict.fromkeys(
+        [
+            *CORS_ALLOWED_ORIGINS,
+            *MESSAGING_WS_EXTRA_ALLOWED_ORIGINS,
+        ]
+    )
 )
 
 CSRF_TRUSTED_ORIGINS = [
