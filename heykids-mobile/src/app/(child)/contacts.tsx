@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { contactsService } from '@/features/contacts/api/contactsService';
+import { describeAliasRequestError } from '@/features/contacts/aliasRequestError';
 import { MyQrModal } from '@/features/contacts/components/MyQrModal';
 import { ScanQrModal } from '@/features/contacts/components/ScanQrModal';
 import { usePaginatedList } from '@/features/contacts/hooks/usePaginatedList';
@@ -64,7 +65,7 @@ export default function ContactsScreen() {
       setAlias('');
       await sentList.reload();
     } catch (err) {
-      setRequestError(err instanceof ApiError ? err.message : 'No pudimos conectar. Probá de nuevo.');
+      setRequestError(describeAliasRequestError(err));
     } finally {
       setIsRequesting(false);
     }
