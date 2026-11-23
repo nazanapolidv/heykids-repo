@@ -148,6 +148,29 @@ class ContactListAndBlockAPITests(TestCase):
             **kwargs,
         )
 
+    def _add_secondary(self, *, family, child, primary, label):
+        """Agrega un tutor SECONDARY activo para un escenario M4.5."""
+        secondary = User.objects.create_adult(
+            email=f"contacts-api-secondary-{label}@example.com",
+            alias=f"cp38.sec.{label.replace('-', '_')}",
+            password="SecurePassword123!",
+        )
+
+        FamilyMembership.objects.create(
+            family=family,
+            user=secondary,
+        )
+
+        GuardianRelationship.objects.create(
+            family=family,
+            guardian=secondary,
+            child=child,
+            role=GuardianRole.SECONDARY,
+            created_by=primary,
+        )
+
+        return secondary
+
     def _assert_private(self, response):
         self.assertEqual(
             response["Cache-Control"],
@@ -159,6 +182,21 @@ class ContactListAndBlockAPITests(TestCase):
         )
 
     def test_contacts_001_both_children_see_active_relationship(self):
+        # Contacto ACTIVE y doble tutela M4.5 en ambos menores.
+        self._add_secondary(
+            family=self.family_a,
+            child=self.child_a,
+            primary=self.primary_a,
+            label="positive-a",
+        )
+
+        self._add_secondary(
+            family=self.family_b,
+            child=self.child_b,
+            primary=self.primary_b,
+            label="positive-b",
+        )
+
         for child, other in (
             (self.child_a, self.child_b),
             (self.child_b, self.child_a),
@@ -204,6 +242,95 @@ class ContactListAndBlockAPITests(TestCase):
                 )
 
                 self._assert_private(response)
+
+    def test_contacts_cp38_single_primary_disables_chat(self):
+        """Contacto ACTIVE no implica autorización M4.5."""
+        from modules.messaging.authorization import (
+            current_communication_authorization,
+        )
+
+        # A conserva un único PRIMARY; B tiene doble tutela.
+        self._add_secondary(
+            family=self.family_b,
+            child=self.child_b,
+            primary=self.primary_b,
+            label="cp38-b",
+        )
+
+        self.assertEqual(
+            self.relationship.status,
+            ContactRelationshipStatus.ACTIVE,
+        )
+
+        # M3 conserva el permiso de contacto.
+        self.assertTrue(
+            can_communicate(
+                child_a=self.child_a,
+                child_b=self.child_b,
+            )
+        )
+
+        for child, other in (
+            (self.child_a, self.child_b),
+            (self.child_b, self.child_a),
+        ):
+            with self.subTest(child=child.pk):
+                # Messaging rechaza la comunicación efectiva.
+                authorization = current_communication_authorization(
+                    child_id=child.pk,
+                    counterpart_id=other.pk,
+                )
+                self.assertIsNone(authorization)
+
+                # Contacts informa el mismo estado a la aplicación.
+                self._authenticate(child)
+                response = self.client.get(self.list_url)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data["count"], 1)
+
+                item = response.data["results"][0]
+
+                self.assertEqual(
+                    str(item["id"]),
+                    str(self.relationship.pk),
+                )
+                self.assertEqual(
+                    item["status"],
+                    ContactRelationshipStatus.ACTIVE,
+                )
+                self.assertFalse(item["communication_enabled"])
+
+                self._assert_private(response)
+
+        # CP-38: el endpoint HTTP tampoco debe crear la conversación.
+        from modules.messaging.models import Conversation
+
+        self.assertEqual(Conversation.objects.count(), 0)
+
+        self._authenticate(self.child_a)
+
+        with patch("modules.messaging.api.throttling._consume"):
+            resolve_response = self.client.post(
+                reverse("messaging:conversation-resolve"),
+                {"relationship_id": str(self.relationship.pk)},
+                format="json",
+            )
+
+        # Contrato HTTP: autorización no disponible, sin revelar tutelas.
+        self.assertEqual(resolve_response.status_code, 409)
+        self.assertEqual(
+            resolve_response.data,
+            {
+                "error": {
+                    "code": "communication_unavailable",
+                    "detail": "La operación no está disponible actualmente.",
+                },
+            },
+        )
+
+        # Un rechazo no puede materializar una conversación.
+        self.assertEqual(Conversation.objects.count(), 0)
 
     def test_contacts_002_block_default_reason_is_immediate_and_bilateral(self):
         self._authenticate(self.child_a)
