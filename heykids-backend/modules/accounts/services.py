@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from django.db import transaction
 from django.utils import timezone
 from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.contrib.auth import authenticate
 from django.contrib.auth.hashers import check_password, make_password
 
@@ -37,10 +38,17 @@ def register_adult(
             password=password,
         )
 
-        validate_password(
-            password,
-            user=adult,
-        )
+        try:
+            validate_password(
+                password,
+                user=adult,
+            )
+        except DjangoValidationError as exc:
+            # Conservamos el detalle de los validadores y asociamos
+            # exclusivamente sus errores al campo password.
+            raise DjangoValidationError(
+                {"password": exc.error_list}
+            ) from exc
 
     return adult
 

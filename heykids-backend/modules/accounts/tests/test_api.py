@@ -511,6 +511,77 @@ class AdultRegisterAPITests(APITestCase):
             ).exists()
         )
 
+    def test_cp03_http_password_policy_returns_field_errors(self):
+        """CP-03: la API aplica la política y localiza los errores."""
+        cases = (
+            (
+                "no_uppercase",
+                "clavefuerte2026!",
+                "mayúscula",
+            ),
+            (
+                "no_digit",
+                "ClaveMuySegura!",
+                "número",
+            ),
+            (
+                "too_short",
+                "Abc123",
+                "demasiado corta",
+            ),
+            (
+                "common",
+                "password",
+                "demasiado común",
+            ),
+        )
+
+        for label, password, expected_message in cases:
+            with self.subTest(case=label):
+                email = f"cp03.http.{label}@example.com"
+                alias = f"cp03.http.{label}"
+
+                response = self.client.post(
+                    self.url,
+                    {
+                        "email": email,
+                        "alias": alias,
+                        "password": password,
+                    },
+                    format="json",
+                )
+
+                self.assertEqual(
+                    response.status_code,
+                    status.HTTP_400_BAD_REQUEST,
+                )
+
+                self.assertIn("password", response.data)
+                self.assertNotIn(
+                    "non_field_errors",
+                    response.data,
+                )
+
+                messages = [
+                    str(message).lower()
+                    for message in response.data["password"]
+                ]
+
+                self.assertTrue(
+                    any(
+                        expected_message in message
+                        for message in messages
+                    ),
+                    msg=f"{label}: {messages}",
+                )
+
+                self.assertFalse(
+                    User.objects.filter(email=email).exists()
+                )
+                self.assertFalse(
+                    User.objects.filter(alias=alias).exists()
+                )
+
     def test_duplicate_email_returns_400(self):
         register_adult(
             email="duplicate.http@example.com",

@@ -26,6 +26,7 @@ from modules.families.models import Family, FamilyStatus
 class AuthorizedAlertSummary:
     alert_id: UUID
     subject_child_id: UUID
+    conversation_id: UUID
     event_at: datetime
     granted_at: datetime
     read_at: datetime | None
@@ -115,6 +116,7 @@ def _summary(grant):
     return AuthorizedAlertSummary(
         alert_id=alert.pk,
         subject_child_id=alert.subject_child_id,
+        conversation_id=alert.trigger_decision.conversation_id,
         event_at=alert.trigger_decision.created_at,
         granted_at=grant.granted_at,
         read_at=grant.read_at,

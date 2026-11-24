@@ -192,7 +192,14 @@ class ContactRelationshipOutputSerializer(serializers.Serializer):
         return obj.pair.child_a.alias
 
     def get_communication_enabled(self, obj):
-        from modules.contacts.services import can_communicate
+        """Estado informativo según autorización efectiva M4.5.
+
+        No concede permisos de envío. Messaging revalida la
+        autorización al resolver conversaciones y enviar mensajes.
+        """
+        from modules.messaging.authorization import (
+            current_communication_authorization,
+        )
 
         child = self.context["child"]
 
@@ -201,9 +208,15 @@ class ContactRelationshipOutputSerializer(serializers.Serializer):
         else:
             other = obj.pair.child_a
 
-        return can_communicate(
-            child_a=child,
-            child_b=other,
+        authorization = current_communication_authorization(
+            child_id=child.pk,
+            counterpart_id=other.pk,
+        )
+
+        return (
+            authorization is not None
+            and authorization.conversation_type == "CHILD_CHILD"
+            and authorization.authorization_type == "CONTACT_RELATIONSHIP"
         )
 
 

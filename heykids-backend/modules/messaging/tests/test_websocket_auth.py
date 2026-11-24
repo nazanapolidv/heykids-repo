@@ -339,6 +339,47 @@ class MessagingWebSocketAuthTests(
             communicator
         )
 
+    @override_settings(
+        MESSAGING_WS_ALLOWED_ORIGINS=(
+            "http://localhost:5173",
+            "https://api.android-test.example",
+        )
+    )
+    async def test_ws_002b_additional_allowed_origin_connects(self):
+        """Un Origin adicional explícito permite el handshake."""
+        issued = self._issue_ticket()
+
+        communicator = self._communicator(
+            ticket=issued.ticket,
+            origin="https://api.android-test.example",
+        )
+
+        accepted = await self._connect(communicator)
+
+        self.assertEqual(
+            accepted["type"],
+            "websocket.accept",
+        )
+        self.assertEqual(
+            accepted["subprotocol"],
+            WS_SUBPROTOCOL,
+        )
+
+        ready = await communicator.receive_output(
+            timeout=3
+        )
+
+        self.assertEqual(
+            ready["type"],
+            "websocket.send",
+        )
+        self.assertEqual(
+            json.loads(ready["text"])["type"],
+            "connection.ready",
+        )
+
+        await self._disconnect(communicator)
+
     async def test_ws_003_untrusted_origin_does_not_consume_ticket(
         self,
     ):

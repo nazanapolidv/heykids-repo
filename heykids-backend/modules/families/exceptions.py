@@ -187,7 +187,7 @@ class GuardianMinimumRequiredError(FamilyDomainError):
 
     def __init__(self):
         super().__init__(
-            "La operación ordinaria requiere conservar al menos dos tutores "
-            "adultos vigentes y distintos, incluido un PRIMARY. "
-            "Utilizá el procedimiento extraordinario si se requiere retiro inmediato."
+            "No se puede completar la operación porque el menor debe "
+            "conservar al menos dos tutores adultos distintos, "
+            "incluido un tutor principal."
         )

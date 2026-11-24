@@ -98,6 +98,65 @@ class AlertAPITests(ChildChildModerationFixtureMixin, TestCase):
             user=user if user is not None else self.guardian
         )
 
+    def test_authorized_http_summary_includes_conversation_id(self):
+        """Listado, detalle y lectura exponen contexto sin evidencia."""
+        self._authenticate()
+
+        expected_conversation_id = str(
+            self.alert.trigger_decision.conversation_id
+        )
+
+        expected_fields = {
+            "alert_id",
+            "subject_child_id",
+            "conversation_id",
+            "event_at",
+            "granted_at",
+            "read_at",
+        }
+
+        # GET listado.
+        list_response = self.client.get(self.list_url)
+        self.assertEqual(list_response.status_code, 200)
+        self.assertEqual(
+            len(list_response.data["results"]),
+            1,
+        )
+
+        listed = list_response.data["results"][0]
+
+        self.assertEqual(
+            listed["conversation_id"],
+            expected_conversation_id,
+        )
+        self.assertEqual(set(listed), expected_fields)
+
+        # GET detalle.
+        detail_response = self.client.get(self.detail_url)
+        self.assertEqual(detail_response.status_code, 200)
+
+        self.assertEqual(
+            detail_response.data["conversation_id"],
+            expected_conversation_id,
+        )
+        self.assertEqual(
+            set(detail_response.data),
+            expected_fields,
+        )
+
+        # POST marcar como leída.
+        read_response = self.client.post(self.read_url)
+        self.assertEqual(read_response.status_code, 200)
+
+        self.assertEqual(
+            read_response.data["conversation_id"],
+            expected_conversation_id,
+        )
+        self.assertEqual(
+            set(read_response.data),
+            expected_fields,
+        )
+
     def test_guardian_lists_own_alerts_without_plaintext(self):
         self._authenticate()
 

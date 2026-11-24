@@ -6,6 +6,7 @@ from rest_framework import serializers
 class AlertSummarySerializer(serializers.Serializer):
     alert_id = serializers.UUIDField(read_only=True)
     subject_child_id = serializers.UUIDField(read_only=True)
+    conversation_id = serializers.UUIDField(read_only=True)
     event_at = serializers.DateTimeField(read_only=True)
     granted_at = serializers.DateTimeField(read_only=True)
     read_at = serializers.DateTimeField(read_only=True, allow_null=True)
