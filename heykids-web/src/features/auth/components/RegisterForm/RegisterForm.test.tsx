@@ -95,6 +95,17 @@ describe('RegisterForm — política de contraseña (CP-03)', () => {
     expect(screen.queryByText('This password is too common.')).toBeNull();
   });
 
+  it('el rechazo del backend actual (en `password`, en castellano) se muestra tal cual junto al campo', async () => {
+    registerPrimaryTutor.mockRejectedValue(
+      new ApiError(400, 'Bad Request', { password: ['Esta contraseña es demasiado común.'] }),
+    );
+    renderForm();
+    fill('Password123');
+
+    await waitFor(() => expect(passwordFieldText()).toContain('Esta contraseña es demasiado común.'));
+    expect(screen.queryByText('Bad Request')).toBeNull();
+  });
+
   it('un non_field_error que no es de la contraseña sigue saliendo debajo del formulario', async () => {
     registerPrimaryTutor.mockRejectedValue(
       new ApiError(400, 'Bad Request', { non_field_errors: ['No se pudo crear la cuenta.'] }),

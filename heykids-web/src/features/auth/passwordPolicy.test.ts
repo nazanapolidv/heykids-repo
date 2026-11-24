@@ -10,6 +10,11 @@ describe('checkPasswordPolicy', () => {
     expect(checkPasswordPolicy('zqxwvtrp7k')).toBe('La contraseña necesita una mayúscula.');
   });
 
+  it('como el backend, una mayúscula con tilde o una Ñ no cuenta como mayúscula', () => {
+    expect(checkPasswordPolicy('ñandú2026xÉ')).toBe('La contraseña necesita una mayúscula.');
+    expect(checkPasswordPolicy('Ñandu2026x')).toBe('La contraseña necesita una mayúscula.');
+  });
+
   it('pide número cuando falta', () => {
     expect(checkPasswordPolicy('Zqxwvtrpk')).toBe('La contraseña necesita un número.');
   });

@@ -1,7 +1,8 @@
 // Política de contraseña del registro de tutor: la misma que promete el
-// formulario («al menos 8 caracteres, con una mayúscula y un número»). El
-// backend hoy solo exige largo mínimo, que no sea común, ni solo números, ni
-// parecida a los datos de la cuenta: lo demás se controla acá, antes de enviar.
+// formulario («al menos 8 caracteres, con una mayúscula y un número») y que
+// exige el backend (accounts/password_validators.py). Se controla acá antes de
+// enviar para mostrar el error al toque; el backend además rechaza las comunes,
+// las de solo números y las parecidas al correo.
 
 export const PASSWORD_MIN_LENGTH = 8;
 
@@ -9,16 +10,18 @@ export const PASSWORD_MIN_LENGTH = 8;
 export function checkPasswordPolicy(password: string): string | undefined {
   const missing: string[] = [];
   if (password.length < PASSWORD_MIN_LENGTH) missing.push(`al menos ${PASSWORD_MIN_LENGTH} caracteres`);
-  if (!/\p{Lu}/u.test(password)) missing.push('una mayúscula');
-  if (!/\d/.test(password)) missing.push('un número');
+  // Como el backend: mayúscula y dígito ASCII (una «Ñ» o una «É» no cuentan).
+  if (!/[A-Z]/.test(password)) missing.push('una mayúscula');
+  if (!/[0-9]/.test(password)) missing.push('un número');
   if (missing.length === 0) return undefined;
 
   const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(', ')} y ${missing[missing.length - 1]}`;
   return `La contraseña necesita ${list}.`;
 }
 
-// Mensajes de los validadores de contraseña de Django (el backend corre con
-// LANGUAGE_CODE en-us) pasados a castellano.
+// Mensajes en inglés de los validadores de Django, de un backend anterior a
+// c652f54 (con LANGUAGE_CODE en-us y los errores en `non_field_errors`),
+// pasados a castellano. El backend actual ya los manda en castellano.
 const BACKEND_PASSWORD_MESSAGES: Array<[RegExp, string]> = [
   [/too common/i, 'Esa contraseña es muy común. Elegí una más difícil de adivinar.'],
   [/entirely numeric/i, 'La contraseña no puede tener solo números.'],

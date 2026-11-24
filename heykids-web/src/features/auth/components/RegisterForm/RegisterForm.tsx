@@ -42,12 +42,14 @@ export function RegisterForm() {
       if (error instanceof ApiError && error.body && typeof error.body === 'object') {
         const fieldErrors = error.body as Record<string, string[] | undefined>;
         const email0 = fieldErrors.email?.[0];
-        // Los validadores de contraseña de Django llegan en `non_field_errors`
-        // (y en inglés): los que son de la contraseña se muestran en su campo.
+        // El backend actual manda los errores de contraseña en `password` y en
+        // castellano: se muestran tal cual. Uno anterior los mandaba en inglés
+        // y en `non_field_errors`: se traducen y también van al campo.
         const nonField = fieldErrors.non_field_errors ?? [];
-        const passwordMessages = [...(fieldErrors.password ?? []), ...nonField]
-          .map(translateBackendPasswordError)
-          .filter((m): m is string => Boolean(m));
+        const passwordMessages = [
+          ...(fieldErrors.password ?? []).map((m) => translateBackendPasswordError(m) ?? m),
+          ...nonField.map(translateBackendPasswordError),
+        ].filter((m): m is string => Boolean(m));
         const password0 = passwordMessages[0];
         const other0 = nonField.find((m) => !translateBackendPasswordError(m)) ?? fieldErrors.alias?.[0];
 
