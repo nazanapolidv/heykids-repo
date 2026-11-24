@@ -8,6 +8,7 @@ import { alertsService } from '../alertsService';
 const ALERT_DTO = {
   alert_id: 'al1',
   subject_child_id: 'kid1',
+  conversation_id: 'conv1',
   event_at: '2026-11-02T10:00:00Z',
   granted_at: '2026-11-02T10:00:01Z',
   read_at: null,
@@ -29,6 +30,7 @@ describe('alertsService', () => {
         {
           alertId: 'al1',
           subjectChildId: 'kid1',
+          conversationId: 'conv1',
           eventAt: '2026-11-02T10:00:00Z',
           grantedAt: '2026-11-02T10:00:01Z',
           readAt: null,
@@ -60,7 +62,7 @@ describe('alertsService', () => {
 });
 
 function alert(id: string, eventAt: string, readAt: string | null = null): AlertSummary {
-  return { alertId: id, subjectChildId: 'kid1', eventAt, grantedAt: eventAt, readAt };
+  return { alertId: id, subjectChildId: 'kid1', conversationId: 'conv1', eventAt, grantedAt: eventAt, readAt };
 }
 
 describe('applyHead (refresco silencioso de la primera página)', () => {

@@ -55,3 +55,19 @@ export const faqs = [
     a: 'Antes de enviarse, el Risk Engine puede mostrarle a tu hijo una advertencia educativa (por ejemplo, "¿Estás seguro de que querés enviar este mensaje?"), dándole la opción de editarlo o continuar. Vos recibís una notificación en el panel parental con el contexto, y podés bloquear el contacto o revisar el historial.',
   },
 ];
+
+// «Quiénes somos». null = dato que todavía no nos pasaron; la sección lo
+// muestra marcado «a completar» en vez de inventarlo.
+export const aboutUs: {
+  institution: string | null;
+  team: { name: string | null; role: string | null }[];
+} = {
+  institution: 'la Tecnicatura en Análisis de Sistemas de la Escuela da Vinci',
+  team: [
+    { name: 'Nazareno Napoli', role: 'Frontend' },
+    { name: 'Nicolás Auger', role: 'Backend' },
+  ],
+};
+
+// Motivos del formulario de contacto (alineados con los links de Soporte del footer).
+export const CONTACT_REASONS = ['Consulta general', 'Soporte técnico', 'Denuncia o problema de seguridad'];

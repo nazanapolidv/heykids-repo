@@ -97,3 +97,13 @@
   font-size: 14px;
   color: $color-text-muted;
 }
+
+.alertNote {
+  margin-bottom: $spacing-md;
+  border-radius: $radius-md;
+  background: rgba($color-primary, 0.08);
+  border: 1px solid rgba($color-primary, 0.3);
+  padding: $spacing-sm $spacing-md;
+  font-size: 13px;
+  color: $color-text;
+}

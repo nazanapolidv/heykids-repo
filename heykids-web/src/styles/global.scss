@@ -12,6 +12,12 @@ body {
   height: 100%;
 }
 
+// Los links del menú de la landing (#precios, #contacto…) saltan a cada sección:
+// sin este margen, el menú fijo de arriba tapa el título de la sección.
+html {
+  scroll-padding-top: 96px;
+}
+
 body {
   font-family: $font-primary;
   background-color: $color-bg;

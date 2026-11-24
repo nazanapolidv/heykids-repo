@@ -32,6 +32,7 @@
 
   a {
     color: rgba($color-text, 0.8);
+    white-space: nowrap;
     transition: color 0.2s;
 
     &:hover {
@@ -39,7 +40,9 @@
     }
   }
 
-  @media (min-width: $bp-tablet) {
+  // Con seis links (Descargar, Quiénes somos, Contacto) no entran a ancho de
+  // tablet: se muestran desde escritorio, como en celular quedan ocultos.
+  @media (min-width: $bp-desktop) {
     display: flex;
   }
 }

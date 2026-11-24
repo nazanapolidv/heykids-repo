@@ -41,6 +41,8 @@ interface SupervisedThreadModalProps {
   // El servidor dijo que ya no hay acceso (404/403): quien lo abrió tiene que
   // revalidar lo que muestra detrás (hijos y conversaciones).
   onAccessLost?: () => void;
+  // Se abrió desde una alerta: avisa que un mensaje bloqueado no está en el historial.
+  fromAlert?: boolean;
 }
 
 export function SupervisedThreadModal({
@@ -49,6 +51,7 @@ export function SupervisedThreadModal({
   conversation,
   onClose,
   onAccessLost,
+  fromAlert = false,
 }: SupervisedThreadModalProps) {
   return (
     <Modal visible={conversation !== null} animationType="slide" onRequestClose={onClose}>
@@ -60,6 +63,7 @@ export function SupervisedThreadModal({
           summary={conversation}
           onClose={onClose}
           onAccessLost={onAccessLost}
+          fromAlert={fromAlert}
         />
       ) : null}
     </Modal>
@@ -72,9 +76,10 @@ interface SupervisedThreadProps {
   summary: SupervisedConversation;
   onClose: () => void;
   onAccessLost?: () => void;
+  fromAlert: boolean;
 }
 
-function SupervisedThread({ childId, childAlias, summary, onClose, onAccessLost }: SupervisedThreadProps) {
+function SupervisedThread({ childId, childAlias, summary, onClose, onAccessLost, fromAlert }: SupervisedThreadProps) {
   const background = useThemeColor({}, 'background');
   const surface = useThemeColor({}, 'surface');
   const text = useThemeColor({}, 'text');
@@ -214,7 +219,7 @@ function SupervisedThread({ childId, childAlias, summary, onClose, onAccessLost 
         </Pressable>
         <View style={styles.headerText}>
           <ThemedText style={[styles.headerTitle, { color: text }]} numberOfLines={1}>
-            {counterpartLabel}
+            Chat con {counterpartLabel}
           </ThemedText>
           <ThemedText style={[styles.headerSubtitle, { color: textMuted }]} numberOfLines={2}>
             {conversationTypeLabel(conversation.conversationType)} · de {childLabel}
@@ -224,6 +229,14 @@ function SupervisedThread({ childId, childAlias, summary, onClose, onAccessLost 
       </View>
 
       <SupervisionNotice variant="thread" />
+
+      {/* M8.8: si la alerta salió de un envío bloqueado, ese mensaje no está en el historial. */}
+      {fromAlert ? (
+        <ThemedText accessibilityRole="text" style={[styles.alertNote, { color: text }]}>
+          Esta es la conversación donde se registró la alerta. Si el mensaje que la originó fue bloqueado, no aparece en
+          el historial.
+        </ThemedText>
+      ) : null}
 
       {isLoading ? (
         <ActivityIndicator color={BrandColors.primary} style={{ marginTop: Spacing.xl }} />
@@ -351,6 +364,17 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     textAlign: 'center',
+  },
+  alertNote: {
+    marginHorizontal: Spacing.lg,
+    marginTop: Spacing.sm,
+    padding: Spacing.sm,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: 'rgba(41,198,232,0.3)',
+    backgroundColor: 'rgba(41,198,232,0.08)',
+    fontSize: 13,
+    lineHeight: 18,
   },
   statusBox: {
     alignItems: 'center',

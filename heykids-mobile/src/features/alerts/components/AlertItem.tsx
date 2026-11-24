@@ -15,12 +15,15 @@ interface AlertItemProps {
   // null si no se pudo resolver el alias del hijo.
   childAlias: string | null;
   onMarkRead: (alertId: string) => Promise<void>;
+  // Lleva a Supervisión y abre la conversación de la alerta. Vale igual para
+  // una alerta ya leída: leerla no la cierra, se puede volver a consultar.
+  onOpenConversation: (childId: string, conversationId: string) => void;
 }
 
-// Una alerta trae solo quién, cuándo y si ya se leyó. No hay motivo ni nivel de
+// Una alerta trae solo quién, en qué conversación, cuándo y si ya se leyó. No hay motivo ni nivel de
 // riesgo para mostrar, y no se inventan (sin semáforo rojo: el backend no
 // informa gravedad). Mismos textos que el Web.
-export function AlertItem({ alert, childAlias, onMarkRead }: AlertItemProps) {
+export function AlertItem({ alert, childAlias, onMarkRead, onOpenConversation }: AlertItemProps) {
   const surface = useThemeColor({}, 'surface');
   const text = useThemeColor({}, 'text');
   const border = useThemeColor({}, 'border');
@@ -49,41 +52,64 @@ export function AlertItem({ alert, childAlias, onMarkRead }: AlertItemProps) {
           { backgroundColor: surface, borderColor: isUnread ? BrandColors.primary : border },
         ]}
       >
-        <View style={[styles.icon, { backgroundColor: isUnread ? 'rgba(41,198,232,0.15)' : border }]}>
-          <IconSymbol name="bell.fill" size={20} color={isUnread ? BrandColors.primaryDark : textMuted} />
-        </View>
-
-        <View style={styles.text}>
-          <View style={styles.titleRow}>
-            <ThemedText style={[styles.title, { color: text }]}>
-              Alerta sobre {childAlias ? `@${childAlias}` : 'uno de tus hijos'}
-            </ThemedText>
-            {isUnread ? (
-              <View style={styles.badge}>
-                <ThemedText style={styles.badgeText}>Sin leer</ThemedText>
-              </View>
-            ) : null}
+        <View style={styles.top}>
+          <View style={[styles.icon, { backgroundColor: isUnread ? 'rgba(41,198,232,0.15)' : border }]}>
+            <IconSymbol name="bell.fill" size={20} color={isUnread ? BrandColors.primaryDark : textMuted} />
           </View>
-          <ThemedText style={[styles.meta, { color: textMuted }]}>
-            Ocurrió el {formatDateTime(alert.eventAt)}
-            {alert.readAt ? ` · Leída el ${formatDateTime(alert.readAt)}` : ''}
-          </ThemedText>
+
+          <View style={styles.text}>
+            <View style={styles.titleRow}>
+              <ThemedText style={[styles.title, { color: text }]}>
+                Alerta sobre {childAlias ? `@${childAlias}` : 'uno de tus hijos'}
+              </ThemedText>
+              {isUnread ? (
+                <View style={styles.badge}>
+                  <ThemedText style={styles.badgeText}>Sin leer</ThemedText>
+                </View>
+              ) : null}
+            </View>
+            <ThemedText style={[styles.meta, { color: textMuted }]}>
+              Ocurrió el {formatDateTime(alert.eventAt)}
+              {alert.readAt ? ` · Leída el ${formatDateTime(alert.readAt)}` : ''}
+            </ThemedText>
+          </View>
         </View>
 
-        {isUnread ? (
+        <View style={styles.actions}>
+          {/* Supervisión vuelve a pedir permiso (M8): el id solo no da acceso. */}
           <Pressable
-            onPress={handleMarkRead}
-            disabled={isMarking}
+            onPress={() => onOpenConversation(alert.subjectChildId, alert.conversationId)}
             accessibilityRole="button"
-            style={({ pressed }) => [styles.actionButton, { borderColor: border }, pressed && { opacity: 0.7 }]}
+            accessibilityLabel={`Ver la conversación de la alerta sobre ${childAlias ? `@${childAlias}` : 'este hijo'}`}
+            style={({ pressed }) => [
+              styles.actionButton,
+              { borderColor: BrandColors.primary },
+              pressed && { opacity: 0.7 },
+            ]}
           >
-            {isMarking ? (
-              <ActivityIndicator color={BrandColors.primary} />
-            ) : (
-              <ThemedText style={[styles.actionLabel, { color: text }]}>Marcar como leída</ThemedText>
-            )}
+            <ThemedText style={[styles.actionLabel, { color: BrandColors.primaryDark }]}>Ver conversación</ThemedText>
           </Pressable>
-        ) : null}
+
+          {isUnread ? (
+            <Pressable
+              onPress={handleMarkRead}
+              disabled={isMarking}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.actionButton,
+                styles.markButton,
+                { borderColor: border },
+                pressed && { opacity: 0.7 },
+              ]}
+            >
+              {isMarking ? (
+                <ActivityIndicator color={BrandColors.primary} />
+              ) : (
+                <ThemedText style={[styles.actionLabel, { color: text }]}>Marcar como leída</ThemedText>
+              )}
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
       {error ? <ThemedText style={styles.errorText}>{error}</ThemedText> : null}
@@ -95,14 +121,17 @@ const styles = StyleSheet.create({
   wrapper: {
     gap: Spacing.xs,
   },
+  // Dos filas: arriba ícono + texto, abajo los botones.
   item: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
     gap: Spacing.md,
     borderWidth: 1,
     borderRadius: Radius.md,
     padding: Spacing.md,
+  },
+  top: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
   },
   icon: {
     width: 40,
@@ -111,11 +140,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  // Base de 180: si no entra junto al botón, el botón baja a su propia línea.
   text: {
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 180,
+    flex: 1,
     minWidth: 0,
     gap: 2,
   },
@@ -146,14 +172,22 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
   },
+  // Si no entran los dos en una línea, el segundo baja.
+  actions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: Spacing.sm,
+  },
   actionButton: {
-    marginLeft: 'auto',
     borderWidth: 2,
     borderRadius: Radius.full,
     paddingVertical: Spacing.xs,
     paddingHorizontal: Spacing.md,
-    minWidth: 150,
     alignItems: 'center',
+  },
+  markButton: {
+    minWidth: 150,
   },
   actionLabel: {
     fontFamily: FontFamily.bold,

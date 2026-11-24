@@ -153,7 +153,8 @@ export function ChildConversations({ childId, childAlias, onOpen }: ChildConvers
           </View>
           <View style={styles.rowText}>
             <ThemedText style={[styles.alias, { color: text }]} numberOfLines={1}>
-              @{conversation.counterpartAlias}
+              {/* «Chat con»: deja claro que es la otra persona del chat, no el hijo. */}
+              Chat con @{conversation.counterpartAlias}
             </ThemedText>
             <ThemedText style={[styles.meta, { color: textMuted }]}>
               {conversationTypeLabel(conversation.conversationType)} ·{' '}
