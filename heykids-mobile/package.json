@@ -55,5 +55,10 @@
     "jest-expo": "~54.0.18",
     "typescript": "~5.9.2"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "@expo/metro-config@54.0.17": {
+      "postcss": "8.5.34"
+    }
+  }
 }
