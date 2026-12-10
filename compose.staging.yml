@@ -30,12 +30,17 @@ services:
         max-size: "10m"
         max-file: "5"
 
+    image: heykids-staging-backend:latest
+
     build:
       context: ./heykids-backend
       dockerfile: Dockerfile
 
     env_file:
-      - ../env/staging.env
+      - path: ../env/backend-common.env
+        format: raw
+      - path: ../env/postgres-app.env
+        format: raw
 
     ports:
       - "${TAILSCALE_IPV4}:8000:8000"
@@ -65,6 +70,109 @@ services:
     networks:
       - heykids_internal
 
+  migrator:
+    # Runtime security hardening
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    read_only: true
+
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 2.0
+    pids_limit: 128
+
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+    image: heykids-staging-backend:latest
+
+    profiles:
+      - tools
+
+    env_file:
+      - path: ../env/backend-common.env
+        format: raw
+      - path: ../env/postgres-migrator.env
+        format: raw
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    restart: "no"
+
+    networks:
+      - heykids_internal
+
+    command:
+      - python
+      - -c
+      - |
+        import os
+
+        os.environ.setdefault(
+            "DJANGO_SETTINGS_MODULE", "config.settings"
+        )
+
+        from django.conf import settings
+
+        database = settings.DATABASES["default"]
+
+        assert database["NAME"] == "heykids_staging"
+        assert database["USER"] == "heykids_migrator"
+
+        database.setdefault("OPTIONS", {})[
+            "assume_role"
+        ] = "heykids_owner"
+
+        import django
+        django.setup()
+
+        from django.db import connection
+        from django.core.management import call_command
+        from django.db.migrations.executor import MigrationExecutor
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT current_database(), session_user, current_user"
+            )
+            assert cursor.fetchone() == (
+                "heykids_staging",
+                "heykids_migrator",
+                "heykids_owner",
+            )
+
+        print("MIGRATOR_DATABASE_IDENTITY=VERIFIED")
+
+        call_command("migrate", interactive=False)
+
+        executor = MigrationExecutor(connection)
+
+        assert not executor.migration_plan(
+            executor.loader.graph.leaf_nodes()
+        )
+
+        connection.close()
+
+        print("MIGRATOR_EXECUTION=SUCCESS")
+
   postgres:
     # Runtime security hardening
     security_opt:
@@ -88,20 +196,15 @@ services:
 
     image: postgres:18-alpine
 
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    env_file:
+      - path: ../env/postgres-admin.env
+        format: raw
 
     volumes:
       - postgres_staging_data:/var/lib/postgresql
 
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""
-        ]
+      test: ["CMD-SHELL", "export PGPASSWORD=\"$${POSTGRES_PASSWORD}\" PGREQUIREAUTH=scram-sha-256 PGCONNECT_TIMEOUT=3; result=$$(psql -X -w -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" -Atqc 'SELECT 1') && test \"$$result\" = 1"]
       interval: 5s
       timeout: 5s
       retries: 10
