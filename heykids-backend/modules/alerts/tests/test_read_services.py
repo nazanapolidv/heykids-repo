@@ -83,6 +83,55 @@ class AuthorizedAlertSummaryTests(
             guardian_id=guardian_id or self.guardian_id,
         )
 
+
+    def test_alert_recipient_row_lock_scope(self):
+        """PGQA-INC-004: avoid locking historical audience rows."""
+        import re
+        from django.db import connection
+
+        recipient_locks = []
+        family_locks = []
+
+        def verify(execute, sql, params, many, context):
+            statement = str(sql).strip()
+
+            if re.search(r"\bFOR\s+UPDATE\b", statement, re.I):
+                if re.search(
+                    r'\bFROM\s+"alerts_alertrecipient"',
+                    statement,
+                    re.I,
+                ):
+                    self.assertRegex(
+                        statement,
+                        r'FOR UPDATE OF "alerts_alertrecipient"\s*$',
+                    )
+                    recipient_locks.append(True)
+
+                elif re.search(
+                    r'\bFROM\s+"families_family"',
+                    statement,
+                    re.I,
+                ):
+                    self.assertNotRegex(statement, r"\bJOIN\b")
+                    family_locks.append(True)
+
+            return execute(sql, params, many, context)
+
+        with connection.execute_wrapper(verify):
+            result = mark_alert_read(
+                alert_id=self.alert.pk,
+                guardian_id=self.guardian_id,
+            )
+
+        self.assertIsNotNone(result)
+        self.assertIsNotNone(result.read_at)
+
+        self.grant.refresh_from_db()
+        self.assertEqual(self.grant.read_at, result.read_at)
+
+        self.assertEqual(len(recipient_locks), 1)
+        self.assertEqual(len(family_locks), 1)
+
     def test_current_guardian_can_read_summary(self):
         result = self._read()
 

@@ -106,14 +106,14 @@ def register_child(
             birth_date=birth_date,
         )
         profile.full_clean()
-        profile.save()
+        profile.save(force_insert=True)
 
         credential = ChildCredential(
             user=child,
         )
         credential.set_pin(pin)
         credential.full_clean()
-        credential.save()
+        credential.save(force_insert=True)
 
     return child
 

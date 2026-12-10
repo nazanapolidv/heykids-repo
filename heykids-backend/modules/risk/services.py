@@ -525,7 +525,7 @@ def _candidate_perspectives(
 def _existing_active_assessments(decision_id):
     return tuple(
         RiskAssessment.objects
-        .select_for_update()
+        .select_for_update(of=("self",))
         .select_related(
             "trigger_decision",
             "trigger_decision__conversation",
@@ -552,7 +552,7 @@ def _existing_active_assessments(decision_id):
 def _trigger_evidence_queryset(decision_id):
     return (
         RiskEvidence.objects
-        .select_for_update()
+        .select_for_update(of=("self",))
         .select_related(
             "source_signal",
             "source_signal__decision",
@@ -800,7 +800,7 @@ def _validate_complete_replay(
 def _materialize_evidence(perspective):
     existing = (
         RiskEvidence.objects
-        .select_for_update()
+        .select_for_update(of=("self",))
         .select_related(
             "source_signal",
             "source_signal__decision",

@@ -58,7 +58,7 @@ def _authorized_grant(*, alert_id, guardian_id, for_update=False):
     )
 
     if for_update:
-        queryset = queryset.select_for_update()
+        queryset = queryset.select_for_update(of=("self",))
 
     grant = queryset.first()
     if grant is None:
