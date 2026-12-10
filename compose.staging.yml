@@ -2,6 +2,34 @@ name: heykids-staging
 
 services:
   backend:
+    # Runtime security hardening
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    read_only: true
+
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 2.0
+    pids_limit: 128
+
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
     build:
       context: ./heykids-backend
       dockerfile: Dockerfile
@@ -38,6 +66,26 @@ services:
       - heykids_internal
 
   postgres:
+    # Runtime security hardening
+    security_opt:
+      - no-new-privileges:true
+
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 2.0
+    pids_limit: 128
+
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
     image: postgres:18-alpine
 
     environment:
@@ -65,6 +113,26 @@ services:
       - heykids_internal
 
   redis:
+    # Runtime security hardening
+    security_opt:
+      - no-new-privileges:true
+
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 64
+
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
     image: redis:8-alpine
 
     healthcheck:
