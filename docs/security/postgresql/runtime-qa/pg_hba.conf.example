@@ -1,0 +1,18 @@
+# HeyKids PostgreSQL QA - least privilege authentication
+
+# No replication connections.
+local replication all reject
+host replication all all reject
+
+# Administrative access from PostgreSQL container only.
+local all heykids_qa_admin scram-sha-256
+host all heykids_qa_admin 127.0.0.1/32 scram-sha-256
+host all heykids_qa_admin ::1/128 scram-sha-256
+
+# Application and migration access.
+host heykids_postgres_qa heykids_app 172.21.0.0/16 scram-sha-256
+host heykids_postgres_qa heykids_migrator 172.21.0.0/16 scram-sha-256
+
+# Deny all other connections.
+local all all reject
+host all all all reject

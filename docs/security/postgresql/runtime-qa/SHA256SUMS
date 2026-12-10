@@ -1,0 +1,2 @@
+c7643fa1be150a053cc2878c96db0afa9038e53654ca18c704bfaa0f1426dadb  postgres-hardening.sql
+e6c421fef3b33530ee20b3d58dcc2da437c49e69c3e749c1e22265ace2b1716a  pg_hba.conf.example
