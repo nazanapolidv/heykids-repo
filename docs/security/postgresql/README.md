@@ -9,7 +9,7 @@
 - Matriz de privilegios: ACL v0.4.
 - Controles de aceptación: 22/22.
 - Regresión integral: 1799/1799.
-- Estado: aprobado en QA, pendiente de integración y despliegue.
+- Estado: aprobado en QA e implementado en staging.
 
 ## Objetivo
 
@@ -183,10 +183,9 @@ producción ni de recuperación ante pérdida completa del host.
 
 ## Riesgos residuales y actividades pendientes
 
-- Integración en Main y actualización controlada de staging.
-- Procedimiento reproducible de creación y asignación de roles.
+- Automatización del procedimiento de creación y asignación de roles.
 - Automatización, retención y custodia externa de backups.
-- Rotación del verificador SCRAM de Admin a 16384 iteraciones.
+- Rotación del verificador SCRAM de Admin en QA (completada en staging).
 - Evaluación de TLS interno y aislamiento definitivo de redes.
 - Revisión de ConversationKey para futura rotación criptográfica.
 - Validación del rollback de despliegue en staging.
@@ -212,3 +211,107 @@ generados durante el ejercicio.
 La autorización de producción requiere completar las
 actividades de integración, despliegue e infraestructura
 restantes.
+
+## Cierre del despliegue en staging
+
+Fecha: 2026-12-10.
+
+### Versiones desplegadas
+
+- Correcciones del Backend: 333abda.
+- Política PostgreSQL y aceptación QA: 7155ff5.
+- Separación de credenciales y servicio Migrator: 97fa845.
+- PostgreSQL: 18.6.
+- Matriz de privilegios: ACL v0.4.
+
+### Resultados operativos
+
+| Control | Resultado |
+|---|---|
+| Transferencia de propietarios de tablas | 47/47 |
+| Transferencia de propietarios de secuencias | 10/10 |
+| Tablas de negocio preservadas | 46/46 |
+| Secuencias de negocio preservadas | 9/9 |
+| Migraciones aplicadas | 49/49 |
+| Triggers adicionales de inmutabilidad | 8/8 |
+| Tablas con SELECT para App | 47 |
+| Tablas con INSERT para App | 45 |
+| Tablas con DELETE para App | 5 |
+| Pruebas negativas de privilegios | 5/5 |
+| Claves DEK recuperadas | 2/2 |
+| Mensajes existentes descifrados | 9/9 |
+| Mensajes AAD v1 | 5/5 |
+| Mensajes AAD v2 | 4/4 |
+| Health check | 3/3 |
+| Workers y timers | Operativos |
+| Backup preventivo cifrado | Verificado |
+| Backup posterior al hardening | Verificado |
+
+La única modificación del esquema fue la migración
+families.0003_guardian_grace_terminal_guard, sin cambios
+en el contenido de las tablas de negocio.
+
+### Configuración definitiva
+
+El Backend utiliza exclusivamente heykids_app.
+
+El servicio Migrator utiliza heykids_migrator y asume
+heykids_owner durante la ejecución de migraciones.
+
+El administrador existente heykids_staging se conserva
+para operaciones administrativas y recuperación local.
+
+Los tres roles autenticables utilizan SCRAM-SHA-256
+con 16384 iteraciones. La credencial administrativa
+anterior fue invalidada mediante rotación.
+
+PostgreSQL no publica puertos y utiliza un healthcheck
+SQL autenticado.
+
+### Separación de archivos de entorno
+
+- staging.env: TAILSCALE_IPV4 exclusivamente.
+- postgres-admin.env: credenciales administrativas.
+- postgres-app.env: credenciales del Backend.
+- postgres-migrator.env: credenciales de migración.
+- backend-common.env: configuración y secretos compartidos.
+
+Los archivos permanecen fuera del repositorio, con
+permisos restrictivos.
+
+La depuración del archivo legado fue validada mediante
+comparación de la configuración efectiva de Compose,
+sin recreación de contenedores.
+
+### Recuperación y riesgos residuales
+
+Se conservaron dos respaldos independientes de staging:
+uno anterior y otro posterior al hardening.
+
+El respaldo posterior contiene las credenciales
+administrativas rotadas y la configuración endurecida.
+
+Ambos respaldos fueron cifrados y verificados mediante
+descifrado y checksums.
+
+La restauración integral fue ensayada en QA, no sobre
+estos respaldos específicos de staging.
+
+Permanecen pendientes:
+
+- Automatización y custodia externa de backups.
+- Ensayo completo del rollback de despliegue.
+- Automatización reproducible de la instalación de ACL.
+- Evaluación de TLS y aislamiento de redes.
+- Revisión de la futura rotación de ConversationKey.
+- Pruebas finales de capacidad y preproducción.
+
+### Estado final
+
+PostgreSQL: hardening implementado y aceptado en QA
+y desplegado satisfactoriamente en staging.
+
+La plataforma continúa operativa utilizando el principio
+de mínimo privilegio.
+
+Siguiente componente: hardening de Redis.
