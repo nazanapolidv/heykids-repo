@@ -35,7 +35,8 @@ WS_LEASE_ORIGIN_LIMIT = 100
 WS_LEASE_CONNECTION_BYTES = 24
 
 
-_ADMIT_LEASE_LUA = """
+_ADMIT_LEASE_LUA = """#!lua
+
 local current = redis.call('TIME')
 local now = current[1] * 1000
     + math.floor(current[2] / 1000)
@@ -125,7 +126,8 @@ return {
 """
 
 
-_RENEW_LEASE_LUA = """
+_RENEW_LEASE_LUA = """#!lua
+
 local current = redis.call('TIME')
 local now = current[1] * 1000
     + math.floor(current[2] / 1000)
