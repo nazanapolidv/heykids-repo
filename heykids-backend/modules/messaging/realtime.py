@@ -48,9 +48,8 @@ def dispatch_message_created(
     if layer is None:
         logger.error(
             "Messaging realtime sin Channel Layer. "
-            "message_id=%s conversation_id=%s",
+            "message_id=%s",
             message_id,
-            conversation_id,
         )
         return False
 
@@ -89,19 +88,16 @@ def dispatch_message_created(
                 group_name,
                 event,
             )
-        except Exception:
+        except Exception as exc:
             delivered = False
 
-            # Nunca loggear body, payload público, JWT,
-            # raw ws-ticket ni material criptográfico.
-            logger.exception(
+            # No registrar mensajes de excepciones ni tracebacks:
+            # podrían contener información sensible.
+            logger.error(
                 "Falló realtime dispatch. "
-                "message_id=%s "
-                "conversation_id=%s "
-                "destination_user_id=%s",
+                "message_id=%s error_type=%s",
                 message_id,
-                conversation_id,
-                user_id,
+                type(exc).__name__,
             )
 
     return delivered
