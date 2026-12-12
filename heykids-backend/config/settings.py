@@ -345,3 +345,8 @@ M45_SUPERVISION_API_ENABLED = (
         "False",
     ).lower() in {"true", "1", "yes"}
 )
+
+# R08: minimize sensitive framework logging.
+from config.logging_privacy import django_logging_config
+
+LOGGING = django_logging_config()

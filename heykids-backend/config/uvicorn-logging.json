@@ -1,0 +1,124 @@
+{
+  "disable_existing_loggers": false,
+  "formatters": {
+    "access": {
+      "()": "config.logging_privacy.SafeFrameworkFormatter"
+    },
+    "default": {
+      "()": "config.logging_privacy.SafeFrameworkFormatter"
+    }
+  },
+  "handlers": {
+    "framework_access_safe": {
+      "class": "config.logging_privacy.SafeStreamHandler",
+      "formatter": "access",
+      "stream": "ext://sys.stdout"
+    },
+    "framework_safe": {
+      "class": "config.logging_privacy.SafeStreamHandler",
+      "formatter": "default",
+      "stream": "ext://sys.stderr"
+    }
+  },
+  "loggers": {
+    "asyncio": {
+      "handlers": [
+        "framework_safe"
+      ],
+      "level": "WARNING",
+      "propagate": false
+    },
+    "channels": {
+      "handlers": [
+        "framework_safe"
+      ],
+      "level": "WARNING",
+      "propagate": false
+    },
+    "channels_redis": {
+      "handlers": [
+        "framework_safe"
+      ],
+      "level": "WARNING",
+      "propagate": false
+    },
+    "django": {
+      "handlers": [
+        "framework_safe"
+      ],
+      "level": "INFO",
+      "propagate": false
+    },
+    "django.db.backends": {
+      "handlers": [
+        "framework_safe"
+      ],
+      "level": "WARNING",
+      "propagate": false
+    },
+    "django.request": {
+      "handlers": [
+        "framework_safe"
+      ],
+      "level": "INFO",
+      "propagate": false
+    },
+    "django.security": {
+      "handlers": [
+        "framework_safe"
+      ],
+      "level": "WARNING",
+      "propagate": false
+    },
+    "django.server": {
+      "handlers": [
+        "framework_safe"
+      ],
+      "level": "INFO",
+      "propagate": false
+    },
+    "uvicorn": {
+      "handlers": [
+        "framework_safe"
+      ],
+      "level": "INFO",
+      "propagate": false
+    },
+    "uvicorn.access": {
+      "handlers": [
+        "framework_access_safe"
+      ],
+      "level": "INFO",
+      "propagate": false
+    },
+    "uvicorn.asgi": {
+      "handlers": [
+        "framework_safe"
+      ],
+      "level": "WARNING",
+      "propagate": false
+    },
+    "uvicorn.error": {
+      "handlers": [
+        "framework_safe"
+      ],
+      "level": "INFO",
+      "propagate": false
+    },
+    "websockets": {
+      "handlers": [
+        "framework_safe"
+      ],
+      "level": "INFO",
+      "propagate": false
+    },
+    "wsproto": {
+      "handlers": [
+        "framework_safe"
+      ],
+      "level": "WARNING",
+      "propagate": false
+    }
+  },
+  "version": 1
+}
