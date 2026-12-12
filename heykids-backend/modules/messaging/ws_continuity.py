@@ -28,6 +28,10 @@ from functools import lru_cache
 from django.conf import settings
 
 from redis import Redis
+from modules.common.redis_policy import (
+    sync_redis_options,
+    validate_redis_url,
+)
 from redis.exceptions import RedisError
 
 
@@ -66,10 +70,8 @@ class WSContinuitySnapshot:
 @lru_cache(maxsize=4)
 def _redis_client(url):
     return Redis.from_url(
-        url,
-        socket_connect_timeout=1,
-        socket_timeout=1,
-        decode_responses=True,
+        validate_redis_url(url),
+        **sync_redis_options(),
     )
 
 

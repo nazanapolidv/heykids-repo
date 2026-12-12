@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 from datetime import timedelta
+from modules.common.redis_policy import channels_redis_host
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -283,16 +284,7 @@ CHANNEL_LAYERS = {
         ),
         "CONFIG": {
             "hosts": [
-                {
-                    "address": CHANNEL_LAYER_REDIS_URL,
-                    # channels-redis 4.3.0 usa internamente
-                    # BZPOPMIN con un bloqueo de 5 segundos.
-                    # redis-py 8.x introdujo un timeout de
-                    # lectura que puede competir con ese
-                    # bloqueo. Usamos un margen explícito.
-                    "socket_timeout": 10,
-                    "socket_connect_timeout": 1,
-                },
+                channels_redis_host(CHANNEL_LAYER_REDIS_URL),
             ],
             "prefix": CHANNEL_LAYER_PREFIX,
             "capacity": 100,

@@ -1,6 +1,10 @@
 import os
 
 import redis
+from modules.common.redis_policy import (
+    sync_redis_options,
+    validate_redis_url,
+)
 from django.db import connection
 from django.http import JsonResponse
 
@@ -19,9 +23,12 @@ def health_check(request):
         pass
 
     try:
-        redis_client = redis.from_url(os.environ["REDIS_URL"])
-        if redis_client.ping():
-            services["redis"] = "ok"
+        with redis.from_url(
+            validate_redis_url(os.environ["REDIS_URL"]),
+            **sync_redis_options(health=True),
+        ) as redis_client:
+            if redis_client.ping():
+                services["redis"] = "ok"
     except Exception:
         pass
 
