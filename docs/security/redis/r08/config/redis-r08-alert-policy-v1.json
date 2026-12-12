@@ -1,0 +1,158 @@
+{
+  "availability": {
+    "critical_consecutive_failures": 2,
+    "recovery_consecutive_successes": 2,
+    "stale_capture_severity": "critical",
+    "stale_detection_source": "external_supervisor",
+    "warning_consecutive_failures": 1
+  },
+  "counter_events": {
+    "acl_access_denied_auth": {
+      "critical_delta": 5,
+      "warning_delta": 1
+    },
+    "acl_access_denied_channel": {
+      "critical_delta": 5,
+      "warning_delta": 1
+    },
+    "acl_access_denied_cmd": {
+      "critical_delta": 5,
+      "warning_delta": 1
+    },
+    "acl_access_denied_key": {
+      "critical_delta": 5,
+      "warning_delta": 1
+    },
+    "client_output_buffer_limit_disconnections": {
+      "critical_delta": 5,
+      "warning_delta": 1
+    },
+    "client_query_buffer_limit_disconnections": {
+      "critical_delta": 5,
+      "warning_delta": 1
+    },
+    "evicted_clients": {
+      "critical_delta": 5,
+      "warning_delta": 1
+    },
+    "evicted_keys": {
+      "critical_delta": 1,
+      "warning_delta": null
+    },
+    "oom_errors": {
+      "critical_delta": 1,
+      "warning_delta": null
+    },
+    "rejected_connections": {
+      "critical_delta": 5,
+      "warning_delta": 1
+    }
+  },
+  "discontinuities": {
+    "commandstats_discontinuity": "warning",
+    "counter_regressed": "warning",
+    "interval_exceeded": "warning",
+    "invalid_sample": "warning",
+    "redis_epoch_changed": "critical",
+    "timestamp_collision": "warning",
+    "uptime_regressed": "warning"
+  },
+  "expected_limits": {
+    "docker_memory_limit_bytes": 536870912,
+    "redis_maxclients": 256,
+    "redis_maxmemory_bytes": 268435456,
+    "redis_maxmemory_clients_bytes": 33554432
+  },
+  "host_events": {
+    "docker_oom_kill": {
+      "severity": "critical",
+      "status": "pending_host_collector"
+    }
+  },
+  "latency": {
+    "command_percentiles": {
+      "mode": "diagnostic_only",
+      "units": "microseconds"
+    },
+    "ping_rtt_ms": {
+      "critical": 200,
+      "critical_clear": 150,
+      "critical_consecutive_samples": 2,
+      "recovery_consecutive_samples": 2,
+      "warning": 50,
+      "warning_clear": 35,
+      "warning_consecutive_samples": 3
+    },
+    "server_events": {
+      "allowed_events": [
+        "active-defrag-cycle",
+        "command",
+        "eviction-cycle",
+        "eviction-del",
+        "expire-cycle",
+        "fast-command",
+        "fork"
+      ],
+      "critical_ms": 100,
+      "max_event_age_seconds": 90,
+      "severity_value": "latest_ms",
+      "warning_ms": 20
+    }
+  },
+  "notification": {
+    "emit_on_new_counter_delta": true,
+    "emit_on_new_latency_event": true,
+    "emit_on_state_transition": true,
+    "external_delivery_enabled": false,
+    "mode": "local_structured_events"
+  },
+  "policy_version": "1.0",
+  "sampling": {
+    "interval_seconds": 30,
+    "max_comparison_interval_seconds": 90,
+    "max_consecutive_gap_seconds": 45,
+    "stale_after_seconds": 90
+  },
+  "state_events": {
+    "corrupt_reinitialized": "warning",
+    "invalid_policy": "critical",
+    "policy_reinitialized": "warning",
+    "state_busy": "warning",
+    "state_io_failed": "critical",
+    "state_processing_failed": "critical",
+    "unsafe_state": "critical"
+  },
+  "status": "provisional_qa",
+  "utilization": {
+    "critical_clear_percent": 75,
+    "critical_consecutive_samples": 2,
+    "critical_percent": 85,
+    "recovery_consecutive_samples": 2,
+    "resources": {
+      "docker_memory": {
+        "source": "host",
+        "status": "pending_host_collector"
+      },
+      "redis_client_memory": {
+        "approximate": true,
+        "configured_limit_bytes": 33554432,
+        "metric": "mem_clients_normal",
+        "source": "redis"
+      },
+      "redis_connections": {
+        "limit_metric": "maxclients",
+        "metric": "connected_clients",
+        "source": "redis"
+      },
+      "redis_memory": {
+        "approximate": true,
+        "limit_metric": "maxmemory",
+        "metric": "used_memory",
+        "source": "redis"
+      }
+    },
+    "warning_clear_percent": 60,
+    "warning_consecutive_samples": 3,
+    "warning_percent": 70
+  }
+}

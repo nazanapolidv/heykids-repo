@@ -138,3 +138,8 @@ R08 — Logging y monitoreo.
 Se priorizara la observabilidad operativa y de seguridad
 sin introducir exposicion innecesaria de informacion
 sensible en los registros del servicio.
+
+
+## Continuación — R08
+
+El paquete de logging, privacidad y monitoreo de Redis validado en QA se encuentra en [R08 — Redis Logging and Monitoring](r08/README.md).

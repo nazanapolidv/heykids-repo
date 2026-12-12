@@ -1,0 +1,72 @@
+{
+  "access_control": {
+    "automatic_access_findings": 0,
+    "docker_socket_mount_allowed": false,
+    "journal_extended_acl_review": "manual_pending",
+    "local_qa_access_review": "accepted",
+    "monitor_forbidden_groups": [
+      "docker",
+      "sudo",
+      "adm",
+      "systemd-journal"
+    ],
+    "negative_access_probes_passed": 18,
+    "privileged_membership_review": "manual_pending",
+    "staging_access_validation": "pending"
+  },
+  "deployment": {
+    "applied_to_host": false,
+    "applied_to_staging": false,
+    "external_alert_delivery_enabled": false,
+    "global_docker_changes_allowed": false,
+    "global_journald_changes_allowed": false,
+    "global_log_cleanup_allowed": false
+  },
+  "docker_logging": {
+    "driver": "json-file",
+    "internal_log_file_manipulation_allowed": false,
+    "max_file": "5",
+    "max_size": "10m",
+    "nominal_budget_bytes": 52428800,
+    "rotation_validated_qa": true,
+    "time_based_retention_enforced": false
+  },
+  "monitoring_journal": {
+    "compress": true,
+    "durability_validated": false,
+    "effective_namespace_acl_validated": false,
+    "file_rotation_target_days": 1,
+    "forwarding_enabled": false,
+    "namespace": "heykids-monitor",
+    "rate_limit_review": "pending_integration",
+    "retention_target_days": 7,
+    "runtime_max_file_size_bytes": 8388608,
+    "runtime_max_use_bytes": 67108864,
+    "split_mode": "none",
+    "storage": "persistent",
+    "system_max_file_size_bytes": 8388608,
+    "system_max_use_bytes": 67108864
+  },
+  "monitoring_state": {
+    "directory_mode": "0700",
+    "file_mode": "0600",
+    "max_pending_events": 128,
+    "max_state_bytes": 262144,
+    "pending_event_age_based_deletion": false
+  },
+  "policy_version": "1.0",
+  "redis_logging": {
+    "crash_log_enabled": false,
+    "destination": "stdout",
+    "hide_user_data_from_log": true,
+    "loglevel": "notice",
+    "slowlog_enabled": false,
+    "syslog_enabled": false
+  },
+  "residual_risks": {
+    "R08-PRIV-02": "open",
+    "R08-PRIV-03": "open",
+    "R08-PRIV-04": "open"
+  },
+  "status": "provisional_qa"
+}
