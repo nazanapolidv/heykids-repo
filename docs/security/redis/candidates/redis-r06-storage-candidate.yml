@@ -1,0 +1,25 @@
+# Validated Docker configuration fragment.
+# Not a standalone Compose deployment.
+
+services:
+  redis:
+    user: "999:1000"
+
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 64
+
+    cap_drop:
+      - ALL
+
+    security_opt:
+      - no-new-privileges:true
+
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+
+    tmpfs:
+      - /data:rw,noexec,nosuid,nodev,size=16m,mode=0700,uid=999,gid=1000
