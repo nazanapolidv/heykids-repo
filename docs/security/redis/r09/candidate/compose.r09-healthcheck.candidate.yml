@@ -1,0 +1,60 @@
+services:
+  redis:
+    volumes:
+    - type: bind
+      source: ${R09_REDIS_HEALTH_SCRIPT:?Healthcheck script required}
+      target: /usr/local/libexec/heykids/redis-healthcheck.sh
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: ${R09_REDIS_HEALTH_PASSWORD_FILE:?Healthcheck password file required}
+      target: /run/secrets/redis-health-password
+      read_only: true
+      bind:
+        create_host_path: false
+    healthcheck:
+      test:
+      - CMD
+      - /bin/sh
+      - /usr/local/libexec/heykids/redis-healthcheck.sh
+      interval: 5s
+      timeout: 3s
+      start_period: 5s
+      retries: 10
+      disable: false
+    init: true
+  backend:
+    environment:
+      REDIS_HEALTH_USERNAME: ${REDIS_HEALTH_USERNAME:?Health identity required}
+      REDIS_HEALTH_HOST: ${REDIS_HEALTH_HOST:?Health host required}
+      REDIS_HEALTH_PORT: ${REDIS_HEALTH_PORT:?Health port required}
+      REDIS_HEALTH_DB: ${REDIS_HEALTH_DB:?Health database required}
+      REDIS_HEALTH_SCHEME: ${REDIS_HEALTH_SCHEME:?Health scheme required}
+      REDIS_HEALTH_PASSWORD_FILE: /run/secrets/redis-health-password
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - "import http.client\nimport sys\n\nconnection = None\nhealthy = False\n\n\
+        try:\n    connection = http.client.HTTPConnection(\n        '127.0.0.1',\n\
+        \        8000,\n        timeout=4,\n    )\n\n    connection.request(\"GET\"\
+        , \"/health/\")\n    response = connection.getresponse()\n\n    healthy =\
+        \ response.status == 200\n\nexcept Exception:\n    healthy = False\n\nfinally:\n\
+        \    if connection is not None:\n        try:\n            connection.close()\n\
+        \        except Exception:\n            healthy = False\n\nprint(\n    \"\
+        BACKEND_HEALTHCHECK=PASS\"\n    if healthy else\n    \"BACKEND_HEALTHCHECK=FAIL\"\
+        \n)\n\nsys.exit(0 if healthy else 1)"
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+      disable: false
+    volumes:
+    - type: bind
+      source: ${R09_BACKEND_HEALTH_PASSWORD_FILE:?Backend health password file required}
+      target: /run/secrets/redis-health-password
+      read_only: true
+      bind:
+        create_host_path: false

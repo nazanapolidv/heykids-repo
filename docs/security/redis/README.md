@@ -143,3 +143,24 @@ sensible en los registros del servicio.
 ## Continuación — R08
 
 El paquete de logging, privacidad y monitoreo de Redis validado en QA se encuentra en [R08 — Redis Logging and Monitoring](r08/README.md).
+
+
+<!-- R09-QA-CONSOLIDATION -->
+
+## R09 - Healthchecks de Redis
+
+Actualización: 2026-12-19.
+
+Estado funcional LOCAL_QA: completado y aceptado.
+Documentación: versión 1.0.
+Candidato técnico: 0.4-candidate.
+
+- [Documentación R09](r09/README.md)
+- [Validación y evidencias](r09/validation.md)
+- [Riesgos residuales](r09/residual-risks.md)
+
+Controles acumulados aceptados: 1333.
+
+Esta consolidación actualiza el estado histórico de R09.
+La aplicación operativa conjunta de los candidatos corresponde
+a R10, seguida por la validación de staging y rollback en R11.

@@ -1,0 +1,112 @@
+{
+  "counts": {
+    "accepted_dynamic_checks": 1271,
+    "accepted_r09_dynamic_checks": 91,
+    "new_dynamic_checks": 0
+  },
+  "created_utc": "2026-12-13T20:01:33.753695+00:00",
+  "deployment_authorized": false,
+  "findings": {
+    "H08": "resolved-in-bounded-qa",
+    "H09": "mitigated-and-validated-in-qa",
+    "H10": "functionally-resolved-in-qa",
+    "H11": "remediation-consolidated-validation-pending",
+    "H12": "confirmed-residual-risk-acceptance-pending"
+  },
+  "git_branch": "security/redis-hardening",
+  "git_head": "c8ae6e4ef1aa7a7ed378298e6d5a244b00212968",
+  "git_reference_tag": "qa/redis-hardening-r08-v1.0",
+  "historical_evidence": {
+    "redis-r09-4-e01-20261213T190817437555Z": "9b9ce7684da527d6dbf9a8f664cda9e82d7a3002f299f9fec46fec81580039f4",
+    "redis-r09-4-e02-r01-20261213T191815530774Z": "d14e0afe0299ddeca3223d69632a72fae501e5e2aa368b9b2976f3a2b5deb41b",
+    "redis-r09-4-e03-20261213T192149180582Z": "d89a62ca325f8fb73c0f5bfccb2df61d8ebb1105b4c62f0de9b01d08058432e4",
+    "redis-r09-h11-a-20261213T192540960473Z": "7e4cbed24e1e246104312d3398d53b80645e841304dae69f716eb23100205415",
+    "redis-r09-h11-c01-20261213T193144945962Z": "31d1e55ff93b077d665561bc1f9454ef5e4d38b93e527a6f6102da54d1d2a083",
+    "redis-r09-h11-c01-d01-20261213T193847163954Z": "b9f03a729a3b2229c5718749498980085f3bdc0007d58ea8493a96c8994a523b",
+    "redis-r09-h11-c01-r01-20261213T194207253171Z": "5d97507f26abd329431f208f196a85d15aa800ac3efd59bd1b9c30837f20a29a",
+    "redis-r09-h11-c01-r02-20261213T194507228250Z": "1fc53e52c5edb322fb2f667d799b6b39c0d625035d433c0e4abb32d5bfd7e9a0",
+    "redis-r09-h11-c02-a-20261213T195022908734Z": "71190ed401012f7cb3c95be65c8adf698f3952d592567eb6af80443d394eba53",
+    "redis-r09-h11-c02-b-20261213T195536977089Z": "ef3a197357c00f90062ef0e8d9fdfc7646d44dc37989227be5f57812146bf097"
+  },
+  "postgres_health_probe_preserved": true,
+  "previous_version": "0.3-candidate",
+  "r07_policy_source_sha256": "61edc7252a205c726d7a34a058529797d4481ea1c56bd66a30c8484d8e4d6973",
+  "redis_compose_service_preserved": true,
+  "redis_script_preserved_byte_for_byte": true,
+  "repository_modified": false,
+  "runtime_constructor_compatibility": true,
+  "runtime_redis_version": "8.1.0",
+  "source_packages": {
+    "r09-h11c01r02-candidate-ey23m5f1": {
+      "manifest_entries": 3,
+      "manifest_sha256": "17cf8b9b834c4f64eb2872f309fc4df7f5522fa3ab0606692cf5b337b66f3e5e"
+    },
+    "r09-h11c02b-tests-_o1bkhha": {
+      "manifest_entries": 3,
+      "manifest_sha256": "6faf344e93e7a9fc344d3c638014118c8f74d885152e327278f4e3e7fb163168"
+    },
+    "r09-healthcheck-consolidated-q9pniizk": {
+      "manifest_entries": 7,
+      "manifest_sha256": "f7524650187d4caef522acab71828607d2a71db52ea2c4823ac75008fb795f22"
+    },
+    "r09-healthcheck-consolidated-v02-fxur63jk": {
+      "manifest_entries": 7,
+      "manifest_sha256": "3f43f78c7079702659e0c98210b10387d1bf59546b8d8bfb37eb685f99ed6088"
+    },
+    "r09-healthcheck-consolidated-v03-kjtm_upp": {
+      "manifest_entries": 7,
+      "manifest_sha256": "ccd4591f853e8d8fdc839348111bb8d393189635dddc42c452728f930211c98e"
+    }
+  },
+  "stage": "R09-H11-C03",
+  "staging_modified": false,
+  "status": "consolidated-pending-dynamic-validation",
+  "technical_artifacts": {
+    "compose.r09-healthcheck.candidate.yml": {
+      "mode": "0o600",
+      "sha256": "f59c620233bce119bef8f0ab1c4b85afebc1598e1b37f595bd9fc9aaef1b3495",
+      "source_package": "r09-h11c01r02-candidate-ey23m5f1"
+    },
+    "heykids-backend/core/health.py": {
+      "mode": "0o600",
+      "sha256": "bbc75416430d2cdfffe0ceace4d4606aab60bf20d1a21bbf227ed79e4e7adbbf",
+      "source_package": "r09-h11c01r02-candidate-ey23m5f1"
+    },
+    "heykids-backend/modules/messaging/tests/test_health_r09.py": {
+      "mode": "0o600",
+      "sha256": "9d4997645971345836c059d255b66ec146807ca08fd99c6dbf5f47261132c846",
+      "source_package": "r09-h11c02b-tests-_o1bkhha"
+    },
+    "heykids-backend/modules/messaging/tests/test_redis_connection_policy.py": {
+      "mode": "0o600",
+      "sha256": "d6ffcc93a1373596a6d5066358105cb4f59ea71cd080ded23f443b5a6d9c678b",
+      "source_package": "r09-h11c02b-tests-_o1bkhha"
+    },
+    "redis-healthcheck.sh": {
+      "mode": "0o555",
+      "sha256": "9920378bddd47f602a3264912c465f54e16244693a9c3a027f72c52aa625eec4",
+      "source_package": "r09-healthcheck-consolidated-v03-kjtm_upp"
+    }
+  },
+  "test_counts": {
+    "executed_in_consolidation": 0,
+    "net_new": 13,
+    "preserved_postgres": 4,
+    "preserved_unrelated_r07": 12,
+    "r07_health": 4,
+    "r07_total": 16,
+    "r09": 26,
+    "selected_health": 30,
+    "total": 42
+  },
+  "tls_handshake_validated": false,
+  "validation": {
+    "backend_file_mount_effective": "pending",
+    "backend_suite": "pending",
+    "compose_runtime_metadata": "pending",
+    "concurrency": "pending",
+    "real_postgres_redis_integration": "pending",
+    "staging": "not-executed"
+  },
+  "version": "0.4-candidate"
+}
