@@ -43,6 +43,7 @@ services:
         format: raw
 
     environment:
+      FORWARDED_ALLOW_IPS: ${BACKEND_TRUSTED_PROXY_IP:?Exact backend proxy peer required}
       REDIS_HEALTH_USERNAME: ${REDIS_HEALTH_USERNAME:-heykids_redis_health}
       REDIS_HEALTH_HOST: redis
       REDIS_HEALTH_PORT: "6379"
@@ -59,7 +60,7 @@ services:
           create_host_path: false
 
     ports:
-      - "${TAILSCALE_IPV4}:8000:8000"
+      - "127.0.0.1:8000:8000"
 
     depends_on:
       postgres:
