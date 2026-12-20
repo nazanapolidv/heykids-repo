@@ -75,16 +75,6 @@
   color: white;
 }
 
-.previewTag {
-  border-radius: $radius-full;
-  border: 1px solid $color-border;
-  background: $color-bg;
-  padding: 0 $spacing-xs;
-  font-size: 10px;
-  font-weight: 700;
-  color: $color-text-muted;
-}
-
 .content {
   flex: 1;
   min-width: 0;

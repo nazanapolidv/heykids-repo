@@ -6,13 +6,11 @@ interface StatTileProps {
   icon: ReactNode;
   label: string;
   value: number | string;
-  // Marca los números que todavía no vienen del backend (alertas, dispositivos).
-  badge?: string;
   // Si se pasa, el tile completo es un link.
   to?: string;
 }
 
-export function StatTile({ icon, label, value, badge, to }: StatTileProps) {
+export function StatTile({ icon, label, value, to }: StatTileProps) {
   const content = (
     <>
       <span className={styles.icon}>{icon}</span>
@@ -20,7 +18,6 @@ export function StatTile({ icon, label, value, badge, to }: StatTileProps) {
         <div className={styles.value}>{value}</div>
         <div className={styles.label}>{label}</div>
       </div>
-      {badge && <span className={styles.badge}>{badge}</span>}
     </>
   );
 

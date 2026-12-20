@@ -17,11 +17,10 @@ import { AuthorizedAdultsPage } from '../features/authorizedAdults/AuthorizedAdu
 import { ChatPage } from '../features/messaging/ChatPage';
 import { ChatThreadPage } from '../features/messaging/ChatThreadPage';
 import { FamilyPage } from '../features/family/FamilyPage';
-import { DevicesPage } from '../features/devices/DevicesPage';
 
 // Alcance de Web = Centro de Control Parental: landing pública, auth de
 // tutor, dashboard de supervisión, gestión administrativa de familia/
-// contactos/dispositivos. No hay rutas de hijo (el chat del niño es Mobile);
+// contactos. No hay rutas de hijo (el chat del niño es Mobile);
 // el tutor solo lee y responde sus conversaciones.
 //
 // La landing y las páginas de auth traen su propio header/layout (ver
@@ -64,7 +63,6 @@ export function AppRouter() {
               <Route path="/dashboard/chat" element={<ChatPage />} />
               <Route path="/dashboard/chat/:conversationId" element={<ChatThreadPage />} />
               <Route path="/dashboard/family" element={<FamilyPage />} />
-              <Route path="/dashboard/devices" element={<DevicesPage />} />
             </Route>
           </Route>
         </Route>

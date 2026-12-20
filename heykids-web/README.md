@@ -22,8 +22,6 @@ el tutor, desde acá, puede leer y responder los que sus hijos inician.
      secundarios, transferir la tutela principal, y archivar o salir de una familia.
    - Contactos (RF-05, RF-09): aprobar o rechazar las solicitudes entre hijos,
      ver y revocar los contactos de cada hijo, y resolver bloqueos.
-   - Dispositivos vinculados: **pantalla de ejemplo** (el backend todavía no tiene
-     el módulo, M9); se marca como tal en el menú y en la pantalla.
 
 Todo lo que no entra en esta lista (login y chat del hijo, etc.) queda
 explícitamente fuera de Web.
@@ -41,17 +39,17 @@ explícitamente fuera de Web.
 
 Feature-Driven Architecture: el código se organiza por dominio/feature (no por
 capa técnica), reflejando los módulos del backend (Modular Monolith:
-`accounts`, `families`, `supervision`, `alerts`, `devices`, ...). Cada feature
+`accounts`, `families`, `supervision`, `alerts`, ...). Cada feature
 es dueña de sus propios componentes, tipos y llamadas a la API.
 
 ```
 src/
 ├── app/                    # composición raíz: App, AppRouter, ProtectedRoute, GuestRoute, DashboardShell
 ├── shared/                  # genuinamente cross-feature (2+ features lo usan)
-│   ├── components/            # AppLayout, LoadingState, ErrorNotice, PreviewNotice, MessageBubble, ...
+│   ├── components/            # AppLayout, LoadingState, ErrorNotice, MessageBubble, ...
 │   ├── api/                    # apiClient, sessionRefresh, tokenStore, readCache, describeError
 │   ├── families/                # lectura de familias/hijos/tutores que comparten varias features
-│   └── format/ types/ mocks/
+│   └── format/ types/
 ├── features/
 │   ├── landing/              # landing pública (Nav, Hero, Pricing, FAQ, ...)
 │   ├── auth/                  # login/registro de tutor y sesión (AuthContext, forms)
@@ -61,8 +59,7 @@ src/
 │   ├── authorizedAdults/          # adultos autorizados por hijo (RF-04, M4.5)
 │   ├── contacts/                  # aprobaciones, contactos y bloqueos (M3)
 │   ├── messaging/                  # bandeja y chat con los hijos (M4)
-│   ├── family/                    # hijos, tutores, invitaciones, transferir/archivar/salir
-│   └── devices/                    # dispositivos vinculados (de ejemplo)
+│   └── family/                    # hijos, tutores, invitaciones, transferir/archivar/salir
 ├── styles/                  # design tokens y estilos globales
 ├── test/                    # utilidades solo para pruebas (fetch simulado)
 └── main.tsx
@@ -117,7 +114,6 @@ sí mismo un componente (ej. `AuthForm.module.scss`, usado por `LoginForm` y
 | `/dashboard/adults`         | Tutor    | Adultos autorizados (y sus invitaciones)  |
 | `/dashboard/chat`           | Tutor    | Bandeja de chats con los hijos            |
 | `/dashboard/family`         | Tutor    | Gestión de hijos y tutores secundarios    |
-| `/dashboard/devices`        | Tutor    | Dispositivos vinculados                   |
 
 ## Empezar
 
@@ -168,8 +164,6 @@ viaja en una cookie HttpOnly que el código no puede leer.
   un tutor (no hace falta chequeo de rol adicional, a diferencia de Mobile).
 - Las lecturas de contactos pasan por `shared/api/readCache` (30 s) por el límite de
   60 por minuto del backend; **toda escritura debe vaciarla**.
-- Una pantalla que todavía muestra datos de ejemplo lleva `PreviewNotice` y la
-  etiqueta "Ejemplo" en el menú; se quitan cuando pasa a datos reales.
 - Cargas y errores con `LoadingState`, `ErrorNotice` y `describeError`, no a mano.
 - El contenido descifrado de Supervisión nunca se cachea ni se guarda en el navegador.
 - No importar entre features directamente (ej. `alerts` no debería importar
@@ -187,9 +181,6 @@ y el Resumen (hijos, contactos, solicitudes y alertas sin leer).
 (el backend responde 404). Supervisión muestra "todavía no está habilitada" con el
 backend de `feat/m8-supervision` (responde `403 feature_disabled`); con el de `main`
 responde 404 y se ve como falta de acceso.
-
-**De ejemplo:** Dispositivos y el tile "Dispositivos activos" del Resumen (M9 no tiene
-backend).
 
 **Depende del backend:** `GET /v1/accounts/me/` está en la rama `feat/m8-supervision`,
 todavía no en `main` ni desplegado. Sin él, recargar la página no restaura la sesión.

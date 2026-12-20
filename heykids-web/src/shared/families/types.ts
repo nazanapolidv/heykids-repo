@@ -2,8 +2,8 @@
 // comparten más de una feature: family (gestión) y contacts (bloqueos por
 // hijo). Se promovió a shared/ cuando la segunda feature lo necesitó — las
 // features no pueden importarse entre sí. Refleja el JSON real, en snake_case.
-// (shared/types/user.ts conserva tipos especulativos viejos que usan solo los
-// mocks del Dashboard; no confundir con estos.)
+// (shared/types/user.ts conserva tipos especulativos viejos; no confundir con
+// estos.)
 
 export type FamilyStatus = 'ACTIVE' | 'ARCHIVED';
 
