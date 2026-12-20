@@ -12,6 +12,16 @@ import type { GuardianRelationship } from '../../../../shared/families/types';
 import type { GuardianInvitation } from '../../types';
 import styles from './ChildGuardians.module.scss';
 
+// El backend responde este mismo texto para todos los casos en que el email no
+// sirve (no hay cuenta, no es de adulto, es la propia, ya es tutor del hijo) y
+// a propósito no dice cuál, para que nadie pueda averiguar qué emails tienen
+// cuenta. La Web lo reemplaza por uno que explica qué revisar, sin revelar más.
+const INELIGIBLE_INVITEE_MESSAGE = 'No se pudo crear la invitación con los datos proporcionados.';
+const INELIGIBLE_INVITEE_HELP =
+  'No pudimos invitar a ese email. Revisá que esté bien escrito y que esa persona ya se haya registrado como ' +
+  'tutor en HeyKids!: la invitación no se manda por mail, le aparece en Familia cuando inicia sesión. Tampoco ' +
+  'se puede invitar a alguien que ya es tutor de este hijo ni a tu propio email.';
+
 interface ChildGuardiansProps {
   familyId: string;
   childId: string;
@@ -75,7 +85,8 @@ export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
       setEmail('');
     } catch (error) {
       if (error instanceof ApiError && error.body && typeof error.body === 'object' && 'invitee_email' in error.body) {
-        setEmailError((error.body as Record<string, string[]>).invitee_email[0]);
+        const message = (error.body as Record<string, string[]>).invitee_email[0];
+        setEmailError(message === INELIGIBLE_INVITEE_MESSAGE ? INELIGIBLE_INVITEE_HELP : message);
       } else if (error instanceof ApiError) {
         setFormError(error.message);
       } else {
