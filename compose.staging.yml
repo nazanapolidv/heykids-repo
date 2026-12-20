@@ -42,6 +42,22 @@ services:
       - path: ../env/postgres-app.env
         format: raw
 
+    environment:
+      REDIS_HEALTH_USERNAME: ${REDIS_HEALTH_USERNAME:-heykids_redis_health}
+      REDIS_HEALTH_HOST: redis
+      REDIS_HEALTH_PORT: "6379"
+      REDIS_HEALTH_DB: "0"
+      REDIS_HEALTH_SCHEME: redis
+      REDIS_HEALTH_PASSWORD_FILE: /run/secrets/redis-health-password
+
+    volumes:
+      - type: bind
+        source: ${BACKEND_REDIS_HEALTH_PASSWORD_FILE:?Backend health secret required}
+        target: /run/secrets/redis-health-password
+        read_only: true
+        bind:
+          create_host_path: false
+
     ports:
       - "${TAILSCALE_IPV4}:8000:8000"
 
@@ -216,20 +232,24 @@ services:
       - heykids_internal
 
   redis:
-    # Runtime security hardening
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    user: "999:1000"
+    init: true
+    tmpfs:
+      - /data:rw,noexec,nosuid,nodev,mode=0700,uid=999,gid=1000
 
     mem_limit: 512m
     memswap_limit: 512m
     cpus: 1.0
     pids_limit: 64
-
     ulimits:
       core:
         soft: 0
         hard: 0
-
     logging:
       driver: json-file
       options:
@@ -237,16 +257,48 @@ services:
         max-file: "5"
 
     image: redis:8-alpine
+    entrypoint:
+      - redis-server
+    command:
+      - /run/heykids/redis/redis.conf
+
+    volumes:
+      - type: bind
+        source: ./deploy/redis/redis.conf
+        target: /run/heykids/redis/redis.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${REDIS_ACL_FILE:?Redis ACL file required}
+        target: /run/heykids/redis/users.acl
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${REDIS_HEALTH_PASSWORD_FILE:?Redis health secret required}
+        target: /run/secrets/redis-health-password
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./deploy/redis/redis-healthcheck.sh
+        target: /usr/local/libexec/heykids/redis-healthcheck.sh
+        read_only: true
+        bind:
+          create_host_path: false
 
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test:
+        - CMD
+        - /bin/sh
+        - /usr/local/libexec/heykids/redis-healthcheck.sh
       interval: 5s
       timeout: 3s
       retries: 10
       start_period: 5s
 
     restart: unless-stopped
-
     networks:
       - heykids_internal
 

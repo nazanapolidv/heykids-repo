@@ -99,15 +99,26 @@ class RedisConnectionPolicyTests(SimpleTestCase):
             self.assert_sync_policy(client)
 
     def test_health_effective_pool_configuration(self):
+        from core.health import _health_redis_options
 
-        with Redis.from_url(
-            CHANNEL_URL,
+        with patch.dict(os.environ, R09_HEALTH_ENV, clear=True):
+            with patch(
+                "core.health._read_health_password",
+                return_value=R09_HEALTH_PASSWORD,
+            ):
+                options = _health_redis_options()
+
+        with Redis(
+            **options,
             **sync_redis_options(health=True),
         ) as client:
+            self.assert_sync_policy(client, health=True)
 
-            self.assert_sync_policy(
-                client,
-                health=True,
+            self.assertTrue(client.auto_close_connection_pool)
+
+            self.assertEqual(
+                client.connection_pool.connection_kwargs["username"],
+                R09_HEALTH_ENV["REDIS_HEALTH_USERNAME"],
             )
 
     def test_each_policy_has_independent_objects(self):
@@ -391,63 +402,72 @@ class RedisConnectionPolicyTests(SimpleTestCase):
             False,
         )
 
-    @patch("core.health.redis.from_url")
-    @patch("core.health.connection")
-    def test_health_success_closes_redis_client(
-        self,
-        postgres,
-        factory,
-    ):
-
+    @patch("core.health.redis.Redis")
+    @patch("core.health._check_postgres")
+    def test_health_success_closes_redis_client(self, postgres, factory):
         context = factory.return_value
-
         redis_client = context.__enter__.return_value
 
         redis_client.ping.return_value = True
 
-        with patch.dict(
-            os.environ,
-            {"REDIS_URL": CHANNEL_URL},
-        ):
-
-            response = health_check(None)
+        with patch.dict(os.environ, R09_HEALTH_ENV, clear=True):
+            with patch(
+                "core.health._read_health_password",
+                return_value=R09_HEALTH_PASSWORD,
+            ) as reader:
+                response = health_check(None)
 
         self.assertEqual(response.status_code, 200)
 
-        body = json.loads(response.content)
-
-        self.assertEqual(body["status"], "ok")
-
         self.assertEqual(
-            body["services"]["redis"], "ok"
+            json.loads(response.content),
+            {
+                "status": "ok",
+                "services": {
+                    "django": "ok",
+                    "postgres": "ok",
+                    "redis": "ok",
+                },
+            },
         )
 
+        reader.assert_called_once_with(
+            R09_HEALTH_ENV["REDIS_HEALTH_PASSWORD_FILE"]
+        )
+
+        factory.assert_called_once()
         context.__enter__.assert_called_once()
+        context.__exit__.assert_called_once_with(None, None, None)
 
-        context.__exit__.assert_called_once_with(
-            None, None, None
-        )
+        self.assertEqual(factory.call_args.args, ())
 
         kwargs = factory.call_args.kwargs
 
+        self.assertEqual(kwargs["username"], R09_HEALTH_ENV["REDIS_HEALTH_USERNAME"])
+        self.assertEqual(kwargs["password"], R09_HEALTH_PASSWORD)
+        self.assertEqual(kwargs["host"], "redis")
+        self.assertEqual(kwargs["port"], 6379)
+        self.assertEqual(kwargs["db"], 0)
+        self.assertIs(kwargs["ssl"], False)
+
         self.assertEqual(kwargs["max_connections"], 1)
-
+        self.assertEqual(kwargs["socket_connect_timeout"], 1)
         self.assertEqual(kwargs["socket_timeout"], 1)
+        self.assertEqual(kwargs["health_check_interval"], 0)
+        self.assertEqual(retry_count(kwargs["retry"]), 0)
 
-        self.assertEqual(
-            retry_count(kwargs["retry"]), 0
+        self.assertTrue(kwargs["socket_keepalive"])
+        self.assertFalse(kwargs["decode_responses"])
+
+        self.assertIs(
+            kwargs["maint_notifications_config"].enabled,
+            False,
         )
 
-    @patch("core.health.redis.from_url")
-    @patch("core.health.connection")
-    def test_health_failure_closes_redis_client(
-        self,
-        postgres,
-        factory,
-    ):
-
+    @patch("core.health.redis.Redis")
+    @patch("core.health._check_postgres")
+    def test_health_failure_closes_redis_client(self, postgres, factory):
         context = factory.return_value
-
         context.__exit__.return_value = False
 
         redis_client = context.__enter__.return_value
@@ -456,47 +476,60 @@ class RedisConnectionPolicyTests(SimpleTestCase):
             "Synthetic Redis failure"
         )
 
-        with patch.dict(
-            os.environ,
-            {"REDIS_URL": CHANNEL_URL},
-        ):
-
-            response = health_check(None)
+        with patch.dict(os.environ, R09_HEALTH_ENV, clear=True):
+            with patch(
+                "core.health._read_health_password",
+                return_value=R09_HEALTH_PASSWORD,
+            ):
+                response = health_check(None)
 
         self.assertEqual(response.status_code, 503)
-
-        body = json.loads(response.content)
-
-        self.assertEqual(body["status"], "degraded")
 
         self.assertEqual(
-            body["services"]["redis"], "error"
+            json.loads(response.content),
+            {
+                "status": "degraded",
+                "services": {
+                    "django": "ok",
+                    "postgres": "ok",
+                    "redis": "error",
+                },
+            },
         )
 
+        factory.assert_called_once()
         context.__exit__.assert_called_once()
 
-    @patch("core.health.redis.from_url")
-    @patch("core.health.connection")
-    def test_health_rejects_url_policy_override(
-        self,
-        postgres,
-        factory,
-    ):
-
-        with patch.dict(
-            os.environ,
+    @patch("core.health.redis.Redis")
+    @patch("core.health._check_postgres")
+    def test_health_rejects_url_policy_override(self, postgres, factory):
+        cases = (
             {
-                "REDIS_URL": (
-                    CHANNEL_URL + "?socket_timeout=60"
-                ),
+                **R09_HEALTH_ENV,
+                "REDIS_HEALTH_URL":
+                    "redis://redis:6379/0?socket_timeout=60",
             },
-        ):
+            {
+                **R09_HEALTH_ENV,
+                "REDIS_HEALTH_HOST":
+                    "redis?socket_timeout=60",
+            },
+        )
 
-            response = health_check(None)
+        for index, environment in enumerate(cases):
+            with self.subTest(case=index):
+                factory.reset_mock()
 
-        self.assertEqual(response.status_code, 503)
+                with patch.dict(os.environ, environment, clear=True):
+                    with patch(
+                        "core.health._read_health_password",
+                        return_value=R09_HEALTH_PASSWORD,
+                    ) as reader:
+                        response = health_check(None)
 
-        factory.assert_not_called()
+                self.assertEqual(response.status_code, 503)
+                factory.assert_not_called()
+                reader.assert_not_called()
 
 
     def test_sync_maintenance_enabled_positive_control(self):
@@ -543,3 +576,17 @@ class RedisConnectionPolicyTests(SimpleTestCase):
         finally:
 
             await pool.disconnect()
+
+
+# Synthetic R09 health configuration.
+R09_HEALTH_PASSWORD = "a" * 64
+
+R09_HEALTH_ENV = {
+    "REDIS_HEALTH_USERNAME": "heykids_r09_health",
+    "REDIS_HEALTH_HOST": "redis",
+    "REDIS_HEALTH_PORT": "6379",
+    "REDIS_HEALTH_DB": "0",
+    "REDIS_HEALTH_SCHEME": "redis",
+    "REDIS_HEALTH_PASSWORD_FILE":
+        "/run/secrets/redis-health-password",
+}
