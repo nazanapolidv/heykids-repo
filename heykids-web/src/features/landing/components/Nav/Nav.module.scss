@@ -55,6 +55,11 @@
 
 .loginLink {
   display: none;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
   font-size: 14px;
   font-weight: 700;
   color: rgba($color-text, 0.8);

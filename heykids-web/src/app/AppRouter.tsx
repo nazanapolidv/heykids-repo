@@ -4,7 +4,7 @@ import { DashboardShell } from './DashboardShell';
 import { ProtectedRoute } from './ProtectedRoute';
 import { GuestRoute } from './GuestRoute';
 
-import { LandingPage } from '../features/landing/LandingPage';
+import { LandingRoute } from './LandingRoute';
 import { LoginPage } from '../features/auth/LoginPage';
 import { RegisterPage } from '../features/auth/RegisterPage';
 import { LogoutButton } from '../features/auth/components/LogoutButton';
@@ -40,7 +40,7 @@ export function AppRouter() {
     <BrowserRouter>
       <Routes>
         {/* Público */}
-        <Route path="/" element={<LandingPage />} />
+        <Route path="/" element={<LandingRoute />} />
 
         {/* Un tutor ya logueado que entra acá va directo al dashboard */}
         <Route element={<GuestRoute />}>
