@@ -1,0 +1,36 @@
+@use '../../../../styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-lg;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.nav {
+  display: flex;
+  gap: $spacing-xs;
+  align-self: flex-start;
+  background: $color-bg-alt;
+  border: 1px solid $color-border;
+  border-radius: $radius-full;
+  padding: $spacing-xs;
+}
+
+.navLink {
+  padding: $spacing-xs $spacing-lg;
+  border-radius: $radius-full;
+  color: $color-text;
+  font-weight: 700;
+  font-size: 14px;
+
+  &:hover {
+    background: $color-bg;
+  }
+
+  &:global(.active) {
+    background: $color-primary;
+    color: white;
+  }
+}

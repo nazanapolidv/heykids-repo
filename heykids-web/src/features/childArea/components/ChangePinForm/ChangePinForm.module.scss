@@ -1,0 +1,81 @@
+@use '../../../../styles/variables' as *;
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-md;
+  border-radius: $radius-lg;
+  background: $color-bg-alt;
+  border: 1px solid $color-border;
+  padding: $spacing-lg;
+}
+
+.title {
+  font-size: 18px;
+  font-weight: 800;
+  color: $color-text;
+}
+
+.help {
+  font-size: 13px;
+  color: $color-text-muted;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+}
+
+.label {
+  font-size: 13px;
+  font-weight: 700;
+  color: $color-text;
+}
+
+.input {
+  max-width: 220px;
+  border-radius: $radius-md;
+  border: 2px solid $color-border;
+  background: white;
+  padding: $spacing-sm $spacing-md;
+  font-family: inherit;
+  font-size: 18px;
+  letter-spacing: 0.3em;
+  color: $color-text;
+
+  &:focus {
+    outline: none;
+    border-color: $color-primary;
+  }
+}
+
+.error {
+  font-size: 13px;
+  font-weight: 600;
+  color: $color-risk-red;
+}
+
+.success {
+  font-size: 14px;
+  font-weight: 700;
+  color: $color-primary-dark;
+}
+
+.submit {
+  align-self: flex-start;
+  border: none;
+  border-radius: $radius-full;
+  background: $color-brand-orange;
+  color: white;
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 14px;
+  padding: $spacing-sm $spacing-lg;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}

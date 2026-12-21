@@ -1,9 +1,9 @@
 import { apiClient } from '../../../shared/api/apiClient';
 import type { AuthUser } from '../../../shared/types/user';
 
-// La Web es exclusivamente el Centro de Control Parental: solo hay
-// autenticación de adultos (Tutor Principal o Secundario). El login
-// infantil (alias + PIN) vive únicamente en Mobile.
+// Tutores (email + contraseña) y chicos (alias + PIN) inician sesión en la
+// Web con el mismo esquema: access en el body y refresh en cookie HttpOnly.
+// Renovación, logout y /me son los mismos para los dos.
 //
 // Contrato real: docs/m1-backend-foundation-accounts.md (módulo accounts,
 // M1 — cerrado y desplegado a staging). Los endpoints Web que dependen de
@@ -15,6 +15,11 @@ const ACCOUNTS_BASE = '/v1/accounts';
 export interface AdultLoginPayload {
   email: string;
   password: string;
+}
+
+export interface ChildLoginPayload {
+  alias: string;
+  pin: string;
 }
 
 export interface RegisterAdultPayload {
@@ -56,6 +61,16 @@ export const authService = {
     });
   },
 
+  // Ante alias inexistente, PIN incorrecto o cuenta bloqueada responde siempre
+  // "Credenciales inválidas.": no revela cuál de los tres fue.
+  loginChild: async (payload: ChildLoginPayload) => {
+    const csrfToken = await getCsrfToken();
+    return apiClient.post<WebLoginResponse>(`${ACCOUNTS_BASE}/children/login/web/`, payload, {
+      headers: { 'X-CSRFToken': csrfToken },
+      skipAuthRefresh: true,
+    });
+  },
+
   logout: async () => {
     const csrfToken = await getCsrfToken();
     await apiClient.post<void>(`${ACCOUNTS_BASE}/session/logout/web/`, undefined, {
@@ -66,7 +81,6 @@ export const authService = {
 
   // Quién es la sesión actual. El refresh web devuelve solo `access` (sin
   // alias), así que al recargar la página la identidad se reconstruye con esto.
-  // Válido también para una cuenta CHILD: la Web es solo de adultos, así que
-  // quien llama debe descartar cualquier otro user_type.
+  // Sirve para tutores y para chicos: user_type dice a qué área va cada uno.
   me: () => apiClient.get<AuthUser>(`${ACCOUNTS_BASE}/me/`),
 };

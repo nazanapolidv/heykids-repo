@@ -1,0 +1,23 @@
+@use '../../styles/variables' as *;
+
+.section {
+  margin-bottom: $spacing-xl;
+}
+
+.sectionTitle {
+  margin-bottom: $spacing-sm;
+  font-size: 16px;
+  font-weight: 800;
+  color: $color-text;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+}
+
+.empty {
+  font-size: 14px;
+  color: $color-text-muted;
+}

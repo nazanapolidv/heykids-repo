@@ -184,6 +184,44 @@ describe('AuthProvider', () => {
     });
   });
 
+  describe('loginChild (alias + PIN)', () => {
+    const CHILD = { id: 'c1', alias: 'tomi82', user_type: 'CHILD' as const };
+
+    it('inicia sesión contra el login web de chicos, con CSRF, y deja el access para las próximas llamadas', async () => {
+      const calls = backend({
+        'POST /v1/accounts/children/login/web/': () => jsonResponse(200, { access: 'jwt-chico', user: CHILD }),
+        'GET /v1/algo/': () => jsonResponse(200, {}),
+      });
+      const { result } = await mountAuth();
+
+      await act(() => result.current.loginChild('tomi82', '482915'));
+      await apiClient.get('/v1/algo/');
+
+      const login = calls.find((c) => path(c) === '/v1/accounts/children/login/web/')!;
+      expect(JSON.parse(login.body!)).toEqual({ alias: 'tomi82', pin: '482915' });
+      expect(login.headers['X-CSRFToken']).toBe('csrf');
+      expect(result.current.session).toEqual(CHILD);
+      expect(calls[calls.length - 1].headers.Authorization).toBe('Bearer jwt-chico');
+    });
+
+    it('con credenciales inválidas no hay sesión y se relanza el mensaje del backend', async () => {
+      backend({
+        'POST /v1/accounts/children/login/web/': () =>
+          jsonResponse(400, { non_field_errors: ['Credenciales inválidas.'] }),
+      });
+      const { result } = await mountAuth();
+
+      await act(async () => {
+        await expect(result.current.loginChild('tomi82', '000001')).rejects.toMatchObject({
+          message: 'Credenciales inválidas.',
+        });
+      });
+
+      expect(result.current.session).toBeNull();
+      expect(result.current.isLoading).toBe(false);
+    });
+  });
+
   it('useAuth fuera del provider avisa con un error claro', () => {
     expect(() => renderHook(() => useAuth())).toThrow('useAuth debe usarse dentro de <AuthProvider>');
   });

@@ -17,15 +17,20 @@ import { AuthorizedAdultsPage } from '../features/authorizedAdults/AuthorizedAdu
 import { ChatPage } from '../features/messaging/ChatPage';
 import { ChatThreadPage } from '../features/messaging/ChatThreadPage';
 import { FamilyPage } from '../features/family/FamilyPage';
+import { ChildChatsPage } from '../features/childArea/ChildChatsPage';
+import { ChildChatThreadPage } from '../features/childArea/ChildChatThreadPage';
+import { ChildProfilePage } from '../features/childArea/ChildProfilePage';
+import { ChildShell } from './ChildShell';
 
-// Alcance de Web = Centro de Control Parental: landing pública, auth de
-// tutor, dashboard de supervisión, gestión administrativa de familia/
-// contactos. No hay rutas de hijo (el chat del niño es Mobile);
-// el tutor solo lee y responde sus conversaciones.
+// Alcance de Web: landing pública, login de tutores y de chicos, el Centro de
+// Control Parental del tutor (/dashboard: supervisión, alertas, familia,
+// contactos, chat con sus hijos) y el área del chico (/chico: chatear con los
+// contactos y tutores que ya tiene, y cambiar su PIN). Agregar contactos sigue
+// siendo solo de la app Mobile. Cada área exige su tipo de cuenta.
 //
 // La landing y las páginas de auth traen su propio header/layout (ver
 // features/landing y features/auth), por eso quedan fuera del AppLayout
-// genérico — ese solo envuelve el Centro de Control Parental (dashboard).
+// genérico — ese envuelve el panel del tutor y el área del chico.
 
 function AppShell() {
   return (
@@ -50,7 +55,7 @@ export function AppRouter() {
 
         {/* Centro de Control Parental (requiere sesión de tutor) */}
         <Route element={<AppShell />}>
-          <Route element={<ProtectedRoute />}>
+          <Route element={<ProtectedRoute accountType="ADULT" />}>
             <Route element={<DashboardShell />}>
               <Route path="/dashboard" element={<DashboardOverviewPage />} />
               <Route path="/dashboard/supervision" element={<SupervisionPage />} />
@@ -63,6 +68,15 @@ export function AppRouter() {
               <Route path="/dashboard/chat" element={<ChatPage />} />
               <Route path="/dashboard/chat/:conversationId" element={<ChatThreadPage />} />
               <Route path="/dashboard/family" element={<FamilyPage />} />
+            </Route>
+          </Route>
+
+          {/* Área del chico (requiere sesión de chico) */}
+          <Route element={<ProtectedRoute accountType="CHILD" />}>
+            <Route element={<ChildShell />}>
+              <Route path="/chico" element={<ChildChatsPage />} />
+              <Route path="/chico/chat/:channel/:conversationId" element={<ChildChatThreadPage />} />
+              <Route path="/chico/perfil" element={<ChildProfilePage />} />
             </Route>
           </Route>
         </Route>

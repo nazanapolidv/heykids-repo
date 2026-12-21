@@ -10,9 +10,11 @@ interface MessageComposerProps {
   // falló (se conserva el texto para poder reintentar).
   onSend: (body: string) => Promise<boolean>;
   error: string | null;
+  // Orientación extra debajo del error (p. ej. a quién pedir ayuda).
+  hint?: string | null;
 }
 
-export function MessageComposer({ onSend, error }: MessageComposerProps) {
+export function MessageComposer({ onSend, error, hint = null }: MessageComposerProps) {
   const [draft, setDraft] = useState('');
   const [isSending, setIsSending] = useState(false);
 
@@ -62,6 +64,7 @@ export function MessageComposer({ onSend, error }: MessageComposerProps) {
         </button>
       </div>
       {error && <p className={styles.error}>{error}</p>}
+      {hint && <p className={styles.hint}>{hint}</p>}
     </form>
   );
 }
