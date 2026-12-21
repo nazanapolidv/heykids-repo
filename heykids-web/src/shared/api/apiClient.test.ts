@@ -112,7 +112,25 @@ describe('apiClient', () => {
     it('un error que no es JSON igual se convierte en ApiError', async () => {
       mockFetch(() => new Response('Bad Gateway', { status: 502, statusText: 'Bad Gateway' }));
 
-      await expect(apiClient.get('/v1/x/')).rejects.toMatchObject({ name: 'ApiError', status: 502 });
+      await expect(apiClient.get('/v1/x/')).rejects.toMatchObject({
+        name: 'ApiError',
+        status: 502,
+        message: 'El servidor no está respondiendo. Probá de nuevo en un rato.',
+      });
+    });
+
+    it('sin mensaje del backend nunca muestra el texto técnico de HTTP (en inglés o vacío con HTTP/2)', async () => {
+      for (const [status, expected] of [
+        [429, /muchos pedidos/],
+        [503, /no está respondiendo/],
+        [403, /No tenés permiso/],
+        [404, /No encontramos/],
+        [418, /Algo salió mal/],
+      ] as const) {
+        mockFetch(() => new Response('', { status, statusText: '' }));
+        const error = (await apiClient.get('/v1/x/').catch((e: unknown) => e)) as ApiError;
+        expect(error.message).toMatch(expected);
+      }
     });
 
     it('si fetch falla (sin red) propaga el error original, no un ApiError', async () => {
