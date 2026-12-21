@@ -74,13 +74,27 @@ describe('apiClient — mensaje de error según el shape del backend', () => {
     expect(error.body).toEqual(body);
   });
 
-  it('sin body JSON cae al statusText', async () => {
+  it('sin body JSON (502 de nginx) usa un mensaje en castellano, no el statusText', async () => {
     installFetch(() => fakeResponse(502, undefined, 'Bad Gateway'));
 
     const error = await failure(apiClient.get('/v1/x/'));
 
     expect(error).toBeInstanceOf(ApiError);
-    expect(error.message).toBe('Bad Gateway');
+    expect(error.message).toBe('El servidor no está respondiendo. Probá de nuevo en un rato.');
+  });
+
+  it.each([
+    [429, /muchos pedidos/],
+    [503, /no está respondiendo/],
+    [403, /No tenés permiso/],
+    [404, /No encontramos/],
+    [418, /Algo salió mal/],
+  ])('sin mensaje del backend y statusText vacío (Android), un %i igual tiene texto', async (status, expected) => {
+    installFetch(() => fakeResponse(status, undefined, ''));
+
+    const error = await failure(apiClient.get('/v1/x/'));
+
+    expect(error.message).toMatch(expected);
   });
 });
 
