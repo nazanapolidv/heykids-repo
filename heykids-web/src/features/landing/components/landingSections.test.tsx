@@ -1,5 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { checkApkPassword } from '../apkDownload';
 import { AboutUs } from './AboutUs';
 import { AppDownload } from './AppDownload';
 import { Contact } from './Contact';
@@ -12,21 +13,70 @@ const aboutData = vi.hoisted(() => ({
   },
 }));
 vi.mock('../data', async (importOriginal) => ({ ...(await importOriginal<object>()), ...aboutData }));
+vi.mock('../apkDownload', () => ({ checkApkPassword: vi.fn() }));
 
 describe('AppDownload', () => {
-  it('con link configurado ofrece descargar el APK desde ese link', () => {
-    render(<AppDownload apkUrl="https://example.test/heykids.apk" />);
+  const APK = '/descargas/heykids.apk';
 
-    const link = screen.getByRole('link', { name: /Descargar APK/ });
-    expect(link.getAttribute('href')).toBe('https://example.test/heykids.apk');
-    expect(link.hasAttribute('download')).toBe(true);
+  it('el botón se ve igual y al tocarlo pide la contraseña de descarga (sin bajar nada todavía)', () => {
+    const startDownload = vi.fn();
+    render(<AppDownload apkUrl={APK} startDownload={startDownload} />);
+
+    const button = screen.getByRole('button', { name: /Descargar APK/ });
+    expect(screen.queryByLabelText('Contraseña de descarga')).toBeNull();
+
+    fireEvent.click(button);
+
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByLabelText('Contraseña de descarga').getAttribute('type')).toBe('password');
+    expect(startDownload).not.toHaveBeenCalled();
+    expect(screen.getByText(/pide una contraseña/)).toBeTruthy();
     expect(screen.getByText(/permiso para instalar apps/)).toBeTruthy();
+  });
+
+  it('con la contraseña correcta arranca la descarga del APK', async () => {
+    vi.mocked(checkApkPassword).mockResolvedValue('ok');
+    const startDownload = vi.fn();
+    render(<AppDownload apkUrl={APK} startDownload={startDownload} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Descargar APK/ }));
+    fireEvent.change(screen.getByLabelText('Contraseña de descarga'), { target: { value: 'la clave' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar' }));
+
+    expect(await screen.findByRole('status')).toBeTruthy();
+    expect(checkApkPassword).toHaveBeenCalledWith(APK, 'la clave');
+    expect(startDownload).toHaveBeenCalledWith(APK);
+  });
+
+  it.each([
+    ['wrong-password', 'La contraseña no es correcta.'],
+    ['too-many-attempts', /Esperá un minuto/],
+    ['unavailable', /No pudimos iniciar la descarga/],
+  ] as const)('si el servidor responde %s, lo dice y no descarga', async (result, message) => {
+    vi.mocked(checkApkPassword).mockResolvedValue(result);
+    const startDownload = vi.fn();
+    render(<AppDownload apkUrl={APK} startDownload={startDownload} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Descargar APK/ }));
+    fireEvent.change(screen.getByLabelText('Contraseña de descarga'), { target: { value: 'mal' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar' }));
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(message);
+    expect(startDownload).not.toHaveBeenCalled();
+  });
+
+  it('sin contraseña escrita no deja enviar', () => {
+    render(<AppDownload apkUrl={APK} startDownload={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Descargar APK/ }));
+
+    expect((screen.getByRole('button', { name: 'Descargar' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('sin link no ofrece una descarga rota: muestra «Próximamente» deshabilitado', () => {
     render(<AppDownload apkUrl={null} />);
 
-    expect(screen.queryByRole('link', { name: /Descargar APK/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Descargar APK/ })).toBeNull();
     const button = screen.getByRole('button', { name: 'Próximamente' }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
   });
