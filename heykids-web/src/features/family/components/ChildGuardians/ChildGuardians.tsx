@@ -233,6 +233,7 @@ export function ChildGuardians({ familyId, childId }: ChildGuardiansProps) {
             <input
               type="email"
               placeholder="email del tutor a invitar"
+              aria-label="Email del tutor a invitar"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className={styles.input}
