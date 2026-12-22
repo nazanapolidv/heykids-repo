@@ -14,12 +14,11 @@ const NAV_ITEMS = [
 
 interface DashboardLayoutProps {
   children: ReactNode;
-  chatOnly?: boolean;
   // Secciones del menú (por ruta) que tienen novedades para mostrar.
   badges?: Record<string, boolean>;
 }
 
-export function DashboardLayout({ children, badges = {}, chatOnly = false }: DashboardLayoutProps) {
+export function DashboardLayout({ children, badges = {} }: DashboardLayoutProps) {
   const navRef = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
 
@@ -34,7 +33,7 @@ export function DashboardLayout({ children, badges = {}, chatOnly = false }: Das
   return (
     <div className={styles.wrapper}>
       <nav className={styles.nav} ref={navRef} aria-label="Secciones del panel">
-        {(chatOnly ? NAV_ITEMS.filter((item) => item.to === '/dashboard/chat') : NAV_ITEMS).map((item) => (
+        {NAV_ITEMS.map((item) => (
           <NavLink key={item.to} to={item.to} end={item.end} className={styles.navLink}>
             {item.label}
             {badges[item.to] && <span className={styles.newTag}>Nuevo</span>}

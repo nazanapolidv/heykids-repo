@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/context/AuthContext';
 import { baselineSeen, hasNewActivity, loadSeen, subscribeChatSeen } from './chatSeen';
 import { PageHeader } from '../../shared/components/PageHeader';
@@ -11,10 +10,10 @@ import { ConversationItem } from './components/ConversationItem';
 import type { AdultConversationSummary } from './types';
 import styles from './ChatPage.module.scss';
 
-// Bandeja de chats de un adulto con menores para los que tiene tutela o una
-// autorización de contacto vigente, contra
+// Bandeja de chats del tutor con sus hijos (RF-06), contra
 // GET /v1/messaging/adult-conversations/. El backend solo incluye las
-// conversaciones que el adulto puede leer hoy. No hay forma de iniciar un chat desde acá: la
+// conversaciones que el tutor puede leer hoy (autorización vigente, sea
+// PRIMARY o SECONDARY). No hay forma de iniciar un chat desde acá: la
 // conversación la crea siempre el hijo.
 //
 // Paginado por cursor firmado (de a 50, más recientes primero). El listado
@@ -84,7 +83,7 @@ export function ChatPage() {
 
   return (
     <div>
-      <PageHeader title="Chat" subtitle="Conversaciones con chicos y chicas con quienes podés comunicarte." />
+      <PageHeader title="Chat" subtitle="Conversaciones con tus hijos." />
 
       {isLoading && <LoadingState />}
       {loadError && <ErrorNotice message={loadError} onRetry={load} />}
@@ -93,8 +92,7 @@ export function ChatPage() {
         <>
           {conversations.length === 0 && (
             <p className={styles.status}>
-              Todavía no tenés conversaciones. Aparecen acá cuando el chico o la chica inicia el chat.
-              {' '}Si querés registrar a un hijo, podés hacerlo desde <Link to="/dashboard/family">Familia</Link>.
+              Todavía no tenés conversaciones. Los chats con tus hijos aparecen acá cuando ellos los inician.
             </p>
           )}
 
