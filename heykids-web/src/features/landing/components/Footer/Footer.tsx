@@ -1,4 +1,5 @@
 import { Wordmark } from '../../../../shared/components/Wordmark';
+import { Link } from 'react-router-dom';
 import styles from './Footer.module.scss';
 
 export function Footer() {
@@ -15,13 +16,13 @@ export function Footer() {
           <h4>Legal</h4>
           <ul>
             <li>
-              <a href="#">Términos y Condiciones</a>
+              <Link to="/terminos">Términos y Condiciones</Link>
             </li>
             <li>
-              <a href="#">Política de Privacidad</a>
+              <Link to="/privacidad">Política de Privacidad</Link>
             </li>
             <li>
-              <a href="#">Guía de Seguridad para Padres</a>
+              <Link to="/seguridad">Guía de Seguridad para Padres</Link>
             </li>
           </ul>
         </div>
@@ -29,7 +30,7 @@ export function Footer() {
           <h4>Soporte</h4>
           <ul>
             <li>
-              <a href="#">Centro de Ayuda</a>
+              <a href="#preguntas">Centro de Ayuda</a>
             </li>
             <li>
               <a href="#contacto">Contacto Técnico</a>

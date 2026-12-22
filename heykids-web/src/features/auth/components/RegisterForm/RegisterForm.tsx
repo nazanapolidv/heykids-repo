@@ -98,7 +98,7 @@ export function RegisterForm() {
         <label className={styles.terms}>
           <input type="checkbox" checked={acceptedTerms} onChange={(e) => setAcceptedTerms(e.target.checked)} />
           <span>
-            Acepto los <a href="#">Términos y Condiciones</a> y la <a href="#">Política de Privacidad</a> de
+            Acepto los <Link to="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</Link> y la <Link to="/privacidad" target="_blank" rel="noopener noreferrer">Política de Privacidad</Link> de
             HeyKids!
           </span>
         </label>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/context/AuthContext';
 import { describeError } from '../../shared/api/describeError';
 import { ErrorNotice } from '../../shared/components/ErrorNotice';
@@ -16,7 +16,7 @@ import styles from './ChildChatsPage.module.scss';
 
 // Inicio del chico en la Web: con quién puede chatear. Arriba sus tutores
 // (M4.5) y abajo sus amigos: los contactos que ya tiene (M3) y los chats que
-// ya existen (M4). No se agregan contactos desde acá: eso queda en la app.
+// ya existen (M4). Las solicitudes por alias están en Contactos.
 
 // Un chico tiene pocos contactos y chats; igual se corta para no pedir sin fin.
 const MAX_PAGES = 5;
@@ -178,7 +178,7 @@ export function ChildChatsPage() {
             <h2 className={styles.sectionTitle}>Mis amigos</h2>
             {friends.length === 0 ? (
               <p className={styles.empty}>
-                Todavía no tenés amigos agregados. Los podés sumar desde la app de HeyKids! en el celular.
+                Todavía no tenés amigos agregados. <Link to="/chico/contactos">Buscá un amigo por alias</Link>.
               </p>
             ) : (
               <div className={styles.list}>

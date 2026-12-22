@@ -20,13 +20,15 @@ import { FamilyPage } from '../features/family/FamilyPage';
 import { ChildChatsPage } from '../features/childArea/ChildChatsPage';
 import { ChildChatThreadPage } from '../features/childArea/ChildChatThreadPage';
 import { ChildProfilePage } from '../features/childArea/ChildProfilePage';
+import { ChildContactsPage } from '../features/childArea/ChildContactsPage';
+import { LegalPage } from '../features/legal/LegalPage';
 import { ChildShell } from './ChildShell';
 
 // Alcance de Web: landing pública, login de tutores y de chicos, el Centro de
 // Control Parental del tutor (/dashboard: supervisión, alertas, familia,
 // contactos, chat con sus hijos) y el área del chico (/chico: chatear con los
-// contactos y tutores que ya tiene, y cambiar su PIN). Agregar contactos sigue
-// siendo solo de la app Mobile. Cada área exige su tipo de cuenta.
+// contactos y tutores, buscar contactos por alias y cambiar su PIN).
+// Cada área exige su tipo de cuenta.
 //
 // La landing y las páginas de auth traen su propio header/layout (ver
 // features/landing y features/auth), por eso quedan fuera del AppLayout
@@ -46,6 +48,9 @@ export function AppRouter() {
       <Routes>
         {/* Público */}
         <Route path="/" element={<LandingRoute />} />
+        <Route path="/terminos" element={<LegalPage kind="terms" />} />
+        <Route path="/privacidad" element={<LegalPage kind="privacy" />} />
+        <Route path="/seguridad" element={<LegalPage kind="safety" />} />
 
         {/* Un tutor ya logueado que entra acá va directo al dashboard */}
         <Route element={<GuestRoute />}>
@@ -75,6 +80,7 @@ export function AppRouter() {
           <Route element={<ProtectedRoute accountType="CHILD" />}>
             <Route element={<ChildShell />}>
               <Route path="/chico" element={<ChildChatsPage />} />
+              <Route path="/chico/contactos" element={<ChildContactsPage />} />
               <Route path="/chico/chat/:channel/:conversationId" element={<ChildChatThreadPage />} />
               <Route path="/chico/perfil" element={<ChildProfilePage />} />
             </Route>

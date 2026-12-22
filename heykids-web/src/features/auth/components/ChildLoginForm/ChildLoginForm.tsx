@@ -43,6 +43,10 @@ export function ChildLoginForm({ header }: ChildLoginFormProps) {
       {header}
       <h2 className={styles.title}>¡Hola!</h2>
       <p className={styles.subtitle}>Ingresá con tu alias y tu PIN para chatear.</p>
+      <p className={styles.demoNotice} role="note">
+        Esta versión Web del área infantil está disponible para mostrar las funcionalidades de HeyKids! en la defensa.
+        La experiencia principal para chicos y chicas está pensada para la app de Android.
+      </p>
 
       <form className={styles.form} onSubmit={handleSubmit}>
         <FormField

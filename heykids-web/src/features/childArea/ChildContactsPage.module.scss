@@ -1,0 +1,62 @@
+@use '../../styles/variables' as *;
+
+.page {
+  display: grid;
+  gap: $spacing-md;
+
+  h2 { font-size: 18px; }
+}
+
+.explanation { color: $color-text-muted; line-height: 1.5; }
+
+.search {
+  display: grid;
+  gap: $spacing-sm;
+
+  label { font-weight: 700; }
+}
+
+.row, .result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-sm;
+  align-items: center;
+}
+
+.row input {
+  min-width: 180px;
+  flex: 1;
+  border: 1px solid $color-border;
+  border-radius: $radius-md;
+  padding: $spacing-sm;
+}
+
+.page button {
+  border: 0;
+  border-radius: $radius-md;
+  background: $color-primary;
+  color: white;
+  padding: $spacing-sm $spacing-md;
+  font-weight: 700;
+  cursor: pointer;
+
+  &:disabled { opacity: 0.6; cursor: not-allowed; }
+}
+
+.result, .requests li {
+  padding: $spacing-md;
+  border: 1px solid $color-border;
+  border-radius: $radius-md;
+}
+
+.notice { color: $color-text; font-weight: 700; }
+
+.requests {
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: $spacing-sm;
+
+  li { display: flex; flex-wrap: wrap; gap: $spacing-sm; }
+  li span:last-child { margin-left: auto; }
+}

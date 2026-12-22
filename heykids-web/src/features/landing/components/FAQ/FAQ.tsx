@@ -7,7 +7,7 @@ export function FAQ() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   return (
-    <section className={styles.section}>
+    <section id="preguntas" className={styles.section}>
       <div className={styles.container}>
         <div className={styles.heading}>
           <h2>Preguntas Frecuentes</h2>

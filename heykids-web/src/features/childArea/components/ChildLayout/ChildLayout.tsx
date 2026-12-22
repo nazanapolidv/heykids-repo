@@ -4,10 +4,11 @@ import styles from './ChildLayout.module.scss';
 
 const NAV_ITEMS = [
   { to: '/chico', label: 'Chats', end: true },
+  { to: '/chico/contactos', label: 'Contactos' },
   { to: '/chico/perfil', label: 'Perfil' },
 ];
 
-// Marco del área del chico: solo dos secciones, en una fila arriba del contenido.
+// Marco del área del chico.
 export function ChildLayout({ children }: { children: ReactNode }) {
   return (
     <div className={styles.wrapper}>
