@@ -37,9 +37,10 @@ describe('resolveAdultPanelAccess', () => {
     expect(await resolveAdultPanelAccess('piccolo')).toBe('chat-only');
   });
 
-  it('una familia nueva puede usar el panel para crear su primer hijo', async () => {
+  it('una familia vacía no convierte a un adulto autorizado en tutor', async () => {
     api.listFamilies.mockResolvedValue([family]);
     api.listChildren.mockResolvedValue([]);
-    expect(await resolveAdultPanelAccess('new-adult')).toBe('guardian');
+    expect(await resolveAdultPanelAccess('piccolo')).toBe('chat-only');
+    expect(api.listGuardians).not.toHaveBeenCalled();
   });
 });

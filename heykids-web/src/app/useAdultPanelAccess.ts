@@ -13,9 +13,6 @@ export async function resolveAdultPanelAccess(adultId: string): Promise<AdultPan
   if (!families.length) return 'chat-only';
 
   const childrenByFamily = await Promise.all(families.map((family) => familiesDirectory.listChildren(family.id)));
-  // Una familia nueva sin hijos necesita mostrar la gestión para poder crearlos.
-  if (childrenByFamily.some((children) => children.length === 0)) return 'guardian';
-
   const checks = await Promise.all(families.flatMap((family, index) =>
     childrenByFamily[index].map(async (child) => {
       const guardians = await familiesDirectory.listGuardians(family.id, child.id);
