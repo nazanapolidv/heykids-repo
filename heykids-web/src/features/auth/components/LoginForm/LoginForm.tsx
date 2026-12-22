@@ -38,7 +38,7 @@ export function LoginForm({ header }: LoginFormProps) {
     <div className={styles.card}>
       {header}
       <h2 className={styles.title}>Ingresá a tu cuenta</h2>
-      <p className={styles.subtitle}>Accedé al Centro de Control Parental.</p>
+      <p className={styles.subtitle}>Accedé a tus chats o al Centro de Control Parental según tus permisos.</p>
 
       <form className={styles.form} onSubmit={handleSubmit}>
         <FormField

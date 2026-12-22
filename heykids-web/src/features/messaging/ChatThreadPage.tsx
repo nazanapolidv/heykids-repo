@@ -14,7 +14,7 @@ import { MessageComposer } from '../../shared/components/MessageComposer';
 import type { ChatMessage } from './types';
 import styles from './ChatThreadPage.module.scss';
 
-// Chat del tutor con su hijo (conversación CHILD_ADULT) por REST + polling,
+// Chat de un adulto con un menor autorizado (conversación CHILD_ADULT) por REST + polling,
 // sin WebSocket todavía. Solo lee historial y responde: la conversación la
 // crea siempre el hijo (decisión confirmada, ver types.ts). Se llega desde la
 // bandeja (ChatPage), que pasa el alias del hijo por el estado del router;
