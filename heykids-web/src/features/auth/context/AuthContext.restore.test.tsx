@@ -103,10 +103,25 @@ describe('AuthProvider — restaurar la sesión al abrir o recargar la página',
     expect(calls[calls.length - 1].headers.Authorization).toBeUndefined();
   });
 
-  it('una cuenta de hijo no tiene sesión en la Web: se descarta y se limpia el access', async () => {
+  it('una cuenta de hijo también recupera su sesión (los chicos chatean desde la Web)', async () => {
+    const CHILD = { id: 'c1', alias: 'tomi82', user_type: 'CHILD' as const };
     const calls = backend({
       [REFRESH]: () => jsonResponse(200, { access: 'access-de-hijo' }),
-      [ME]: () => jsonResponse(200, { id: 'c1', alias: 'tomi82', user_type: 'CHILD' }),
+      [ME]: () => jsonResponse(200, CHILD),
+      'GET /v1/algo/': () => jsonResponse(200, {}),
+    });
+
+    const { result } = await mountAuth();
+    await apiClient.get('/v1/algo/');
+
+    expect(result.current.session).toEqual(CHILD);
+    expect(calls[calls.length - 1].headers.Authorization).toBe('Bearer access-de-hijo');
+  });
+
+  it('un tipo de cuenta desconocido no tiene sesión en la Web: se descarta y se limpia el access', async () => {
+    const calls = backend({
+      [REFRESH]: () => jsonResponse(200, { access: 'access-raro' }),
+      [ME]: () => jsonResponse(200, { id: 'x1', alias: 'raro', user_type: 'SERVICE' }),
       'GET /v1/algo/': () => jsonResponse(200, {}),
     });
 

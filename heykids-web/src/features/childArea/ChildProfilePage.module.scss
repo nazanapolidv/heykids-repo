@@ -1,0 +1,23 @@
+@use '../../styles/variables' as *;
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+  margin-bottom: $spacing-lg;
+  border-radius: $radius-lg;
+  background: $color-bg-alt;
+  border: 1px solid $color-border;
+  padding: $spacing-lg;
+}
+
+.alias {
+  font-size: 22px;
+  font-weight: 800;
+  color: $color-text;
+}
+
+.hint {
+  font-size: 13px;
+  color: $color-text-muted;
+}

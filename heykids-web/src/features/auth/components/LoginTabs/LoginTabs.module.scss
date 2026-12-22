@@ -1,0 +1,33 @@
+@use '../../../../styles/variables' as *;
+
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: $spacing-xs;
+  margin-bottom: $spacing-lg;
+  border-radius: $radius-full;
+  background: $color-bg;
+  padding: $spacing-xs;
+}
+
+.tab {
+  border: none;
+  border-radius: $radius-full;
+  background: transparent;
+  padding: $spacing-sm $spacing-md;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: $color-text-muted;
+  cursor: pointer;
+
+  &:hover {
+    color: $color-text;
+  }
+}
+
+.active {
+  background: white;
+  color: $color-primary-dark;
+  box-shadow: 0 2px 8px rgba(14, 26, 43, 0.08);
+}

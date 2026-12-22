@@ -27,6 +27,17 @@ export function setAccessToken(token: string | null): void {
   clearReadCache();
 }
 
+// Cuando el backend no manda un mensaje propio (p. ej. el 502 de nginx con el
+// servidor caído, que es HTML), no se muestra el texto técnico de HTTP: está en
+// inglés ("Bad Gateway") y con HTTP/2 llega vacío.
+export function fallbackErrorMessage(status: number): string {
+  if (status === 429) return 'Hiciste muchos pedidos seguidos. Esperá un momento y probá de nuevo.';
+  if (status >= 500) return 'El servidor no está respondiendo. Probá de nuevo en un rato.';
+  if (status === 403) return 'No tenés permiso para hacer esto.';
+  if (status === 404) return 'No encontramos lo que buscabas.';
+  return 'Algo salió mal. Probá de nuevo.';
+}
+
 interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
   // Para login, registro, CSRF y logout: un 401 ahí no es un access vencido,
@@ -73,7 +84,7 @@ async function request<T>(path: string, options: RequestOptions = {}, isRetry = 
 
   if (!response.ok) {
     // messaging responde { error: { code, detail } } en vez de { detail }.
-    const message = data?.detail ?? data?.error?.detail ?? data?.non_field_errors?.[0] ?? response.statusText;
+    const message = data?.detail ?? data?.error?.detail ?? data?.non_field_errors?.[0] ?? fallbackErrorMessage(response.status);
     throw new ApiError(response.status, message, data);
   }
 

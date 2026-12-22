@@ -82,3 +82,74 @@
   font-size: 13px;
   opacity: 0.85;
 }
+
+.form {
+  margin-top: $spacing-md;
+  width: 100%;
+  max-width: 420px;
+}
+
+.body .label {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: $spacing-xs;
+}
+
+.row {
+  display: flex;
+  gap: $spacing-sm;
+}
+
+.input {
+  // Sin ancho propio: si no, en un teléfono el campo empuja y desborda la tarjeta.
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  border: 2px solid transparent;
+  border-radius: $radius-full;
+  padding: $spacing-sm $spacing-md;
+  font-size: 15px;
+  background: white;
+  color: $color-text;
+
+  &:focus {
+    outline: none;
+    border-color: $color-brand-orange;
+  }
+}
+
+.submit {
+  border: none;
+  border-radius: $radius-full;
+  background: white;
+  color: $color-primary-dark;
+  font-size: 15px;
+  font-weight: 800;
+  padding: $spacing-sm $spacing-lg;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
+
+.body .error,
+.body .success {
+  display: inline-block;
+  margin-top: $spacing-sm;
+  border-radius: $radius-md;
+  padding: $spacing-xs $spacing-sm;
+  background: white;
+  font-size: 14px;
+  font-weight: 700;
+  opacity: 1;
+}
+
+.body .error {
+  color: $color-risk-red;
+}
+
+.body .success {
+  color: $color-primary-dark;
+}

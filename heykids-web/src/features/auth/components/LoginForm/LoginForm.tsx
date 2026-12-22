@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Mail } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -7,7 +7,12 @@ import { FormField } from '../FormField';
 import { PasswordField } from '../PasswordField';
 import styles from '../AuthForm.module.scss';
 
-export function LoginForm() {
+interface LoginFormProps {
+  // Contenido arriba del título (las pestañas tutor/chico).
+  header?: ReactNode;
+}
+
+export function LoginForm({ header }: LoginFormProps) {
   const { login, isLoading } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
@@ -31,6 +36,7 @@ export function LoginForm() {
 
   return (
     <div className={styles.card}>
+      {header}
       <h2 className={styles.title}>Ingresá a tu cuenta</h2>
       <p className={styles.subtitle}>Accedé al Centro de Control Parental.</p>
 

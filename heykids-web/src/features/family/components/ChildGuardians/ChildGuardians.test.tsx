@@ -185,3 +185,43 @@ describe('ChildGuardians — transferir la tutela principal', () => {
     expect(screen.getByLabelText('Hacer principal a @beto')).toBeTruthy();
   });
 });
+
+describe('ChildGuardians — error al invitar', () => {
+  const inviteGuardian = vi.mocked(familyService.inviteGuardian);
+
+  async function inviteAs(email: string) {
+    loggedInAs('ana');
+    listGuardians.mockResolvedValue([ME_PRIMARY]);
+    render(<ChildGuardians familyId="fam-1" childId="child-1" />);
+    fireEvent.change(await screen.findByPlaceholderText('email del tutor a invitar'), { target: { value: email } });
+    fireEvent.click(screen.getByText('Invitar'));
+  }
+
+  beforeEach(() => {
+    inviteGuardian.mockReset();
+  });
+
+  it('el rechazo genérico del backend (email sin cuenta, etc.) se explica: qué revisar y que no se manda mail', async () => {
+    inviteGuardian.mockRejectedValue(
+      new ApiError(400, 'Datos inválidos', {
+        invitee_email: ['No se pudo crear la invitación con los datos proporcionados.'],
+      }),
+    );
+    await inviteAs('nadie@ejemplo.com');
+
+    const error = await screen.findByText(/No pudimos invitar a ese email/);
+    expect(error.textContent).toContain('ya se haya registrado como tutor');
+    expect(error.textContent).toContain('no se manda por mail');
+    expect(screen.queryByText('No se pudo crear la invitación con los datos proporcionados.')).toBeNull();
+  });
+
+  it('otro error del campo (p. ej. formato) se muestra tal como lo manda el backend', async () => {
+    inviteGuardian.mockRejectedValue(
+      new ApiError(400, 'Datos inválidos', { invitee_email: ['Introduzca una dirección de correo electrónico válida.'] }),
+    );
+    await inviteAs('ana@ejemplo');
+
+    expect(await screen.findByText('Introduzca una dirección de correo electrónico válida.')).toBeTruthy();
+    expect(screen.queryByText(/No pudimos invitar a ese email/)).toBeNull();
+  });
+});

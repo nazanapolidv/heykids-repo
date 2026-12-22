@@ -1,0 +1,39 @@
+@use '../../../../styles/variables' as *;
+
+.notice {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+  margin-bottom: $spacing-lg;
+  border-radius: $radius-md;
+  border: 1px solid $color-border;
+  background: $color-bg-alt;
+  padding: $spacing-md;
+  font-size: 14px;
+  line-height: 1.5;
+  color: $color-text-muted;
+}
+
+.body {
+  display: flex;
+  align-items: flex-start;
+  gap: $spacing-sm;
+}
+
+.icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: $color-primary-dark;
+}
+
+.button {
+  align-self: flex-end;
+  border: none;
+  background: none;
+  padding: $spacing-xs $spacing-sm;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  color: $color-primary-dark;
+  cursor: pointer;
+}

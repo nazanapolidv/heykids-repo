@@ -18,6 +18,7 @@ interface AuthContextValue {
   isRestoring: boolean;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  loginChild: (alias: string, pin: string) => Promise<void>;
   registerPrimaryTutor: (payload: RegisterTutorPayload) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -46,8 +47,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if ((await refreshSession()) !== 'refreshed' || cancelled) return;
         const user = await authService.me();
         if (cancelled) return;
-        // La Web es solo de tutores: una cuenta de hijo no tiene sesión acá.
-        if (user.user_type !== 'ADULT') {
+        // Tutores y chicos tienen sesión en la Web; cualquier otro tipo no.
+        if (user.user_type !== 'ADULT' && user.user_type !== 'CHILD') {
           setAccessToken(null);
           return;
         }
@@ -88,6 +89,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const loginChild = useCallback(async (alias: string, pin: string) => {
+    setIsLoading(true);
+    try {
+      const result = await authService.loginChild({ alias, pin });
+      setAccessToken(result.access);
+      setSession(result.user);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
   // El registro no emite sesión (así lo define el backend): primero crea la
   // cuenta y, si sale bien, loguea con las mismas credenciales. El alias es
   // automático — si el backend lo rechaza por duplicado, se reintenta una
@@ -121,7 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ session, isRestoring, isLoading, login, registerPrimaryTutor, logout }}>
+    <AuthContext.Provider value={{ session, isRestoring, isLoading, login, loginChild, registerPrimaryTutor, logout }}>
       {children}
     </AuthContext.Provider>
   );

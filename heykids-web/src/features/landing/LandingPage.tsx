@@ -1,4 +1,4 @@
-import { Nav } from './components/Nav';
+import { Nav, type NavPanelLink, type NavSessionStatus } from './components/Nav';
 import { Hero } from './components/Hero';
 import { Pillars } from './components/Pillars';
 import { Testimonials } from './components/Testimonials';
@@ -13,10 +13,16 @@ import { Footer } from './components/Footer';
 // Landing pública — explica el producto y la visión de seguridad.
 // Es la única página accesible sin sesión además de login/registro.
 
-export function LandingPage() {
+interface LandingPageProps {
+  sessionStatus: NavSessionStatus;
+  onLogout: () => void;
+  panelLink?: NavPanelLink;
+}
+
+export function LandingPage({ sessionStatus, onLogout, panelLink }: LandingPageProps) {
   return (
     <div>
-      <Nav />
+      <Nav sessionStatus={sessionStatus} onLogout={onLogout} panelLink={panelLink} />
       <Hero />
       <Pillars />
       <Testimonials />

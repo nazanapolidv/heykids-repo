@@ -10,7 +10,7 @@ import { ErrorNotice } from '../../shared/components/ErrorNotice';
 import { LoadingState } from '../../shared/components/LoadingState';
 import { messagingService } from './api/messagingService';
 import { MessageBubble } from '../../shared/components/MessageBubble';
-import { MessageComposer } from './components/MessageComposer';
+import { MessageComposer } from '../../shared/components/MessageComposer';
 import type { ChatMessage } from './types';
 import styles from './ChatThreadPage.module.scss';
 
