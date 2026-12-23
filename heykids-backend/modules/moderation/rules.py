@@ -34,6 +34,15 @@ _RESTRICTED_PERSONAL_INFO_SCOPES = frozenset(
     }
 )
 
+# Lista acotada para el MVP. Coincidencias de palabra completa, incluso con
+# puntuación, sin bloquear el mensaje. No inferimos intención ni acoso.
+_OFFENSIVE_WORD_RE = re.compile(
+    r"(?<!\w)(?:bolud[oa]s?|pelotud[oa]s?|forr[oa]s?|"
+    r"idiotas?|imb[eé]cil(?:es)?|est[uú]pid[oa]s?|tarad[oa]s?)"
+    r"(?!\w)",
+    re.IGNORECASE,
+)
+
 
 _DIRECT_KILL_RE = re.compile(
     r"\b(?:"
@@ -313,6 +322,19 @@ def detect_rules(
         scope in _CHILD_SENDER_SCOPES
         and _SEXUAL_REQUEST_RECEIVED_RE.search(view) is not None
     )
+
+    if (
+        scope == PolicyScope.CHILD_TO_CHILD
+        and _OFFENSIVE_WORD_RE.search(view) is not None
+    ):
+        detections.append(
+            _detection(
+                category=ModerationCategory.VERBAL_AGGRESSION,
+                rule_code="VERBAL_AGGRESSION_LEXICON_V1",
+                delivery_effect=DeliveryDecision.ALLOW_WITH_FLAG,
+                protection_level=ProtectionLevel.ORDINARY_SIGNAL,
+            )
+        )
 
     if threat_received:
         detections.append(

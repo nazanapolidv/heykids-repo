@@ -77,6 +77,26 @@ class ChildChildMaterializationTests(ChildChildModerationFixtureMixin, TestCase)
         self.assertEqual(result.created_alerts, 0)
         self.assertFalse(Alert.objects.exists())
 
+    def test_offensive_message_is_delivered_and_escalated_risk_creates_alerts(self):
+        sent = self._send("sos un boludo")
+        decision = ModerationDecision.objects.get(message=sent.message)
+        signal = decision.signals.get(rule_code="VERBAL_AGGRESSION_LEXICON_V1")
+        self.assertEqual(signal.protection_level, ProtectionLevel.ORDINARY_SIGNAL)
+        perspectives = normalize_moderation_signal(signal)
+        self.assertEqual(len(perspectives), 2)
+        for perspective in perspectives:
+            _make_assessment(decision, perspective, outcome=RiskOutcome.ESCALATED)
+
+        result = materialize_alerts_for_decision(decision_id=decision.pk)
+        self.assertEqual(result.created_alerts, 2)
+        self.assertEqual(
+            set(Alert.objects.values_list("subject_child_id", flat=True)),
+            {perspective.subject_child_id for perspective in perspectives},
+        )
+        self.assertEqual(
+            AlertEvidence.objects.filter(risk_assessment__isnull=False).count(), 2,
+        )
+
     def test_priority_m5_uses_normalized_subjects_not_all_captured_children(self):
         sent = self._send(PRIORITY_TEXT)
         decision = ModerationDecision.objects.get(message=sent.message)

@@ -15,6 +15,29 @@ from modules.moderation.rules import (
 
 
 class ModerationRulesTests(SimpleTestCase):
+    def test_offensive_lexicon_flags_without_blocking(self):
+        for body in ("sos un pelotudo", "BOLUDA!", "qué imbécil", "idiotas"):
+            with self.subTest(body=body):
+                result = evaluate_message(
+                    normalized_body=body,
+                    policy_scope=PolicyScope.CHILD_TO_CHILD,
+                )
+                self.assertEqual(result.delivery_decision, DeliveryDecision.ALLOW_WITH_FLAG)
+                self.assertEqual(result.protection_level, ProtectionLevel.ORDINARY_SIGNAL)
+                self.assertEqual(
+                    [d.rule_code for d in result.detections],
+                    ["VERBAL_AGGRESSION_LEXICON_V1"],
+                )
+
+    def test_offensive_lexicon_requires_whole_word_and_child_chat(self):
+        for body in ("un idiotario", "boludometro", "la estupidez", "hola"):
+            with self.subTest(body=body):
+                self.assertNotIn("VERBAL_AGGRESSION_LEXICON_V1", self._codes(body))
+        self.assertNotIn(
+            "VERBAL_AGGRESSION_LEXICON_V1",
+            self._codes("sos un idiota", PolicyScope.CHILD_TO_GUARDIAN),
+        )
+
     def _codes(self, body, scope=PolicyScope.CHILD_TO_CHILD):
         return {
             item.rule_code
@@ -318,7 +341,7 @@ class ModerationRulesTests(SimpleTestCase):
             DeliveryDecision.ALLOW,
         )
 
-    def test_bad_word_alone_is_allowed(self):
+    def test_bad_word_alone_is_flagged_without_blocking(self):
         result = evaluate_message(
             normalized_body="boludo",
             policy_scope=PolicyScope.CHILD_TO_CHILD,
@@ -326,7 +349,12 @@ class ModerationRulesTests(SimpleTestCase):
 
         self.assertEqual(
             result.delivery_decision,
-            DeliveryDecision.ALLOW,
+            DeliveryDecision.ALLOW_WITH_FLAG,
+        )
+        self.assertEqual(result.protection_level, ProtectionLevel.ORDINARY_SIGNAL)
+        self.assertEqual(
+            [d.rule_code for d in result.detections],
+            ["VERBAL_AGGRESSION_LEXICON_V1"],
         )
 
     def test_whitespace_and_case_are_tolerated(self):

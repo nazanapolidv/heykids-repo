@@ -185,12 +185,23 @@ class RiskNormalizationTests(TestCase):
                     "PERSONAL_PHONE_EXPLICIT_V1",
                     "PERSONAL_ADDRESS_EXPLICIT_V1",
                     "PERSONAL_REQUEST_EXPLICIT_V1",
+                    "VERBAL_AGGRESSION_LEXICON_V1",
                 }
             ),
         )
 
     def test_every_supported_rule_normalizes_to_expected_family(self):
         cases = (
+            (
+                "VERBAL_AGGRESSION_LEXICON_V1",
+                ModerationCategory.VERBAL_AGGRESSION,
+                DeliveryDecision.ALLOW_WITH_FLAG,
+                ProtectionLevel.ORDINARY_SIGNAL,
+                RiskCorrelationFamily.VERBAL_AGGRESSION,
+                PolicyScope.CHILD_TO_CHILD,
+                self.child_child_conversation,
+                self.child_a,
+            ),
             (
                 "VULNERABILITY_THREAT_RECEIVED_V1",
                 ModerationCategory.CHILD_VULNERABILITY,

@@ -35,6 +35,8 @@ PERSONAL_INFORMATION_REPEAT_7D = (
 )
 M5_PRIORITY_DIRECT_PATH = "M5_PRIORITY_DIRECT_PATH_V1"
 NO_ESCALATION = "NO_ESCALATION_V1"
+VERBAL_AGGRESSION_LEXICON = "VERBAL_AGGRESSION_LEXICON_V1"
+VERBAL_AGGRESSION_SINGLE_EVENT = "VERBAL_AGGRESSION_SINGLE_EVENT_V1"
 
 THREAT_DIRECT_KILL = "THREAT_DIRECT_KILL_V1"
 THREAT_DIRECT_PHYSICAL = "THREAT_DIRECT_PHYSICAL_V1"
@@ -270,6 +272,8 @@ def _validate_policy_group(perspectives):
                 THREAT_DIRECT_KILL,
                 THREAT_DIRECT_PHYSICAL,
             }
+        elif family == RiskCorrelationFamily.VERBAL_AGGRESSION:
+            allowed = {VERBAL_AGGRESSION_LEXICON}
         elif family == RiskCorrelationFamily.SEXUAL_REQUEST:
             allowed = {
                 SEXUAL_IMAGE_REQUEST,
@@ -473,6 +477,13 @@ def _single_event_evaluation(
         return _evaluation(
             outcome=RiskOutcome.ESCALATED,
             assessment_rule_code=DIRECT_KILL_SINGLE_EVENT,
+            selected_evidence=trigger_evidence,
+        )
+
+    if VERBAL_AGGRESSION_LEXICON in trigger_rules:
+        return _evaluation(
+            outcome=RiskOutcome.ESCALATED,
+            assessment_rule_code=VERBAL_AGGRESSION_SINGLE_EVENT,
             selected_evidence=trigger_evidence,
         )
 

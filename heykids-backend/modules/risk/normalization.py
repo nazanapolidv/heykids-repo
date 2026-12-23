@@ -58,6 +58,14 @@ class _RuleSpec:
 
 
 _RULE_SPECS = {
+    "VERBAL_AGGRESSION_LEXICON_V1": _RuleSpec(
+        family=RiskCorrelationFamily.VERBAL_AGGRESSION,
+        category=ModerationCategory.VERBAL_AGGRESSION,
+        delivery_effect=DeliveryDecision.ALLOW_WITH_FLAG,
+        protection_level=ProtectionLevel.ORDINARY_SIGNAL,
+        allowed_scopes=frozenset({PolicyScope.CHILD_TO_CHILD}),
+        normalization_kind=_DIRECT,
+    ),
     "VULNERABILITY_THREAT_RECEIVED_V1": _RuleSpec(
         family=RiskCorrelationFamily.CHILD_VULNERABILITY,
         category=ModerationCategory.CHILD_VULNERABILITY,

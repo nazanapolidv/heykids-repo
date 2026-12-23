@@ -9,6 +9,7 @@ class RiskPerspectiveRole(models.TextChoices):
 
 
 class RiskCorrelationFamily(models.TextChoices):
+    VERBAL_AGGRESSION = "VERBAL_AGGRESSION", "Verbal aggression"
     DIRECT_THREAT = "DIRECT_THREAT", "Direct threat"
     PERSONAL_INFORMATION = (
         "PERSONAL_INFORMATION",

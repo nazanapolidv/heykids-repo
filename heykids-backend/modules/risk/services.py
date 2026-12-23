@@ -41,6 +41,7 @@ from modules.risk.normalization import (
     normalize_moderation_signal,
 )
 from modules.risk.policy import (
+    VERBAL_AGGRESSION_LEXICON,
     PERSONAL_INFORMATION_RULES,
     PERSONAL_REQUEST,
     SELF_REPORTED_CHILD_VULNERABILITY_RULES,
@@ -354,6 +355,9 @@ def _rules_for_group(group):
         RiskPerspectiveRole.ACTOR,
         RiskPerspectiveRole.TARGET,
     }:
+        if family == RiskCorrelationFamily.VERBAL_AGGRESSION:
+            return frozenset({VERBAL_AGGRESSION_LEXICON})
+
         if family == RiskCorrelationFamily.DIRECT_THREAT:
             return frozenset(
                 {

@@ -28,6 +28,7 @@ from modules.risk.policy import (
     PERSONAL_INFORMATION_REPEAT_24H,
     PERSONAL_INFORMATION_REPEAT_7D,
     SEXUAL_IMAGE_REQUEST_SINGLE_EVENT,
+    VERBAL_AGGRESSION_SINGLE_EVENT,
     _Window,
     _window_is_better,
     evaluate_risk_group,
@@ -48,6 +49,9 @@ class RiskPolicyTests(SimpleTestCase):
     COUNTERPARTY_ID = UUID(int=2000)
 
     def _category_for_rule(self, rule_code):
+        if rule_code == "VERBAL_AGGRESSION_LEXICON_V1":
+            return ModerationCategory.VERBAL_AGGRESSION
+
         if rule_code in {
             "THREAT_DIRECT_KILL_V1",
             "THREAT_DIRECT_PHYSICAL_V1",
@@ -148,6 +152,22 @@ class RiskPolicyTests(SimpleTestCase):
             result.assessment_rule_code,
             SEXUAL_IMAGE_REQUEST_SINGLE_EVENT,
         )
+
+    def test_offensive_lexicon_escalates_single_event_without_priority_signal(self):
+        trigger = self._perspective(
+            decision_int=40,
+            signal_int=140,
+            rule_code="VERBAL_AGGRESSION_LEXICON_V1",
+            family=RiskCorrelationFamily.VERBAL_AGGRESSION,
+        )
+        result = evaluate_risk_group(
+            trigger_decision_id=trigger.source_decision_id,
+            perspectives=(trigger,),
+        )
+        self.assertEqual(trigger.protection_level, ProtectionLevel.ORDINARY_SIGNAL)
+        self.assertEqual(result.outcome, RiskOutcome.ESCALATED)
+        self.assertEqual(result.assessment_rule_code, VERBAL_AGGRESSION_SINGLE_EVENT)
+        self.assertEqual(result.selected_evidence, (trigger,))
 
     def test_kill_has_precedence_over_physical_on_same_trigger(self):
         kill = self._perspective(
