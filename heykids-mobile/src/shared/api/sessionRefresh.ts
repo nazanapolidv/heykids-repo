@@ -1,6 +1,7 @@
 import { secureStorage } from '@/shared/storage/secureStorage';
 
 import { API_BASE_URL } from './config';
+import { fetchWithTimeout } from './fetchWithTimeout';
 import { tokenStore } from './tokenStore';
 
 // Renovación de sesión (M1: POST /v1/accounts/session/refresh/mobile/).
@@ -37,7 +38,7 @@ async function performRefresh(): Promise<RefreshOutcome> {
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}/v1/accounts/session/refresh/mobile/`, {
+    response = await fetchWithTimeout(`${API_BASE_URL}/v1/accounts/session/refresh/mobile/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refresh }),

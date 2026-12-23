@@ -16,6 +16,13 @@ body {
 // sin este margen, el menú fijo de arriba tapa el título de la sección.
 html {
   scroll-padding-top: 96px;
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }
 
 body {

@@ -1,22 +1,255 @@
 @use '../../styles/variables' as *;
 
-.page {
-  max-width: 820px;
-  margin: 0 auto;
-  padding: $spacing-xl $spacing-md;
-  color: $color-text;
+// Páginas legales con la identidad de la marca: Nunito, celeste/turquesa como
+// color principal, naranja para la acción y formas redondeadas como el logo.
 
-  a { color: $color-primary; }
-  article { margin: $spacing-xl 0; }
-  h1 { font-size: 32px; margin-bottom: $spacing-md; }
-  h2 { font-size: 20px; margin: $spacing-xl 0 $spacing-sm; }
-  p { line-height: 1.7; margin: $spacing-sm 0; }
+.page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: $color-bg;
+  color: $color-text;
 }
 
-.links {
+.topbar {
+  background: white;
+  border-bottom: 1px solid $color-border;
+}
+
+.topbarInner {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: $spacing-md;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-md;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-sm;
+  color: $color-primary;
+  text-decoration: none;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.bang {
+  color: $color-brand-orange;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: $color-text-muted;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+
+  &:hover {
+    color: $color-primary;
+  }
+}
+
+.hero {
+  background: linear-gradient(135deg, $color-primary 0%, $color-secondary 100%);
+  color: white;
+}
+
+.heroInner {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: ($spacing-xl * 1.5) $spacing-md ($spacing-xl * 2.5);
+
+  h1 {
+    font-size: 32px;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+
+    @media (min-width: $bp-tablet) {
+      font-size: 42px;
+    }
+  }
+}
+
+.lead {
+  margin-top: $spacing-sm;
+  font-size: 18px;
+  opacity: 0.95;
+}
+
+.version {
+  display: inline-block;
+  margin-top: $spacing-md;
+  border-radius: $radius-full;
+  background: rgba(255, 255, 255, 0.2);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 4px $spacing-md;
+}
+
+.main {
+  width: 100%;
+  max-width: 880px;
+  margin: (-$spacing-xl * 1.5) auto 0;
+  padding: 0 $spacing-md ($spacing-xl * 2);
+  flex: 1;
+}
+
+.tabs {
   display: flex;
   flex-wrap: wrap;
+  gap: $spacing-sm;
+  margin-bottom: $spacing-md;
+}
+
+.tab,
+.tabActive {
+  border-radius: $radius-full;
+  padding: $spacing-sm $spacing-md;
+  font-size: 14px;
+  font-weight: 800;
+  text-decoration: none;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.tab {
+  background: white;
+  color: $color-text;
+  box-shadow: 0 2px 8px rgba(31, 41, 51, 0.08);
+
+  &:hover {
+    color: $color-primary;
+  }
+}
+
+.tabActive {
+  background: $color-brand-orange;
+  color: white;
+  box-shadow: 0 4px 14px rgba(245, 166, 35, 0.35);
+}
+
+.card {
+  border-radius: $radius-lg;
+  background: white;
+  box-shadow: 0 12px 30px rgba(31, 41, 51, 0.08);
+  padding: $spacing-lg;
+
+  @media (min-width: $bp-tablet) {
+    padding: $spacing-xl;
+  }
+}
+
+.section {
+  display: flex;
   gap: $spacing-md;
+
+  & + & {
+    margin-top: $spacing-lg;
+    padding-top: $spacing-lg;
+    border-top: 1px solid $color-border;
+  }
+
+  h2 {
+    font-size: 19px;
+    font-weight: 800;
+  }
+
+  p {
+    margin-top: 6px;
+    line-height: 1.7;
+    color: $color-text;
+  }
+
+  a {
+    color: $color-primary-dark;
+    font-weight: 700;
+    word-break: break-word;
+  }
+}
+
+.icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: $radius-full;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(41, 198, 232, 0.12);
+  color: $color-primary-dark;
+}
+
+.step {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.contact {
+  margin-top: $spacing-lg;
+  border-radius: $radius-lg;
+  background: rgba(60, 191, 168, 0.1);
+  border: 1px solid rgba(60, 191, 168, 0.35);
+  padding: $spacing-lg;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-md;
+
+  h2 {
+    font-size: 18px;
+    font-weight: 800;
+  }
+
+  p {
+    margin-top: 2px;
+    color: $color-text-muted;
+    word-break: break-word;
+  }
+}
+
+.contactIcon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: $radius-full;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: $color-brand-teal;
+  color: white;
+}
+
+.contactText {
+  flex: 1 1 220px;
+}
+
+.contactButton {
+  border-radius: $radius-full;
+  background: $color-brand-orange;
+  color: white;
+  font-size: 14px;
+  font-weight: 800;
+  padding: $spacing-sm $spacing-lg;
+  text-decoration: none;
+  box-shadow: 0 4px 14px rgba(245, 166, 35, 0.35);
+
+  &:hover {
+    filter: brightness(1.05);
+  }
+}
+
+.footer {
   border-top: 1px solid $color-border;
-  padding-top: $spacing-md;
+  background: white;
+  color: $color-text-muted;
+  font-size: 13px;
+  text-align: center;
+  padding: $spacing-md;
 }

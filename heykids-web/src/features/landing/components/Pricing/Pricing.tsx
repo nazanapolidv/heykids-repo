@@ -1,4 +1,6 @@
+import { useCallback, useState } from 'react';
 import { Check } from 'lucide-react';
+import { PremiumModal } from './PremiumModal';
 import styles from './Pricing.module.scss';
 
 const FREE_FEATURES = ['Comunicación de texto supervisada', 'Risk Engine con alertas en tiempo real', 'Dashboard parental estándar'];
@@ -9,6 +11,9 @@ const PREMIUM_FEATURES = [
 ];
 
 export function Pricing() {
+  const [isPremiumOpen, setIsPremiumOpen] = useState(false);
+  const closePremium = useCallback(() => setIsPremiumOpen(false), []);
+
   return (
     <section id="precios" className={styles.section}>
       <div className={styles.container}>
@@ -48,7 +53,9 @@ export function Pricing() {
                 </li>
               ))}
             </ul>
-            <button className={styles.premiumButton}>Obtener Premium</button>
+            <button type="button" className={styles.premiumButton} onClick={() => setIsPremiumOpen(true)}>
+              Obtener Premium
+            </button>
           </div>
         </div>
         <p className={styles.paymentNote}>
@@ -56,6 +63,7 @@ export function Pricing() {
           internacionales.
         </p>
       </div>
+      {isPremiumOpen && <PremiumModal onClose={closePremium} />}
     </section>
   );
 }

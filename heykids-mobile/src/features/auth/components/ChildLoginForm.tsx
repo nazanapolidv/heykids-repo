@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
-import { StyleSheet, TextInput } from 'react-native';
+import { ActivityIndicator, StyleSheet, TextInput, View } from 'react-native';
 
 import { ApiError } from '@/shared/api/apiClient';
 import { ThemedText } from '@/shared/components/themed-text';
@@ -78,6 +78,15 @@ export function ChildLoginForm() {
 
       <PinPad value={pin} onChange={setPin} disabled={isSubmitting} shakeTrigger={shakeTrigger} />
 
+      {/* El login sale solo al completar el PIN: sin esto no había ninguna
+          señal de que se estaba esperando al servidor. */}
+      {isSubmitting ? (
+        <View style={styles.submitting} accessibilityLiveRegion="polite">
+          <ActivityIndicator color={BrandColors.primary} />
+          <ThemedText style={{ color: textMuted }}>Entrando…</ThemedText>
+        </View>
+      ) : null}
+
       {error ? <ThemedText style={styles.errorText}>{error}</ThemedText> : null}
     </>
   );
@@ -99,6 +108,12 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.semiBold,
     fontSize: 16,
     textAlign: 'center',
+  },
+  submitting: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginTop: Spacing.sm,
   },
   errorText: {
     color: '#e74c3c',

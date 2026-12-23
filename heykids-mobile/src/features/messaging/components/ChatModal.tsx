@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -174,6 +174,16 @@ export function ChatModal({
     }
   }, [messages.length]);
 
+  // Al abrir el teclado la lista se achica pero conserva la posición, y el
+  // último mensaje quedaba tapado: se vuelve a bajar hasta el final.
+  useEffect(() => {
+    if (!visible) return;
+    const subscription = Keyboard.addListener('keyboardDidShow', () => {
+      requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+    });
+    return () => subscription.remove();
+  }, [visible]);
+
   async function handleLoadOlder() {
     if (!conversationId || !hasMoreOlder || isLoadingOlder || messages.length === 0) return;
     setIsLoadingOlder(true);
@@ -226,7 +236,9 @@ export function ChatModal({
     <Modal visible={visible} animationType="slide" onRequestClose={handleClose}>
       <KeyboardAvoidingView
         style={[styles.container, { backgroundColor: background }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        // También en Android: con edge-to-edge (app.json) la ventana ya no se
+        // achica sola al abrir el teclado y tapaba el campo para escribir.
+        behavior="padding"
       >
         <View style={[styles.header, { borderColor: border }]}>
           <Pressable onPress={handleClose} hitSlop={12}>

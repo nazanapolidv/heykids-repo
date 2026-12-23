@@ -3,6 +3,7 @@
 // headers y token de sesión. Espejo de heykids-web/src/shared/api/apiClient.ts.
 
 import { API_BASE_URL } from './config';
+import { fetchWithTimeout } from './fetchWithTimeout';
 import { refreshSession } from './sessionRefresh';
 import { tokenStore } from './tokenStore';
 
@@ -57,7 +58,7 @@ async function request<T>(path: string, options: RequestOptions = {}, isRetry = 
     ...options.headers,
   };
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
     ...fetchOptions,
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
