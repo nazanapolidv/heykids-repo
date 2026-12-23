@@ -201,7 +201,7 @@ describe('ChildGuardians — error al invitar', () => {
     inviteGuardian.mockReset();
   });
 
-  it('el rechazo genérico del backend (email sin cuenta, etc.) se explica: qué revisar y que no se manda mail', async () => {
+  it('el rechazo genérico del backend (email sin cuenta, etc.) se explica en una frase corta: qué revisar', async () => {
     inviteGuardian.mockRejectedValue(
       new ApiError(400, 'Datos inválidos', {
         invitee_email: ['No se pudo crear la invitación con los datos proporcionados.'],
@@ -210,8 +210,9 @@ describe('ChildGuardians — error al invitar', () => {
     await inviteAs('nadie@ejemplo.com');
 
     const error = await screen.findByText(/No pudimos invitar a ese email/);
-    expect(error.textContent).toContain('ya se haya registrado como tutor');
-    expect(error.textContent).toContain('no se manda por mail');
+    expect(error.textContent).toBe(
+      'No pudimos invitar a ese email. Revisá que esté bien escrito y que esa persona ya tenga cuenta de tutor en HeyKids!.',
+    );
     expect(screen.queryByText('No se pudo crear la invitación con los datos proporcionados.')).toBeNull();
   });
 

@@ -30,10 +30,10 @@ beforeEach(() => {
 });
 
 describe('ChildLoginForm', () => {
-  it('avisa que la Web infantil es para la defensa y que Android es la experiencia principal', () => {
+  it('no muestra avisos de versión de demostración', () => {
     renderForm();
-    expect(screen.getByRole('note').textContent).toContain('defensa');
-    expect(screen.getByRole('note').textContent).toContain('app de Android');
+    expect(screen.queryByRole('note')).toBeNull();
+    expect(screen.queryByText(/defensa/)).toBeNull();
   });
 
   it('entra con el alias limpio (sin "@", en minúsculas) y el PIN, y va a sus chats', async () => {

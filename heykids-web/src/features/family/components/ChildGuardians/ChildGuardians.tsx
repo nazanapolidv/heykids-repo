@@ -18,9 +18,7 @@ import styles from './ChildGuardians.module.scss';
 // cuenta. La Web lo reemplaza por uno que explica qué revisar, sin revelar más.
 const INELIGIBLE_INVITEE_MESSAGE = 'No se pudo crear la invitación con los datos proporcionados.';
 const INELIGIBLE_INVITEE_HELP =
-  'No pudimos invitar a ese email. Revisá que esté bien escrito y que esa persona ya se haya registrado como ' +
-  'tutor en HeyKids!: la invitación no se manda por mail, le aparece en Familia cuando inicia sesión. Tampoco ' +
-  'se puede invitar a alguien que ya es tutor de este hijo ni a tu propio email.';
+  'No pudimos invitar a ese email. Revisá que esté bien escrito y que esa persona ya tenga cuenta de tutor en HeyKids!.';
 
 interface ChildGuardiansProps {
   familyId: string;
