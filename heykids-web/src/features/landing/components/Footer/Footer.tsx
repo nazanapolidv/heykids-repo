@@ -22,16 +22,13 @@ export function Footer() {
               <Link to="/privacidad">Política de Privacidad</Link>
             </li>
             <li>
-              <Link to="/seguridad">Guía de Seguridad para Padres</Link>
+              <Link to="/seguridad">Guía de seguridad para familias</Link>
             </li>
           </ul>
         </div>
         <div>
           <h4>Soporte</h4>
           <ul>
-            <li>
-              <a href="#preguntas">Centro de Ayuda</a>
-            </li>
             <li>
               <a href="#contacto">Contacto Técnico</a>
             </li>

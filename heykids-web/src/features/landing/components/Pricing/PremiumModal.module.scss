@@ -1,0 +1,132 @@
+@use '../../../../styles/variables' as *;
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: $spacing-md;
+  background: rgba(31, 41, 51, 0.55);
+}
+
+.dialog {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  max-height: calc(100vh - #{$spacing-xl});
+  overflow-y: auto;
+  border-radius: $radius-lg;
+  background: white;
+  border-top: 6px solid $color-brand-orange;
+  padding: $spacing-xl $spacing-lg $spacing-lg;
+  box-shadow: 0 24px 60px rgba(31, 41, 51, 0.25);
+
+  @media (min-width: $bp-tablet) {
+    padding: $spacing-xl;
+  }
+}
+
+.close {
+  position: absolute;
+  top: $spacing-md;
+  right: $spacing-md;
+  display: flex;
+  border: none;
+  border-radius: $radius-full;
+  background: $color-bg;
+  color: $color-text-muted;
+  padding: 6px;
+  cursor: pointer;
+
+  &:hover {
+    color: $color-text;
+  }
+}
+
+.header {
+  padding-right: $spacing-xl;
+
+  h3 {
+    margin-top: $spacing-sm;
+    font-size: 24px;
+    font-weight: 800;
+  }
+
+  p {
+    margin-top: $spacing-sm;
+    color: $color-text-muted;
+    line-height: 1.5;
+  }
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: $radius-full;
+  background: rgba(245, 166, 35, 0.15);
+  color: #b06f00;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px $spacing-sm;
+}
+
+.list {
+  list-style: none;
+  margin-top: $spacing-lg;
+  display: grid;
+  gap: $spacing-sm;
+
+  li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border-radius: $radius-md;
+    background: $color-bg;
+    padding: $spacing-sm $spacing-md;
+    border-left: 4px solid $color-primary;
+  }
+
+  strong {
+    font-weight: 800;
+    font-size: 15px;
+  }
+
+  span {
+    color: $color-text-muted;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+}
+
+.footer {
+  margin-top: $spacing-lg;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-md;
+
+  p {
+    color: $color-text-muted;
+    font-size: 14px;
+  }
+}
+
+.okButton {
+  border: none;
+  border-radius: $radius-full;
+  background: $color-brand-orange;
+  color: white;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  padding: $spacing-sm $spacing-lg;
+  cursor: pointer;
+
+  &:hover {
+    filter: brightness(1.05);
+  }
+}

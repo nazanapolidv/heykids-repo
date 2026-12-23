@@ -14,8 +14,12 @@ export function Hero() {
             100% supervisado por vos.
           </p>
           <div className={styles.actions}>
-            <button className={styles.primaryButton}>Demo gratis</button>
-            <button className={styles.secondaryButton}>Ver funciones</button>
+            <a href="#contacto" className={styles.primaryButton}>
+              Demo gratis
+            </a>
+            <a href="#funciones" className={styles.secondaryButton}>
+              Ver funciones
+            </a>
           </div>
         </div>
         <div className={styles.mockup}>
